@@ -18,7 +18,7 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, avisoPagina, entrar, instalar, panelAdmin, panelUsuario, permiso, redirigir, respuesta,
+  alta, avisoPagina, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar, redirigir, respuesta,
 } from './paginas.js';
 
 const CABECERAS_CORS = {
@@ -436,6 +436,35 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       /* ------------------------------------------------------------ alta de cuenta */
+      if (camino === '/recuperar') {
+        if (req.method === 'GET') {
+          const t = String(url.searchParams.get('t') || '');
+          if (!t) return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+            titulo: 'Enlace no válido', texto: 'Falta el código del enlace.', enlace: '/entrar', boton: 'Entrar' }));
+          return respuesta(res, 200, recuperar({ raiz: raiz(), token: t }));
+        }
+        const datos = form(await leerCuerpo(req));
+        const cliente = String(datos.t || '');
+        const usuarioEnlace = cliente ? await almacen.usuarioDeRecuperacion(cliente) : null;
+        if (!usuarioEnlace) {
+          return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+            titulo: 'Enlace caducado', texto: 'Ese enlace ya se usó o ha caducado. Pide otro.',
+            enlace: '/entrar', boton: 'Entrar' }));
+        }
+        if (!datos.clave || String(datos.clave).length < 8) {
+          return respuesta(res, 400, recuperar({ raiz: raiz(), token: cliente,
+            error: 'La contraseña debe tener al menos 8 caracteres.' }));
+        }
+        if (datos.clave !== datos.clave2) {
+          return respuesta(res, 400, recuperar({ raiz: raiz(), token: cliente,
+            error: 'Las dos contraseñas no coinciden.' }));
+        }
+        const sal = crearSal();
+        await almacen.cambiarClave(usuarioEnlace, hashClave(datos.clave, sal), sal);
+        await almacen.borrarRecuperacion(cliente);
+        return redirigir(res, con('/entrar?aviso=' + encodeURIComponent('Contraseña cambiada. Ya puedes entrar.')));
+      }
+
       if (camino === '/alta') {
         if (req.method === 'GET') return respuesta(res, 200, alta({ raiz: raiz(), abierto: ajustes.registroAbierto }));
         if (!ajustes.registroAbierto) return respuesta(res, 403, alta({ raiz: raiz(), abierto: false }));

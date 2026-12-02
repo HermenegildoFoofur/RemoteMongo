@@ -284,6 +284,33 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
     </div>`, { raiz });
 }
 
+/* ---------------------------------------------------------- recuperación */
+export function recuperar({ token = '', error = '', raiz = '' } = {}) {
+  return pagina('Nueva contraseña', `
+    <div class="mx-auto max-w-sm">
+      <h1 class="mb-4 text-2xl font-semibold">Nueva contraseña</h1>
+      <div class="caja">
+        <p class="mb-4 text-sm text-tenue">Escribe la contraseña que quieras usar. El enlace sirve una sola vez.</p>
+        ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+        <form method="post" action="/recuperar" class="space-y-4">
+          <input type="hidden" name="t" value="${esc(token)}">
+          <div>
+            <label class="etiqueta" for="clave">Contraseña nueva</label>
+            <input class="campo" id="clave" type="password" name="clave" required minlength="8"
+                   autocomplete="new-password">
+            <p class="ayuda">Mínimo 8 caracteres.</p>
+          </div>
+          <div>
+            <label class="etiqueta" for="clave2">Repite la contraseña</label>
+            <input class="campo" id="clave2" type="password" name="clave2" required minlength="8"
+                   autocomplete="new-password">
+          </div>
+          <button class="boton-principal w-full">Guardar contraseña</button>
+        </form>
+      </div>
+    </div>`, { raiz });
+}
+
 /* ------------------------------------------------- paneles (Vue 3, sin build) */
 
 /** Vue 3 desde CDN; si no hay red, cae al fichero que sirve el propio servidor. */

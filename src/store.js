@@ -14,7 +14,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { crearCifrador } from './cifrado.js';
 import { partirDireccion } from './cuentas.js';
 
-export const COLECCIONES = { documentos: 'documentos', usuarios: 'usuarios', tokens: 'tokens' };
+export const COLECCIONES = {
+  documentos: 'documentos', usuarios: 'usuarios', tokens: 'tokens', recuperaciones: 'recuperaciones',
+};
 
 /** Hash corto y estable: es el ETag del documento. */
 export const etagDe = (cuerpo) => `"${createHash('sha256').update(cuerpo).digest('base64url').slice(0, 22)}"`;
@@ -33,6 +35,7 @@ export class AlmacenMongo {
     this.docs = db.collection(COLECCIONES.documentos);
     this.usuarios = db.collection(COLECCIONES.usuarios);
     this.tokens = db.collection(COLECCIONES.tokens);
+    this.recuperaciones = db.collection(COLECCIONES.recuperaciones);
   }
 
   /** Índices: el path es único por usuario y almacén; los listados van por prefijo. */
@@ -42,6 +45,10 @@ export class AlmacenMongo {
     await db.collection(COLECCIONES.usuarios).createIndex({ usuario: 1 }, { unique: true });
     await db.collection(COLECCIONES.tokens).createIndex({ huella: 1 }, { unique: true });
     await db.collection(COLECCIONES.tokens).createIndex({ id: 1 }, { unique: true });
+    await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
+    await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
+    await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
+    await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
     return new AlmacenMongo(db, cifrador);
   }
 
@@ -211,6 +218,63 @@ export class AlmacenMongo {
     return this.usuarios.findOne({ usuario: trocear(nombre).cuenta });
   }
 
+  /* ---------------------------------------------------------- recuperación */
+  /** Guarda un enlace de recuperación: solo se almacena su huella. */
+  async guardarRecuperacion({ token, usuario, caduca }) {
+    await this.recuperaciones.insertOne({
+      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
+    });
+  }
+
+  /** Cuenta a la que pertenece el enlace, si sigue vivo (no lo gasta todavía). */
+  async usuarioDeRecuperacion(token) {
+    const doc = await this.recuperaciones.findOne({ huella: huellaToken(token) });
+    if (!doc) return null;
+    if (doc.caduca && new Date(doc.caduca) < new Date()) return null;
+    return doc.usuario;
+  }
+
+  /** Gasta el enlace (un solo uso). */
+  async borrarRecuperacion(token) {
+    const r = await this.recuperaciones.deleteOne({ huella: huellaToken(token) });
+    return r.deletedCount > 0;
+  }
+
+  /** Cambia la contraseña de una cuenta (hash y sal ya calculados). */
+  async cambiarClave(usuario, hash, sal) {
+    const r = await this.usuarios.updateOne(
+      { usuario: trocear(usuario).cuenta },
+      { $set: { hash, sal } },
+    );
+    return r.matchedCount > 0;
+  }
+
+  /* ---------------------------------------------------------- recuperación */
+  /** Guarda un enlace de recuperación: solo se almacena su huella. */
+  async guardarRecuperacion({ token, usuario, caduca }) {
+    await this.recuperaciones.insertOne({
+      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
+    });
+  }
+
+  /** Devuelve la cuenta del enlace si sigue vivo (y lo borra: es de un solo uso). */
+  async consumirRecuperacion(token) {
+    const doc = await this.recuperaciones.findOneAndDelete({ huella: huellaToken(token) });
+    const antes = doc?.value ?? doc;
+    if (!antes) return null;
+    if (antes.caduca && new Date(antes.caduca) < new Date()) return null;
+    return antes.usuario;
+  }
+
+  /** Cambia la contraseña de una cuenta (hash y sal ya calculados). */
+  async cambiarClave(usuario, hash, sal) {
+    const r = await this.usuarios.updateOne(
+      { usuario: trocear(usuario).cuenta },
+      { $set: { hash, sal } },
+    );
+    return r.matchedCount > 0;
+  }
+
   /* ----------------------------------------------------------------- tokens */
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const id = idToken();
@@ -284,6 +348,7 @@ export class AlmacenMemoria {
     this.docs = new Map();
     this.usuarios = new Map();
     this.tokens = new Map();
+    this.recuperaciones = new Map();
   }
 
   static async preparar(cifrador = null) { return new AlmacenMemoria(cifrador); }
@@ -421,6 +486,45 @@ export class AlmacenMemoria {
     };
   }
   async usuario(nombre) { return this.usuarios.get(trocear(nombre).cuenta) || null; }
+  async guardarRecuperacion({ token, usuario, caduca }) {
+    this.recuperaciones.set(huellaToken(token), {
+      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
+    });
+  }
+  async usuarioDeRecuperacion(token) {
+    const doc = this.recuperaciones.get(huellaToken(token));
+    if (!doc) return null;
+    if (doc.caduca && new Date(doc.caduca) < new Date()) return null;
+    return doc.usuario;
+  }
+  async borrarRecuperacion(token) {
+    return this.recuperaciones.delete(huellaToken(token));
+  }
+  async cambiarClave(usuario, hash, sal) {
+    const u = this.usuarios.get(trocear(usuario).cuenta);
+    if (!u) return false;
+    u.hash = hash; u.sal = sal;
+    return true;
+  }
+  async guardarRecuperacion({ token, usuario, caduca }) {
+    this.recuperaciones.set(huellaToken(token), {
+      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
+    });
+  }
+  async consumirRecuperacion(token) {
+    const h = huellaToken(token);
+    const doc = this.recuperaciones.get(h);
+    if (!doc) return null;
+    this.recuperaciones.delete(h);
+    if (doc.caduca && new Date(doc.caduca) < new Date()) return null;
+    return doc.usuario;
+  }
+  async cambiarClave(usuario, hash, sal) {
+    const u = this.usuarios.get(trocear(usuario).cuenta);
+    if (!u) return false;
+    u.hash = hash; u.sal = sal;
+    return true;
+  }
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const id = idToken();
     this.tokens.set(id, {
