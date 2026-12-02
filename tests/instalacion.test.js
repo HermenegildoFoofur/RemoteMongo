@@ -133,3 +133,18 @@ test('ruta de instalación: la web y la API viven donde diga el asistente', asyn
   delete process.env.RM_INSTALACION;
   rmSync(directorio, { recursive: true, force: true });
 });
+
+
+test('la configuración de arranque conserva la ruta de instalación', async () => {
+  const { configDeInstalacion } = await import('../src/servidor.js');
+  const cfg = configDeInstalacion({
+    configurado: true, dominio: 'datos.test', https: true, secreto: 'x',
+    mongoUrl: 'mongodb://127.0.0.1:27017', mongoDb: 'remotemongo', puerto: 8790,
+    cuotaBase: 104857600, rutaBase: '/remotemongo/',
+  }, { cifrado: true });
+
+  assert.equal(cfg.rutaBase, '/remotemongo', 'la ruta llega normalizada al servidor');
+  assert.equal(cfg.dominio, 'datos.test');
+  assert.equal(cfg.cifrado, true);
+  assert.equal(cfg.cuotaBase, 104857600);
+});

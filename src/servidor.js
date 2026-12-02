@@ -614,6 +614,27 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   });
 }
 
+/** Configuración del servidor a partir de la instalación guardada.
+ *
+ *  Exportada para poder probarla: si aquí se olvida un campo (pasó con `rutaBase`),
+ *  el servidor arranca con valores por defecto y la web se publica donde no toca.
+ */
+export function configDeInstalacion(instalacion, { cifrador = null, cifrado = false } = {}) {
+  return {
+    configurado: Boolean(instalacion.configurado),
+    dominio: instalacion.dominio || `localhost:${instalacion.puerto}`,
+    https: instalacion.https,
+    registroAbierto: String(process.env.RM_REGISTRO || 'si') === 'si',
+    secreto: instalacion.secreto || 'sin-instalar',
+    mongoUrl: instalacion.mongoUrl,
+    mongoDb: instalacion.mongoDb,
+    puerto: instalacion.puerto,
+    cuotaBase: instalacion.cuotaBase,
+    rutaBase: normalizarRutaBase(instalacion.rutaBase),
+    cifrado: cifrador ? Boolean(cifrador.activo) : Boolean(cifrado),
+  };
+}
+
 /* -------------------------------------------------------------- arranque real */
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { MongoClient } = await import('mongodb');
@@ -633,18 +654,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     ? await conectarMongo(instalacion.mongoUrl, instalacion.mongoDb)
     : await AlmacenMemoria.preparar(cifrador);
 
-  const config = {
-    configurado: instalacion.configurado,
-    dominio: instalacion.dominio || `localhost:${instalacion.puerto}`,
-    https: instalacion.https,
-    registroAbierto: String(process.env.RM_REGISTRO || 'si') === 'si',
-    secreto: instalacion.secreto || 'sin-instalar',
-    mongoUrl: instalacion.mongoUrl,
-    mongoDb: instalacion.mongoDb,
-    puerto: instalacion.puerto,
-    cuotaBase: instalacion.cuotaBase,
-    cifrado: cifrador.activo,
-  };
+  const config = configDeInstalacion(instalacion, { cifrador });
 
   const servidor = crearServidor({ almacen, config, conectarMongo });
   servidor.listen(config.puerto, '0.0.0.0', () => {
