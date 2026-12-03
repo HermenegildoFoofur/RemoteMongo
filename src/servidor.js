@@ -18,7 +18,7 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, avisoPagina, datos, documento, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar,
+  alta, appDatos, avisoPagina, datos, documento, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar,
   redirigir, respuesta,
 } from './paginas.js';
 
@@ -586,6 +586,28 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const codigo = url.searchParams.get('error');
         return respuesta(res, 200, datos({
           usuario: cuenta.usuario, espacio: esp, raiz: raiz(), docs: await almacen.listadoDe(dir),
+          error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
+            : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
+              : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
+        }));
+      }
+
+      if (camino === '/panel/app') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const modulo = String(url.searchParams.get('modulo') || '').trim();
+        const todos = await almacen.listadoDe(dir);
+        const suyos = modulo ? todos.filter((d) => d.path.startsWith(`${modulo}/`)) : [];
+        if (!modulo || !suyos.length) {
+          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'Esa app no tiene datos',
+            texto: 'No hay documentos de esa app en este almacén.', enlace: '/panel', boton: 'Mi panel' }));
+        }
+        const codigo = url.searchParams.get('error');
+        return respuesta(res, 200, appDatos({
+          usuario: cuenta.usuario, espacio: esp, modulo, docs: suyos, raiz: raiz(),
           error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
             : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
               : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',

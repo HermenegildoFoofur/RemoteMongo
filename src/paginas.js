@@ -391,6 +391,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                 <span class="pastilla mono">{{ a.scope }}</span>
                 <span v-if="a.n > 1" class="pastilla">{{ a.n }} conexiones</span>
                 <span class="text-xs text-tenue">desde {{ fecha(a.creado) }}</span>
+                <a class="text-xs text-acento hover:underline"
+                   :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.app)">ver sus datos</a>
               </div>
               <form method="post" action="/panel/revocar" class="m-0" @submit="pedir(a, $event)">
                 <input type="hidden" name="ids" :value="a.ids.join(',')">
@@ -663,73 +665,119 @@ const cuando = (iso) => {
   return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
 };
 
-/** Listado de lo guardado en un almacén, agrupado por módulo (la app dueña). */
+const moduloDe = (path) => {
+  const trozos = String(path).split('/');
+  return trozos.length > 1 ? trozos[0] : '(raíz)';
+};
+
+/** Portada del almacén: las apps que han escrito en él, sin mezclar sus documentos. */
 export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error = '' } = {}) {
   const dir = espacio ? `${usuario}+${espacio}` : usuario;
-  const porModulo = new Map();
+  const porApp = new Map();
   for (const d of docs) {
-    const trozos = d.path.split('/');
-    const modulo = trozos.length > 1 ? trozos[0] : '(raíz)';
-    if (!porModulo.has(modulo)) porModulo.set(modulo, []);
-    porModulo.get(modulo).push(d);
+    const app = moduloDe(d.path);
+    const fila = porApp.get(app) || { app, n: 0, bytes: 0, ultimo: '' };
+    fila.n += 1;
+    fila.bytes += d.tamano || 0;
+    if (d.fecha && (!fila.ultimo || d.fecha > fila.ultimo)) fila.ultimo = d.fecha;
+    porApp.set(app, fila);
   }
-  const modulos = [...porModulo.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  const apps = [...porApp.values()].sort((a, b) => a.app.localeCompare(b.app, 'es'));
   const total = docs.reduce((s, d) => s + (d.tamano || 0), 0);
-  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
-
-  const bloques = modulos.map(([modulo, lista]) => `
-    <section class="caja mt-4">
-      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="flex items-center gap-2 font-semibold">
-          <span aria-hidden="true">📦</span><span class="mono">${esc(modulo)}</span>
-        </h2>
-        <span class="pastilla">${lista.length} doc · ${kb(lista.reduce((s, d) => s + (d.tamano || 0), 0))}</span>
-      </div>
-      <ul class="divide-y divide-borde">
-        ${lista.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
-          <li class="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div class="min-w-0">
-              <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}">${esc(d.path)}</a>
-              <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
-            </div>
-            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
-          </li>`).join('')}
-      </ul>
-    </section>`).join('');
+  const enlace = (app) => `panel/app?espacio=${encodeURIComponent(espacio)}&modulo=${encodeURIComponent(app)}`;
 
   return pagina(`Datos de ${dir}`, `
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">Datos guardados</h1>
         <p class="mt-1 text-sm text-tenue">Almacén <span class="mono">${esc(dir)}</span> ·
-          ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
+          ${apps.length} app${apps.length === 1 ? '' : 's'} · ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
       </div>
       <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
-    ${docs.length ? bloques : '<div class="caja text-center text-sm text-tenue">No hay nada guardado en este almacén todavía.</div>'}
+
+    ${apps.length ? `<div class="grid gap-3 sm:grid-cols-2">${apps.map((a) => `
+      <a class="caja flex items-start justify-between gap-3 hover:border-acento" href="${enlace(a.app)}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span aria-hidden="true">📦</span>
+            <strong class="mono truncate">${esc(a.app)}</strong>
+          </div>
+          <div class="mt-1 text-xs text-tenue">${a.n} documento${a.n === 1 ? '' : 's'} · ${kb(a.bytes)}
+            ${a.ultimo ? `· último ${cuando(a.ultimo)}` : ''}</div>
+        </div>
+        <span class="shrink-0 text-acento" aria-hidden="true">→</span>
+      </a>`).join('')}</div>`
+      : '<div class="caja text-center text-sm text-tenue">No hay nada guardado en este almacén todavía.</div>'}
+
+    <p class="mt-6 text-xs text-tenue">Cada bloque es una app: su primer tramo de ruta es el módulo de
+      remoteStorage. Entra en una para ver y editar solo sus documentos.</p>`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
+
+/** Documentos de una sola app. */
+export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], raiz = '', error = '' } = {}) {
+  const dir = espacio ? `${usuario}+${espacio}` : usuario;
+  const total = docs.reduce((s, d) => s + (d.tamano || 0), 0);
+  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
+  const volver = `panel/datos?espacio=${encodeURIComponent(espacio)}`;
+
+  return pagina(`${modulo} · ${dir}`, `
+    <div class="mb-4">
+      <a class="text-sm text-acento hover:underline" href="${volver}">← Apps del almacén</a>
+      <h1 class="mt-2 flex items-center gap-2 text-2xl font-semibold">
+        <span aria-hidden="true">📦</span><span class="mono">${esc(modulo)}</span></h1>
+      <p class="mt-1 text-sm text-tenue">${esc(dir)} · ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
+    </div>
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
+    <div class="caja overflow-x-auto p-0">
+      <table class="w-full text-left text-sm">
+        <thead class="text-[0.7rem] uppercase tracking-wide text-tenue">
+          <tr class="border-b border-borde">
+            <th class="px-3 py-2 font-normal">Documento</th>
+            <th class="hidden px-3 py-2 font-normal sm:table-cell">Tipo</th>
+            <th class="px-3 py-2 text-right font-normal">Tamaño</th>
+            <th class="px-3 py-2 font-normal">Actualizado</th>
+            <th class="px-3 py-2"></th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-borde">
+          ${[...docs].sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
+            <tr>
+              <td class="px-3 py-2">
+                <a class="mono break-all text-acento hover:underline" href="${enlace(d)}">${esc(d.path.slice(modulo.length + 1) || d.path)}</a>
+              </td>
+              <td class="hidden px-3 py-2 text-xs text-tenue sm:table-cell">${esc((d.tipo || '').split(';')[0])}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right text-xs">${kb(d.tamano || 0)}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-xs text-tenue">${d.fecha ? cuando(d.fecha) : '—'}</td>
+              <td class="whitespace-nowrap px-3 py-2 text-right">
+                <a class="boton-suave px-2 py-1 text-xs" href="${enlace(d)}">Abrir</a></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
 
     <details class="caja mt-4">
-      <summary class="cursor-pointer font-semibold">Crear un documento aquí</summary>
+      <summary class="cursor-pointer text-sm font-semibold">Añadir un documento a ${esc(modulo)}</summary>
       <form method="post" action="panel/datos/guardar" class="mt-3 space-y-3">
         <input type="hidden" name="espacio" value="${esc(espacio)}">
         <div>
           <label class="etiqueta" for="ruta-nueva">Ruta</label>
           <input class="campo font-mono" id="ruta-nueva" name="ruta" required
-                 placeholder="quemo/ajustes.json">
-          <p class="ayuda">El primer tramo es el módulo de la app, como lo escribe ella.</p>
+                 value="${esc(modulo)}/" placeholder="${esc(modulo)}/nuevo.json">
         </div>
         <div>
-          <label class="etiqueta" for="texto-nueva">Contenido</label>
+          <label class="etiqueta" for="texto-nueva">Contenido (JSON si acaba en .json)</label>
           <textarea class="campo font-mono" id="texto-nueva" name="texto" rows="6"
                     placeholder='{"ejemplo": true}'></textarea>
         </div>
         <button class="boton-principal">Guardar documento</button>
       </form>
-    </details>
-
-    <p class="mt-6 text-xs text-tenue">Se muestran los nombres de cada carpeta tal y como los escribe la app:
-      el primer tramo suele ser el módulo de remoteStorage.</p>`, {
+    </details>`, {
     raiz,
     nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
   });
@@ -737,48 +785,74 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error 
 
 /* --------------------------------------------------- vista bonita de un JSON */
 const esFechaTexto = (t) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?)?$/.test(t);
+const LIMITE = 30;
 
-/** Un valor suelto, con su pinta según lo que sea. */
+/** Un valor suelto, compacto. */
 function valorBonito(v) {
-  if (v === null || v === undefined) return '<span class="pastilla text-tenue">vacío</span>';
-  if (typeof v === 'boolean') return `<span class="pastilla mono">${v ? 'sí' : 'no'}</span>`;
+  if (v === null || v === undefined) return '<span class="text-tenue">—</span>';
+  if (typeof v === 'boolean') return `<span class="mono">${v ? 'sí' : 'no'}</span>`;
   if (typeof v === 'number') return `<span class="mono">${esc(String(v))}</span>`;
   if (typeof v === 'string') {
     const t = v.trim();
-    if (!t) return '<span class="pastilla text-tenue">vacío</span>';
+    if (!t) return '<span class="text-tenue">—</span>';
     if (/^https?:\/\//i.test(t)) {
       return `<a class="text-acento underline break-all" href="${esc(t)}" rel="noreferrer noopener" target="_blank">${esc(t)}</a>`;
     }
     if (esFechaTexto(t) && !Number.isNaN(new Date(t).getTime())) {
-      const d = new Date(t);
-      return `<span class="mono">${esc(t)}</span> <span class="text-xs text-tenue">(${cuando(d.toISOString())})</span>`;
+      return `<span class="mono">${esc(t)}</span> <span class="text-xs text-tenue">${cuando(new Date(t).toISOString())}</span>`;
     }
-    if (t.length > 60 || t.includes('\n')) return `<div class="whitespace-pre-wrap break-words">${esc(v)}</div>`;
-    return `<span>${esc(v)}</span>`;
+    if (t.length > 80 || t.includes('\n')) return `<div class="whitespace-pre-wrap break-words">${esc(v)}</div>`;
+    return `<span class="break-words">${esc(v)}</span>`;
   }
   return `<span class="mono break-all">${esc(JSON.stringify(v))}</span>`;
 }
 
-/** Objetos y listas como formulario de solo lectura. */
-function bonito(valor, nivel = 0) {
-  const sangria = nivel > 0 ? 'border-l border-borde pl-3' : '';
+/** Tabla compacta cuando la lista son objetos con las mismas claves (puntos de GPS, filas…). */
+function tabla(filas) {
+  const claves = [...new Set(filas.flatMap((f) => Object.keys(f)))];
+  const pocas = filas.slice(0, LIMITE);
+  const resto = filas.length - pocas.length;
+  const ancho = claves.length > 4 ? 'min-w-[36rem]' : 'w-full';
+  return `<div class="overflow-x-auto">
+    <table class="${ancho} text-left text-xs">
+      <thead class="text-[0.7rem] uppercase tracking-wide text-tenue">
+        <tr>${claves.map((k) => `<th class="whitespace-nowrap px-2 py-1 font-normal">${esc(k)}</th>`).join('')}</tr>
+      </thead>
+      <tbody class="divide-y divide-borde">
+        ${pocas.map((f) => `<tr>${claves.map((k) => `<td class="whitespace-nowrap px-2 py-1">${
+          (f[k] && typeof f[k] === 'object') ? '<span class="text-tenue">objeto</span>' : valorBonito(f[k])
+        }</td>`).join('')}</tr>`).join('')}
+      </tbody>
+    </table>
+    ${resto > 0 ? `<p class="mt-2 text-xs text-tenue">… y ${resto} fila${resto === 1 ? '' : 's'} más
+      (se ven en la pestaña del JSON o descargando el documento).</p>` : ''}
+  </div>`;
+}
 
+/** Objetos y listas como formulario de solo lectura, compacto. */
+function bonito(valor, nivel = 0) {
   if (Array.isArray(valor)) {
-    if (!valor.length) return '<span class="pastilla text-tenue">lista vacía</span>';
-    return `<ol class="space-y-2 ${sangria}">${valor.map((v, i) => `
-      <li class="rounded-lg bg-superficie-2 p-3">
-        <div class="mb-1 text-[0.7rem] uppercase tracking-wide text-tenue">${i + 1}</div>
+    if (!valor.length) return '<span class="text-tenue">lista vacía</span>';
+    const objetos = valor.every((v) => v && typeof v === 'object' && !Array.isArray(v));
+    const uniformes = objetos && new Set(valor.map((v) => Object.keys(v).join(','))).size === 1;
+    if (uniformes && Object.keys(valor[0]).length >= 2) return tabla(valor);
+    const pocos = valor.slice(0, LIMITE);
+    const resto = valor.length - pocos.length;
+    return `<ol class="divide-y divide-borde">${pocos.map((v) => `
+      <li class="py-1.5">
         ${(v && typeof v === 'object') ? bonito(v, nivel + 1) : valorBonito(v)}
-      </li>`).join('')}</ol>`;
+      </li>`).join('')}</ol>${resto > 0
+      ? `<p class="mt-2 text-xs text-tenue">… y ${resto} elemento${resto === 1 ? '' : 's'} más</p>` : ''}`;
   }
 
   if (valor && typeof valor === 'object') {
     const claves = Object.keys(valor);
-    if (!claves.length) return '<span class="pastilla text-tenue">objeto vacío</span>';
-    return `<dl class="space-y-2 ${sangria}">${claves.map((k) => `
-      <div class="grid gap-1 sm:grid-cols-[11rem_1fr] sm:items-baseline sm:gap-3">
-        <dt class="mono text-xs text-tenue break-words">${esc(k)}</dt>
-        <dd>${(valor[k] && typeof valor[k] === 'object') ? bonito(valor[k], nivel + 1) : valorBonito(valor[k])}</dd>
+    if (!claves.length) return '<span class="text-tenue">objeto vacío</span>';
+    return `<dl class="${nivel > 0 ? 'border-l border-borde pl-3' : ''} divide-y divide-borde">
+      ${claves.map((k) => `
+      <div class="grid gap-0.5 py-1.5 sm:grid-cols-[10rem_1fr] sm:items-baseline sm:gap-3">
+        <dt class="mono text-[0.7rem] uppercase tracking-wide text-tenue sm:normal-case sm:tracking-normal sm:text-xs">${esc(k)}</dt>
+        <dd class="text-sm">${(valor[k] && typeof valor[k] === 'object') ? bonito(valor[k], nivel + 1) : valorBonito(valor[k])}</dd>
       </div>`).join('')}</dl>`;
   }
 
@@ -788,7 +862,8 @@ function bonito(valor, nivel = 0) {
 /** Un documento: vista interpretada, JSON editable y borrar. */
 export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, error = '' } = {}) {
   const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
-  const volver = `panel/datos?espacio=${encodeURIComponent(espacio)}`;
+  const modulo = moduloDe(ruta);
+  const volver = `panel/app?espacio=${encodeURIComponent(espacio)}&modulo=${encodeURIComponent(modulo)}`;
 
   let valor = null;
   let esJson = false;
@@ -811,22 +886,21 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
 
   const panelVista = esJson
     ? `<div id="panel-vista">${bonito(valor)}</div>`
-    : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON, así que no hay vista interpretada.
-         Usa la pestaña del texto.</p></div>`;
+    : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña del texto.</p></div>`;
 
   const panelJson = editable
     ? `<div id="panel-json" class="hidden">
         <form method="post" action="panel/datos/guardar" class="space-y-3">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
-          <textarea class="campo font-mono" name="texto" rows="18" spellcheck="false">${esc(crudo)}</textarea>
+          <textarea class="campo font-mono text-xs" name="texto" rows="16" spellcheck="false">${esc(crudo)}</textarea>
           <div class="flex flex-wrap items-center gap-2">
             <button class="boton-principal text-xs">Guardar cambios</button>
             <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
           </div>
         </form>
         <form method="post" action="panel/datos/borrar" class="mt-4 border-t border-borde pt-3"
-              onsubmit="return confirm('Se borrará «${esc(ruta)}» y la app lo verá desaparecer. ¿Seguro?')">
+              onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <button class="boton-peligro text-xs">Borrar documento</button>
@@ -837,24 +911,26 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
         <a class="boton-suave mt-3 inline-block text-xs" href="${descargar}">Descargar tal cual</a>
       </div>`;
 
-  return pagina(ruta, `
+  return pagina(ruta.split('/').pop() || ruta, `
     <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="${volver}">← Datos del almacén</a>
-      <h1 class="mono mt-2 break-all text-lg font-semibold">${esc(ruta)}</h1>
+      <a class="text-sm text-acento hover:underline" href="${volver}">← ${esc(modulo)}</a>
+      <h1 class="mono mt-1 break-all text-base font-semibold">${esc(ruta)}</h1>
       <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(new TextEncoder().encode(texto).length)}</p>
     </div>
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
     ${aviso}
-    <div class="mb-4 flex gap-1 border-b border-borde" role="tablist">
+    <div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
       <button type="button" role="tab" data-panel="vista" aria-selected="true"
               class="pestana border-b-2 border-acento px-3 py-2 text-sm font-semibold text-acento">
-        Vista${esJson ? '' : ' (sin interpretar)'}</button>
+        Vista</button>
       <button type="button" role="tab" data-panel="json" aria-selected="false"
               class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
         ${editable ? 'JSON (editable)' : 'JSON'}</button>
     </div>
-    ${panelVista}
-    ${panelJson}
+    <div class="caja">
+      ${panelVista}
+      ${panelJson}
+    </div>
     <script>
       (function () {
         var botones = document.querySelectorAll('.pestana');

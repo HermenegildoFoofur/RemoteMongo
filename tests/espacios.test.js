@@ -99,7 +99,7 @@ test('almacenes: misma ruta, documentos distintos y tokens que no se cruzan', as
 
   // y el visor de cada almacén enseña solo lo suyo
   const vista = await (await fetch(`${base}/panel/datos?espacio=trabajo`, { headers: { cookie } })).text();
-  assert.match(vista, /quemo\/a\.json/);
+  assert.match(vista, /modulo=quemo/);
   assert.match(vista, /adela\+trabajo/);
   await cerrar();
 });

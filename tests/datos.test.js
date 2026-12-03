@@ -1,4 +1,4 @@
-/** Visor de datos: listado por app, pestañas de vista y JSON, y aviso de cifrado. */
+/** Visor: apps primero, luego sus documentos; tablas compactas para listas largas. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crearServidor } from '../src/servidor.js';
@@ -10,6 +10,8 @@ const formulario = (campos) => ({
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
   body: new URLSearchParams(campos),
 });
+
+const puntos = Array.from({ length: 40 }, (_, i) => ({ lat: 39.4 + i / 1000, lon: -0.35, t: 1796312340381 + i, acc: 10, v: 0 }));
 
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
@@ -23,8 +25,8 @@ async function arrancar() {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}/rm`;
 
-  await almacen.escribir('adela', 'quemo/2026-12-01.json', '{"km":12}', 'application/json');
-  await almacen.escribir('adela', 'quemo/2026-12-02.json', JSON.stringify({ km: 30, minutos: 13, nombre: 'Vuelta al río', ruta: [{ lat: 39.4, lon: -0.38 }, { lat: 39.5, lon: -0.4 }] }), 'application/json');
+  await almacen.escribir('adela', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
+  await almacen.escribir('adela', 'quemo/actividad.json', JSON.stringify({ km: 3.25, minutos: 13, puntos }), 'application/json');
   await almacen.escribir('adela', 'notas/idea.md', '# idea', 'text/markdown');
   await almacen.escribir('adela', 'roto.bin', Buffer.from([0xff, 0xfe, 0x80, 0x81, 0x82, 0x83]), 'application/octet-stream');
   await almacen.escribir('adela+trabajo', 'quemo/ruta.gpx', '<gpx/>', 'application/gpx+xml');
@@ -34,59 +36,75 @@ async function arrancar() {
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
-test('visor: agrupa por app y muestra lo guardado', async () => {
+test('apps: la portada del almacén lista apps, no documentos sueltos', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const r = await fetch(`${base}/panel/datos`, { headers: { cookie } });
-  assert.equal(r.status, 200);
-  const html = await r.text();
+  const html = await (await fetch(`${base}/panel/datos`, { headers: { cookie } })).text();
 
-  assert.match(html, /Datos guardados/);
   assert.match(html, /quemo/);
   assert.match(html, /notas/);
-  assert.match(html, /quemo\/2026-12-01\.json/);
-  assert.match(html, /4 documentos/, 'cuenta los del almacén por defecto, sin roto.bin del otro');
-  assert.doesNotMatch(html, /ruta\.gpx/, 'no mezcla el almacén trabajo');
+  assert.match(html, /panel\/app\?espacio=&amp;modulo=quemo|panel\/app\?espacio=&modulo=quemo/);
+  assert.equal((html.match(/panel\/datos\/ver/g) || []).length, 0, 'aquí no se enlazan documentos');
+  assert.doesNotMatch(html, /quemo\/ajustes\.json/, 'los documentos viven dentro de cada app');
   await cerrar();
 });
 
-test('visor: el almacén con nombre va aparte', async () => {
+test('apps: cada app enseña solo lo suyo', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const html = await (await fetch(`${base}/panel/datos?espacio=trabajo`, { headers: { cookie } })).text();
-  assert.match(html, /quemo\/ruta\.gpx/);
-  assert.doesNotMatch(html, /2026-12-01\.json/);
+  const html = await (await fetch(`${base}/panel/app?modulo=quemo`, { headers: { cookie } })).text();
+  assert.match(html, />ajustes\.json</, 'el documento, sin repetir el módulo');
+  assert.match(html, />actividad\.json</);
+  assert.doesNotMatch(html, /idea\.md/);
+  assert.doesNotMatch(html, /roto\.bin/);
+  assert.match(html, /ruta=quemo%2Fajustes\.json/, 'el enlace sigue llevando la ruta completa');
   await cerrar();
 });
 
-test('visor: pestaña de vista interpretada y pestaña de JSON', async () => {
+test('apps: el almacén con nombre tiene sus propias apps', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const url = `${base}/panel/datos/ver?ruta=${encodeURIComponent('quemo/2026-12-02.json')}`;
-  const html = await (await fetch(url, { headers: { cookie } })).text();
+  const html = await (await fetch(`${base}/panel/app?espacio=trabajo&modulo=quemo`, { headers: { cookie } })).text();
+  assert.match(html, />ruta\.gpx</);
+  assert.doesNotMatch(html, /ajustes\.json/);
+  await cerrar();
+});
 
+test('apps: una app sin datos da 404 claro', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const r = await fetch(`${base}/panel/app?modulo=nada`, { headers: { cookie } });
+  assert.equal(r.status, 404);
+  assert.match(await r.text(), /no tiene datos/i);
+  await cerrar();
+});
+
+test('documento: los puntos van en tabla y no se pintan todos', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await (await fetch(`${base}/panel/datos/ver?ruta=quemo%2Factividad.json`, { headers: { cookie } })).text();
+
+  assert.match(html, /<table/, 'lista de objetos uniformes como tabla');
+  assert.match(html, /<th[^>]*>lat<\/th>/);
+  assert.match(html, /<th[^>]*>acc<\/th>/);
+  assert.match(html, /y 10 filas más/);
+  assert.equal((html.match(/<tr>/g) || []).length, 31, '30 filas y la cabecera');
+  await cerrar();
+});
+
+test('documento: pestaña de vista y pestaña de JSON editable', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await (await fetch(`${base}/panel/datos/ver?ruta=quemo%2Fajustes.json`, { headers: { cookie } })).text();
   assert.match(html, /data-panel="vista"/);
   assert.match(html, /data-panel="json"/);
-  assert.match(html, /id="panel-vista"/);
-  assert.match(html, /id="panel-json"/);
-
-  // vista interpretada: claves como etiquetas y valores sueltos
-  assert.match(html, /<dt class="mono text-xs text-tenue break-words">km<\/dt>/);
-  assert.match(html, /<dt class="mono text-xs text-tenue break-words">nombre<\/dt>/);
-  assert.match(html, /Vuelta al río/);
-  assert.match(html, /lista vacía|Lat|lat/, 'pinta los objetos de la lista');
-
-  // el JSON va formateado, no en una sola línea
-  const crudo = html.slice(html.indexOf('id="panel-json"'));
-  assert.match(crudo, /&quot;km&quot;: 30/, 'JSON con sangría');
-  assert.doesNotMatch(html, /peligro\/10[^"]*cifrado/i, 'no avisa de cifrado si es JSON normal');
+  assert.match(html, /JSON \(editable\)/);
+  assert.match(html, /name="texto"/);
+  assert.match(html, /Guardar cambios/);
+  assert.match(html, /Borrar documento/);
   await cerrar();
 });
 
-test('visor: descarga tal cual y 404 si no existe', async () => {
+test('documento: descarga y 404', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const url = `${base}/panel/datos/ver?ruta=${encodeURIComponent('quemo/2026-12-02.json')}`;
-
+  const url = `${base}/panel/datos/ver?ruta=${encodeURIComponent('quemo/ajustes.json')}`;
   const descarga = await fetch(`${url}&descargar=1`, { headers: { cookie } });
   assert.equal(descarga.status, 200);
-  assert.equal(JSON.parse(await descarga.text()).km, 30);
+  assert.equal(await descarga.text(), '{"peso":85}');
   assert.match(descarga.headers.get('content-disposition'), /attachment/);
 
   const falta = await fetch(`${base}/panel/datos/ver?ruta=nada.json`, { headers: { cookie } });
@@ -94,18 +112,16 @@ test('visor: descarga tal cual y 404 si no existe', async () => {
   await cerrar();
 });
 
-test('visor: un cuerpo ilegible se avisa como cifrado', async () => {
+test('documento: un cuerpo ilegible avisa de cifrado', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const url = `${base}/panel/datos/ver?ruta=${encodeURIComponent('roto.bin')}`;
-  const html = await (await fetch(url, { headers: { cookie } })).text();
+  const html = await (await fetch(`${base}/panel/datos/ver?ruta=roto.bin`, { headers: { cookie } })).text();
   assert.match(html, /llega cifrado y no se puede leer/);
-  assert.doesNotMatch(html, /id="panel-vista"><dl/, 'no intenta interpretarlo');
   await cerrar();
 });
 
 test('visor: sin sesión no se ve nada', async () => {
   const { base, cerrar } = await arrancar();
-  const r = await fetch(`${base}/panel/datos`, { redirect: 'manual' });
-  assert.equal(r.status, 302);
+  assert.equal((await fetch(`${base}/panel/datos`, { redirect: 'manual' })).status, 302);
+  assert.equal((await fetch(`${base}/panel/app?modulo=quemo`, { redirect: 'manual' })).status, 302);
   await cerrar();
 });
