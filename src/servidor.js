@@ -593,10 +593,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           });
           return res.end(cuerpo);
         }
+        const texto = cuerpo.toString('utf8');
+        // Un texto con muchos caracteres inválidos es un cuerpo cifrado, no un JSON raro.
+        const rotos = (texto.match(/\uFFFD/g) || []).length;
+        const cifrado = rotos > 0 && rotos / Math.max(1, texto.length) > 0.05;
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta, espacio: esp, tipo, raiz: raiz(), binario: !esTexto,
-          texto: esTexto ? cuerpo.toString('utf8') : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
+          ruta, espacio: esp, tipo, raiz: raiz(), cifrado, binario: !esTexto && !cifrado,
+          texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
       }
 

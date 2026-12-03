@@ -661,6 +661,7 @@ const cuando = (iso) => {
   const dos = (n) => String(n).padStart(2, '0');
   return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
 };
+
 /** Listado de lo guardado en un almacén, agrupado por módulo (la app dueña). */
 export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {}) {
   const dir = espacio ? `${usuario}+${espacio}` : usuario;
@@ -712,37 +713,146 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {})
   });
 }
 
-/** Un documento concreto, en texto. */
-export function documento({ ruta = '', espacio = '', tipo = '', texto = '', binario = false, raiz = '' } = {}) {
-  const dir = espacio ? `+${espacio}` : '';
+/* --------------------------------------------------- vista bonita de un JSON */
+const esFecha = (t) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?)?$/.test(t);
+
+/** Un valor suelto, con su pinta según lo que sea. */
+function valorBonito(v) {
+  if (v === null || v === undefined) return '<span class="pastilla text-tenue">vacío</span>';
+  if (typeof v === 'boolean') return `<span class="pastilla mono">${v ? 'sí' : 'no'}</span>`;
+  if (typeof v === 'number') return `<span class="mono">${esc(String(v))}</span>`;
+  if (typeof v === 'string') {
+    const t = v.trim();
+    if (!t) return '<span class="pastilla text-tenue">vacío</span>';
+    if (/^https?:\/\//i.test(t)) {
+      return `<a class="text-acento underline break-all" href="${esc(t)}" rel="noreferrer noopener" target="_blank">${esc(t)}</a>`;
+    }
+    if (esFecha(t) && !Number.isNaN(new Date(t).getTime())) {
+      const d = new Date(t);
+      return `<span class="mono">${esc(t)}</span> <span class="text-xs text-tenue">(${cuando(d.toISOString())})</span>`;
+    }
+    if (t.length > 60 || t.includes('\n')) {
+      return `<div class="whitespace-pre-wrap break-words">${esc(v)}</div>`;
+    }
+    return `<span>${esc(v)}</span>`;
+  }
+  return `<span class="mono break-all">${esc(JSON.stringify(v))}</span>`;
+}
+
+/** Objetos y listas como formulario de solo lectura. */
+function bonito(valor, nivel = 0) {
+  const sangria = nivel > 0 ? 'border-l border-borde pl-3' : '';
+
+  if (Array.isArray(valor)) {
+    if (!valor.length) return '<span class="pastilla text-tenue">lista vacía</span>';
+    return `<ol class="space-y-2 ${sangria}">${valor.map((v, i) => `
+      <li class="rounded-lg bg-superficie-2 p-3">
+        <div class="mb-1 text-[0.7rem] uppercase tracking-wide text-tenue">${i + 1}</div>
+        ${(v && typeof v === 'object') ? bonito(v, nivel + 1) : valorBonito(v)}
+      </li>`).join('')}</ol>`;
+  }
+
+  if (valor && typeof valor === 'object') {
+    const claves = Object.keys(valor);
+    if (!claves.length) return '<span class="pastilla text-tenue">objeto vacío</span>';
+    return `<dl class="space-y-2 ${sangria}">${claves.map((k) => `
+      <div class="grid gap-1 sm:grid-cols-[11rem_1fr] sm:items-baseline sm:gap-3">
+        <dt class="mono text-xs text-tenue break-words">${esc(k)}</dt>
+        <dd>${(valor[k] && typeof valor[k] === 'object') ? bonito(valor[k], nivel + 1) : valorBonito(valor[k])}</dd>
+      </div>`).join('')}</dl>`;
+  }
+
+  return valorBonito(valor);
+}
+
+/** Un documento concreto: pestaña de JSON crudo y pestaña de vista interpretada. */
+export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false } = {}) {
   const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
+  const volver = `panel/datos?espacio=${encodeURIComponent(espacio)}`;
+
+  let valor = null;
+  let esJson = false;
+  if (!binario && !cifrado) {
+    try { valor = JSON.parse(texto); esJson = true; } catch { esJson = false; }
+  }
+  const crudo = esJson ? JSON.stringify(valor, null, 2) : texto;
+
+  const aviso = cifrado
+    ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
+         Este documento llega cifrado y no se puede leer: o lo cifró la app antes de subirlo,
+         o la clave de cifrado del servidor no es la misma con la que se guardó.
+       </div>`
+    : binario
+      ? `<div class="mb-4 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm text-tenue">
+           Es un documento binario (${esc(tipo || 'sin tipo')}); descárgalo para verlo.
+         </div>`
+      : '';
+
+  const panelJson = `
+    <div id="panel-json" class="hidden">
+      <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed">${esc(crudo)}</pre>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button type="button" class="boton-suave text-xs" id="copiar">Copiar</button>
+        <a class="boton-suave text-xs" href="${descargar}">Descargar tal cual</a>
+      </div>
+    </div>`;
+
+  const panelVista = esJson
+    ? `<div id="panel-vista">${bonito(valor)}</div>`
+    : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON, así que no hay vista interpretada.
+         Usa la pestaña del texto en bruto.</p></div>`;
+
   return pagina(ruta, `
     <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="panel/datos?espacio=${encodeURIComponent(espacio)}">← Datos del almacén</a>
+      <a class="text-sm text-acento hover:underline" href="${volver}">← Datos del almacén</a>
       <h1 class="mono mt-2 break-all text-lg font-semibold">${esc(ruta)}</h1>
-      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')}${binario ? ' · se muestra en bruto' : ''}</p>
+      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(new TextEncoder().encode(texto).length)}</p>
     </div>
-    <div class="caja">
-      <pre class="overflow-x-auto whitespace-pre-wrap break-words text-xs leading-relaxed">${esc(texto)}</pre>
+    ${aviso}
+    <div class="mb-4 flex gap-1 border-b border-borde" role="tablist">
+      <button type="button" role="tab" data-panel="vista" aria-selected="true"
+              class="pestana border-b-2 border-acento px-3 py-2 text-sm font-semibold text-acento">
+        Vista${esJson ? '' : ' (sin interpretar)'}</button>
+      <button type="button" role="tab" data-panel="json" aria-selected="false"
+              class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
+        JSON</button>
     </div>
-    <div class="mt-4 flex flex-wrap gap-2">
-      <a class="boton-suave text-xs" href="${descargar}">Descargar tal cual</a>
-      <button type="button" class="boton-suave text-xs" id="copiar">Copiar</button>
-    </div>
+    ${panelVista}
+    ${panelJson}
     <script>
-      document.getElementById('copiar').addEventListener('click', async function () {
-        var texto = document.querySelector('pre').textContent;
-        try {
-          await navigator.clipboard.writeText(texto);
-          this.textContent = '✅ Copiado';
-        } catch (e) {
-          var c = document.createElement('textarea');
-          c.value = texto; c.style.position = 'fixed'; c.style.opacity = '0';
-          document.body.appendChild(c); c.select();
-          try { document.execCommand('copy'); this.textContent = '✅ Copiado'; } catch (e2) {}
-          c.remove();
+      (function () {
+        var botones = document.querySelectorAll('.pestana');
+        function abre(cual) {
+          botones.forEach(function (b) {
+            var suyo = b.dataset.panel === cual;
+            b.setAttribute('aria-selected', suyo ? 'true' : 'false');
+            b.classList.toggle('border-acento', suyo);
+            b.classList.toggle('text-acento', suyo);
+            b.classList.toggle('font-semibold', suyo);
+            b.classList.toggle('border-transparent', !suyo);
+            b.classList.toggle('text-tenue', !suyo);
+            var panel = document.getElementById('panel-' + b.dataset.panel);
+            if (panel) panel.classList.toggle('hidden', !suyo);
+          });
         }
-      });
+        botones.forEach(function (b) {
+          b.addEventListener('click', function () { abre(b.dataset.panel); });
+        });
+        var copiar = document.getElementById('copiar');
+        if (copiar) copiar.addEventListener('click', async function () {
+          var texto = document.querySelector('#panel-json pre').textContent;
+          try {
+            await navigator.clipboard.writeText(texto);
+            this.textContent = '✅ Copiado';
+          } catch (e) {
+            var c = document.createElement('textarea');
+            c.value = texto; c.style.position = 'fixed'; c.style.opacity = '0';
+            document.body.appendChild(c); c.select();
+            try { document.execCommand('copy'); this.textContent = '✅ Copiado'; } catch (e2) {}
+            c.remove();
+          }
+        });
+      })();
     </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
 
