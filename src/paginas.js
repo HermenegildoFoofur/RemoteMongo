@@ -506,9 +506,9 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                     <div class="font-mono text-xs">{{ kb(u.totalBytes) }} de {{ kb(u.cuota) }}</div>
                     <form method="post" action="/admin/cuota" class="mt-1 flex items-center justify-end gap-1">
                       <input type="hidden" name="usuario" :value="u.usuario">
-                      <input class="campo w-20 px-2 py-1 text-right text-xs" name="mb" inputmode="decimal"
+                      <input class="campo w-20 px-2 py-1 text-right text-xs" name="mb" inputmode="decimal" min="1" step="any"
                              :placeholder="u.cuotaPropia ? 'base' : Math.round(u.cuota / 1048576)"
-                             title="Cuota en MB. Vacío o «base» = la cuota del servidor">
+                             title="Cuota en MB (mínimo 1). Vacío o «base» = la cuota del servidor">
                       <button class="boton-suave px-2 py-1 text-xs">MB</button>
                     </form>
                     <div class="mt-1 text-[0.7rem] text-tenue">
@@ -554,7 +554,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           <form method="post" action="/admin/cuota-base" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="sm:max-w-[10rem]">
               <label class="etiqueta" for="mb">MB por cuenta</label>
-              <input class="campo font-mono" id="mb" name="mb" inputmode="decimal"
+              <input class="campo font-mono" id="mb" name="mb" inputmode="decimal" min="1" step="any"
                      :value="Math.round(config.cuotaBase / 1048576)" required>
             </div>
             <button class="boton-suave">Guardar</button>
@@ -651,6 +651,99 @@ export function avisoPagina({ titulo, texto, enlace = '/', boton = 'Volver', rai
         <a class="boton-principal mt-5 w-full" href="${enlace}">${boton}</a>
       </div>
     </div>`, { raiz });
+}
+
+/* ------------------------------------------------------- datos de cada app */
+/** Fecha corta y en hora local, sin depender del ICU de Node. */
+const cuando = (iso) => {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const dos = (n) => String(n).padStart(2, '0');
+  return `${dos(d.getDate())}/${dos(d.getMonth() + 1)}/${d.getFullYear()} ${dos(d.getHours())}:${dos(d.getMinutes())}`;
+};
+/** Listado de lo guardado en un almacén, agrupado por módulo (la app dueña). */
+export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {}) {
+  const dir = espacio ? `${usuario}+${espacio}` : usuario;
+  const porModulo = new Map();
+  for (const d of docs) {
+    const trozos = d.path.split('/');
+    const modulo = trozos.length > 1 ? trozos[0] : '(raíz)';
+    if (!porModulo.has(modulo)) porModulo.set(modulo, []);
+    porModulo.get(modulo).push(d);
+  }
+  const modulos = [...porModulo.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es'));
+  const total = docs.reduce((s, d) => s + (d.tamano || 0), 0);
+  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
+
+  const bloques = modulos.map(([modulo, lista]) => `
+    <section class="caja mt-4">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 class="flex items-center gap-2 font-semibold">
+          <span aria-hidden="true">📦</span><span class="mono">${esc(modulo)}</span>
+        </h2>
+        <span class="pastilla">${lista.length} doc · ${kb(lista.reduce((s, d) => s + (d.tamano || 0), 0))}</span>
+      </div>
+      <ul class="divide-y divide-borde">
+        ${lista.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
+          <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div class="min-w-0">
+              <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}">${esc(d.path)}</a>
+              <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
+            </div>
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver</a>
+          </li>`).join('')}
+      </ul>
+    </section>`).join('');
+
+  return pagina(`Datos de ${dir}`, `
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Datos guardados</h1>
+        <p class="mt-1 text-sm text-tenue">Almacén <span class="mono">${esc(dir)}</span> ·
+          ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
+      </div>
+      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
+    </div>
+    ${docs.length ? bloques : '<div class="caja text-center text-sm text-tenue">No hay nada guardado en este almacén todavía.</div>'}
+    <p class="mt-6 text-xs text-tenue">Se muestran los nombres de cada carpeta tal y como los escribe la app:
+      el primer tramo suele ser el módulo de remoteStorage.</p>`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
+
+/** Un documento concreto, en texto. */
+export function documento({ ruta = '', espacio = '', tipo = '', texto = '', binario = false, raiz = '' } = {}) {
+  const dir = espacio ? `+${espacio}` : '';
+  const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
+  return pagina(ruta, `
+    <div class="mb-4">
+      <a class="text-sm text-acento hover:underline" href="panel/datos?espacio=${encodeURIComponent(espacio)}">← Datos del almacén</a>
+      <h1 class="mono mt-2 break-all text-lg font-semibold">${esc(ruta)}</h1>
+      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')}${binario ? ' · se muestra en bruto' : ''}</p>
+    </div>
+    <div class="caja">
+      <pre class="overflow-x-auto whitespace-pre-wrap break-words text-xs leading-relaxed">${esc(texto)}</pre>
+    </div>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <a class="boton-suave text-xs" href="${descargar}">Descargar tal cual</a>
+      <button type="button" class="boton-suave text-xs" id="copiar">Copiar</button>
+    </div>
+    <script>
+      document.getElementById('copiar').addEventListener('click', async function () {
+        var texto = document.querySelector('pre').textContent;
+        try {
+          await navigator.clipboard.writeText(texto);
+          this.textContent = '✅ Copiado';
+        } catch (e) {
+          var c = document.createElement('textarea');
+          c.value = texto; c.style.position = 'fixed'; c.style.opacity = '0';
+          document.body.appendChild(c); c.select();
+          try { document.execCommand('copy'); this.textContent = '✅ Copiado'; } catch (e2) {}
+          c.remove();
+        }
+      });
+    </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
 
 export { kb, esc };

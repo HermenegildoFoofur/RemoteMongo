@@ -18,7 +18,8 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, avisoPagina, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar, redirigir, respuesta,
+  alta, avisoPagina, datos, documento, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar,
+  redirigir, respuesta,
 } from './paginas.js';
 
 const CABECERAS_CORS = {
@@ -555,6 +556,50 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return redirigir(res, con('/panel'));
       }
 
+      if (camino === '/panel/datos') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (esp && !(cuenta.espacios || []).includes(esp)) {
+          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'Almacén desconocido',
+            texto: 'Ese almacén no pertenece a tu cuenta.', enlace: '/panel', boton: 'Mi panel' }));
+        }
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        return respuesta(res, 200, datos({
+          usuario: cuenta.usuario, espacio: esp, raiz: raiz(), docs: await almacen.listadoDe(dir),
+        }));
+      }
+
+      if (camino === '/panel/datos/ver') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        const ruta = String(url.searchParams.get('ruta') || '');
+        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const doc = ruta ? await almacen.leer(dir, ruta) : null;
+        if (!doc) {
+          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'No hay tal documento',
+            texto: `No existe «${ruta}» en este almacén.`, enlace: '/panel', boton: 'Mi panel' }));
+        }
+        const cuerpo = Buffer.isBuffer(doc.cuerpo) ? doc.cuerpo : Buffer.from(doc.cuerpo);
+        const tipo = doc.tipo || 'application/octet-stream';
+        if (url.searchParams.get('descargar')) {
+          res.writeHead(200, {
+            'Content-Type': tipo,
+            'Content-Length': cuerpo.length,
+            'Content-Disposition': `attachment; filename="${ruta.split('/').pop() || 'documento'}"`,
+            'Cache-Control': 'no-store',
+          });
+          return res.end(cuerpo);
+        }
+        const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
+        return respuesta(res, 200, documento({
+          ruta, espacio: esp, tipo, raiz: raiz(), binario: !esTexto,
+          texto: esTexto ? cuerpo.toString('utf8') : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
+        }));
+      }
+
       if (camino === '/panel/respaldo') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, con('/entrar'));
@@ -600,13 +645,13 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
               return redirigir(res, con('/admin'));
             }
             const mb = Number(valor);
-            if (!Number.isFinite(mb) || mb <= 0) return redirigir(res, con('/admin?error=cuota'));
+            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, con('/admin?error=cuota'));
             await almacen.cambiarCuota(datos.usuario, Math.round(mb * 1024 * 1024));
             return redirigir(res, con('/admin'));
           }
           if (camino === '/admin/cuota-base') {
             const mb = Number(String(datos.mb || '').trim().replace(',', '.'));
-            if (!Number.isFinite(mb) || mb <= 0) return redirigir(res, con('/admin?error=cuota'));
+            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, con('/admin?error=cuota'));
             ajustes.cuotaBase = Math.round(mb * 1024 * 1024);
             guardarAjustes({ cuotaBase: ajustes.cuotaBase });
             return redirigir(res, con('/admin'));

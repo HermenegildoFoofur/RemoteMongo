@@ -200,6 +200,15 @@ export class AlmacenMongo {
   }
 
   /** Solo metadatos: cuántas apps y cuánto ocupa cada categoría. Nunca el contenido. */
+  /** Metadatos de todo lo guardado (sin contenido), para el visor del panel. */
+  async listadoDe(direccion) {
+    const docs = await this.docs
+      .find({ ...this.filtro(direccion), carpeta: false })
+      .project({ path: 1, tipo: 1, tamano: 1, fecha: 1, etag: 1 })
+      .toArray();
+    return docs.map((d) => ({ path: d.path, tipo: d.tipo, tamano: d.tamano || 0, fecha: d.fecha, etag: d.etag }));
+  }
+
   async resumenMetadatos(direccion) {
     const [tokens, uso] = await Promise.all([
       this.tokens.find({ usuario: String(direccion).toLowerCase() }, { projection: { huella: 0, token: 0 } }).toArray(),
@@ -277,9 +286,22 @@ export class AlmacenMongo {
 
   /* ----------------------------------------------------------------- tokens */
   async guardarToken({ token, usuario, scope, app, caduca }) {
+    const usu = String(usuario).toLowerCase();
+    const nombreApp = app || 'app';
+    /* Reconectar la MISMA app no crea otra: se renueva el permiso que ya tenía. Antes cada
+       autorización insertaba un token nuevo y en el panel salían «dos aplicaciones» cuando
+       solo había una (la persona reconectó Quémo y aparecieron dos). */
+    const ya = await this.tokens.findOne({ usuario: usu, app: nombreApp, scope });
+    if (ya) {
+      await this.tokens.updateOne(
+        { _id: ya._id },
+        { $set: { huella: huellaToken(token), creado: new Date().toISOString(), caduca: caduca || null } },
+      );
+      return ya.id;
+    }
     const id = idToken();
     await this.tokens.insertOne({
-      id, huella: huellaToken(token), usuario: String(usuario).toLowerCase(), scope, app: app || 'app',
+      id, huella: huellaToken(token), usuario: usu, scope, app: nombreApp,
       creado: new Date().toISOString(), caduca: caduca || null,
     });
     return id;
@@ -473,6 +495,13 @@ export class AlmacenMemoria {
     if (u) u.espacios = (u.espacios || []).filter((x) => x !== esp);
     return borrados;
   }
+  async listadoDe(direccion) {
+    const { cuenta, espacio } = trocear(direccion);
+    return [...this.docs.values()]
+      .filter((d) => d.usuario === cuenta && d.espacio === espacio && !d.carpeta)
+      .map((d) => ({ path: d.path, tipo: d.tipo, tamano: d.tamano || 0, fecha: d.fecha, etag: d.etag }));
+  }
+
   async resumenMetadatos(direccion) {
     const uso = await this.uso(direccion);
     const etiqueta = String(direccion).toLowerCase();
