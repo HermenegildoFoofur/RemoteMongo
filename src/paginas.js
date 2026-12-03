@@ -54,11 +54,12 @@ const SCRIPT_BOTON_TEMA = `<script>
   })();
 </script>`;
 
-function pagina(titulo, cuerpo, { nav = null, raiz = '' } = {}) {
+function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null } = {}) {
   const html = `<!doctype html><html lang="es" data-theme="light" class="h-full"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${esc(titulo)} · RemoteMongo</title>
+<base href="__BASE__">
 <link rel="stylesheet" href="tailwind.css">
 ${SCRIPT_TEMA}
 </head>
@@ -83,7 +84,8 @@ ${cuerpo}
 </footer>
 ${SCRIPT_BOTON_TEMA}
 </body></html>`;
-  return relativizar(html);
+  const valorBase = base || (raiz ? `${raiz}/` : '/');
+  return relativizar(html).replace('__BASE__', valorBase);
 }
 
 export function respuesta(res, codigo, html, cabeceras = {}) {
@@ -108,7 +110,7 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
           <p class="text-sm">El servidor está escuchando y los datos se guardan cifrados.</p>
           <a class="boton-principal mt-4 w-full" href="/entrar">Entrar</a>
         </div>
-      </div>`, { raiz });
+      </div>`, { raiz, base: raiz ? `${raiz}/` : './' });
   }
 
   return pagina('Instalar', `

@@ -118,7 +118,15 @@ test('ruta de instalación: la web y la API viven donde diga el asistente', asyn
   assert.match(html, /action="admin\/cuota"/);
   assert.match(html, /fetch\('api\/admin'/);
   assert.match(html, /href="tailwind.css"/);
-  assert.doesNotMatch(html, /(href|action|src)="\//, 'ninguna ruta absoluta en el HTML');
+
+  // la base es la raíz de la instalación y todo lo demás cuelga de ahí
+  const baseDoc = new URL(html.match(/<base href="([^"]*)"/)[1], base).pathname;
+  assert.equal(baseDoc, '/almacen/');
+  const resolver = (ruta) => new URL(ruta, new URL(baseDoc, base)).pathname;
+  assert.equal(resolver('tailwind.css'), '/almacen/tailwind.css');
+  assert.equal(resolver('panel'), '/almacen/panel');
+  assert.equal(resolver('admin/cuota'), '/almacen/admin/cuota');
+  assert.equal(resolver(html.match(/action="([^"]+)"/)[1]), '/almacen/admin/cuota');
 
   // API y endpoints anunciados
   const api = await fetch(`${base}/almacen/api/admin`, { headers: { cookie } });
