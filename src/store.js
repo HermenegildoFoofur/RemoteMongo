@@ -258,32 +258,6 @@ export class AlmacenMongo {
     return r.matchedCount > 0;
   }
 
-  /* ---------------------------------------------------------- recuperación */
-  /** Guarda un enlace de recuperación: solo se almacena su huella. */
-  async guardarRecuperacion({ token, usuario, caduca }) {
-    await this.recuperaciones.insertOne({
-      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
-    });
-  }
-
-  /** Devuelve la cuenta del enlace si sigue vivo (y lo borra: es de un solo uso). */
-  async consumirRecuperacion(token) {
-    const doc = await this.recuperaciones.findOneAndDelete({ huella: huellaToken(token) });
-    const antes = doc?.value ?? doc;
-    if (!antes) return null;
-    if (antes.caduca && new Date(antes.caduca) < new Date()) return null;
-    return antes.usuario;
-  }
-
-  /** Cambia la contraseña de una cuenta (hash y sal ya calculados). */
-  async cambiarClave(usuario, hash, sal) {
-    const r = await this.usuarios.updateOne(
-      { usuario: trocear(usuario).cuenta },
-      { $set: { hash, sal } },
-    );
-    return r.matchedCount > 0;
-  }
-
   /* ----------------------------------------------------------------- tokens */
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const usu = String(usuario).toLowerCase();
@@ -535,25 +509,7 @@ export class AlmacenMemoria {
     u.hash = hash; u.sal = sal;
     return true;
   }
-  async guardarRecuperacion({ token, usuario, caduca }) {
-    this.recuperaciones.set(huellaToken(token), {
-      huella: huellaToken(token), usuario: String(usuario).toLowerCase(), caduca: new Date(caduca),
-    });
-  }
-  async consumirRecuperacion(token) {
-    const h = huellaToken(token);
-    const doc = this.recuperaciones.get(h);
-    if (!doc) return null;
-    this.recuperaciones.delete(h);
-    if (doc.caduca && new Date(doc.caduca) < new Date()) return null;
-    return doc.usuario;
-  }
-  async cambiarClave(usuario, hash, sal) {
-    const u = this.usuarios.get(trocear(usuario).cuenta);
-    if (!u) return false;
-    u.hash = hash; u.sal = sal;
-    return true;
-  }
+
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const id = idToken();
     this.tokens.set(id, {
