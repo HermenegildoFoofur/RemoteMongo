@@ -85,6 +85,23 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     return cuenta && cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
   };
 
+  /** Una app puede tener varias conexiones (móvil, PC…): una sola fila por app y permiso. */
+  function agruparApps(apps) {
+    const mapa = new Map();
+    for (const a of apps || []) {
+      const clave = `${a.app}|${a.scope}`;
+      let grupo = mapa.get(clave);
+      if (!grupo) {
+        grupo = { app: a.app, scope: a.scope, ids: [], creado: a.creado, n: 0 };
+        mapa.set(clave, grupo);
+      }
+      grupo.ids.push(a.id);
+      grupo.n += 1;
+      if (a.creado && (!grupo.creado || a.creado > grupo.creado)) grupo.creado = a.creado;
+    }
+    return [...mapa.values()].sort((x, y) => String(x.app).localeCompare(String(y.app), 'es'));
+  }
+
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
   async function panelDeCuenta(cuenta) {
     const nombres = ['', ...(cuenta.espacios || [])];
@@ -95,8 +112,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       espacios.push({
         espacio: e,
         direccion: `${dir}@${ajustes.dominio}`,
-        endpoint: `${base()}${con(`/storage/${dir}/`)}`,
-        apps: m.apps,
+        apps: agruparApps(m.apps),
         categorias: m.categorias,
         usado: m.totalBytes,
       });
@@ -481,7 +497,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
         res.writeHead(200, conCookie(cookieDe(sesion, { seguro: ajustes.https })));
         return res.end(alta({ raiz: raiz(),
-          creada: { direccion: `${nombre}@${ajustes.dominio}`, endpoint: `${base()}${con(`/storage/${nombre}/`)}` },
+          creada: { direccion: `${nombre}@${ajustes.dominio}` },
         }));
       }
 
@@ -537,7 +553,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, con('/entrar'));
         const datos = form(await leerCuerpo(req));
-        await almacen.revocarToken(cuenta.usuario, datos.id || datos.token);
+        for (const id of String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+          await almacen.revocarToken(cuenta.usuario, id);
+        }
         return redirigir(res, con('/panel'));
       }
 
@@ -565,8 +583,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             texto: 'Ese almacén no pertenece a tu cuenta.', enlace: '/panel', boton: 'Mi panel' }));
         }
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const codigo = url.searchParams.get('error');
         return respuesta(res, 200, datos({
           usuario: cuenta.usuario, espacio: esp, raiz: raiz(), docs: await almacen.listadoDe(dir),
+          error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
+            : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
+              : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
         }));
       }
 
@@ -597,23 +619,54 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         // Un texto con muchos caracteres inválidos es un cuerpo cifrado, no un JSON raro.
         const rotos = (texto.match(/\uFFFD/g) || []).length;
         const cifrado = rotos > 0 && rotos / Math.max(1, texto.length) > 0.05;
+        const codigo = url.searchParams.get('error');
+        const fallo = codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
+          : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta, espacio: esp, tipo, raiz: raiz(), cifrado, binario: !esTexto && !cifrado,
+          ruta, espacio: esp, tipo, raiz: raiz(), cifrado, binario: !esTexto && !cifrado, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
       }
 
-      if (camino === '/panel/respaldo') {
+      if (camino === '/panel/datos/guardar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, con('/entrar'));
-        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const datos = form(await leerCuerpo(req));
+        const esp = String(datos.espacio || '').toLowerCase();
         if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const documentos = (await almacen.todoDe?.(dir)) || [];
-        return json(res, 200, { usuario: dir, fecha: new Date().toISOString(), documentos }, {
-          'Content-Disposition': `attachment; filename="remotemongo-${dir}.json"`,
-        });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const ruta = String(datos.ruta || '').trim().replace(/^\/+/, '');
+        const texto = String(datos.texto ?? '');
+        const volverDatos = con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`);
+        if (!ruta || ruta.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(ruta)) {
+          return redirigir(res, con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}&error=ruta`));
+        }
+        if (/\.json$/i.test(ruta)) {
+          try { JSON.parse(texto); } catch {
+            return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}&error=json`));
+          }
+        }
+        const tipo = /\.json$/i.test(ruta) ? 'application/json'
+          : /\.(md|markdown)$/i.test(ruta) ? 'text/markdown; charset=utf-8'
+            : 'text/plain; charset=utf-8';
+        const r = await almacen.escribir(dir, ruta, Buffer.from(texto, 'utf8'), tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
+        if (r.conflicto === 'cuota') {
+          return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}&error=cuota`));
+        }
+        return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}`));
+      }
+
+      if (camino === '/panel/datos/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const esp = String(datos.espacio || '').toLowerCase();
+        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const ruta = String(datos.ruta || '').trim();
+        if (ruta) await almacen.borrar(dir, ruta);
+        return redirigir(res, con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`));
       }
 
       /* ----------------------------------------------------------- administración */
@@ -629,7 +682,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           if (camino === '/admin/revocar') {
-            await almacen.revocarToken(datos.usuario, datos.id || datos.token);
+            for (const id of String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+              await almacen.revocarToken(datos.usuario, id);
+            }
             return redirigir(res, con('/admin'));
           }
           if (camino === '/admin/estado') {
@@ -667,7 +722,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const m = await almacen.resumenMetadatos(u.usuario);
           usuarios.push({
             usuario: u.usuario, rol: u.rol, activo: u.activo,
-            apps: m.apps, totalBytes: m.totalBytes,
+            apps: agruparApps(m.apps), totalBytes: m.totalBytes,
             cuota: u.cuota != null ? Number(u.cuota) : ajustes.cuotaBase,
             cuotaPropia: u.cuota != null,
           });

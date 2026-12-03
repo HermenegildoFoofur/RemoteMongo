@@ -54,7 +54,7 @@ test('alta + entrar: la sesión lleva al panel con su dirección', async () => {
   assert.equal(r.status, 200);
   const altaHtml = await r.text();
   assert.match(altaHtml, /adela@datos\.test/);
-  assert.match(altaHtml, /\/storage\/adela\//);
+  assert.doesNotMatch(altaHtml, /storage/, "la página de alta no enseña endpoints");
 
   const panel = await fetch(`${base}/panel`, { headers: { cookie } });
   assert.equal(panel.status, 200);
@@ -67,7 +67,7 @@ test('alta + entrar: la sesión lleva al panel con su dirección', async () => {
   assert.equal(datos.espacios.length, 1, 'de entrada solo el almacén por defecto');
   assert.equal(datos.espacios[0].espacio, '');
   assert.equal(datos.espacios[0].direccion, 'adela@datos.test');
-  assert.match(datos.espacios[0].endpoint, /\/storage\/adela\/$/);
+  assert.equal(datos.espacios[0].endpoint, undefined, 'el panel ya no publica endpoints');
   const sinSesionApi = await fetch(`${base}/api/panel`);
   assert.equal(sinSesionApi.status, 401);
 
@@ -153,21 +153,3 @@ test('un usuario normal no entra en /admin', async () => {
   await cerrar();
 });
 
-test('respaldo: cada uno se descarga solo lo suyo', async () => {
-  const { base, almacen, cerrar } = await arrancar();
-  const { cookie } = await crearCuenta(base, 'adela');
-  const token = 'tok-adela';
-  await almacen.guardarToken({ token, usuario: 'adela', scope: 'quemo:rw', app: 'quemo' });
-  await fetch(`${base}/storage/adela/quemo/a.json`, {
-    method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: '{"km":1}',
-  });
-
-  const r = await fetch(`${base}/panel/respaldo`, { headers: { cookie } });
-  assert.equal(r.status, 200);
-  const datos = await r.json();
-  assert.equal(datos.usuario, 'adela');
-  assert.equal(datos.documentos.length, 1);
-  assert.equal(datos.documentos[0].path, 'quemo/a.json');
-  assert.equal(Buffer.from(datos.documentos[0].contenido, 'base64').toString(), '{"km":1}');
-  await cerrar();
-});

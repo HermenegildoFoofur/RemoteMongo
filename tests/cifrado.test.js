@@ -106,8 +106,8 @@ test('web con cifrado: escribir, leer y descargar la copia', async () => {
   const leido = await fetch(`${base}/storage/adela/quemo/a.json`, { headers: { Authorization: 'Bearer tok1' } });
   assert.equal(await leido.text(), SECRETO);
 
-  const copia = await (await fetch(`${base}/panel/respaldo`, { headers: { cookie } })).json();
-  assert.equal(Buffer.from(copia.documentos[0].contenido, 'base64').toString(), SECRETO);
+  const visto = await (await fetch(`${base}/panel/datos/ver?ruta=quemo%2Fa.json`, { headers: { cookie } })).text();
+  assert.ok(visto.includes(SECRETO), 'el panel del dueño lo descifra');
 
   await new Promise((r) => servidor.close(r));
 });

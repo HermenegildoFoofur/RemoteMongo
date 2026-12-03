@@ -97,10 +97,10 @@ test('almacenes: misma ruta, documentos distintos y tokens que no se cruzan', as
   const lista = await (await fetch(`${base}/storage/adela+trabajo/quemo/`, { headers: { Authorization: `Bearer ${tTrabajo}` } })).json();
   assert.deepEqual(Object.keys(lista.items), ['a.json']);
 
-  // y el respaldo de cada almacén va por separado
-  const copia = await (await fetch(`${base}/panel/respaldo?espacio=trabajo`, { headers: { cookie } })).json();
-  assert.equal(copia.usuario, 'adela+trabajo');
-  assert.equal(Buffer.from(copia.documentos[0].contenido, 'base64').toString(), 'TRABAJO');
+  // y el visor de cada almacén enseña solo lo suyo
+  const vista = await (await fetch(`${base}/panel/datos?espacio=trabajo`, { headers: { cookie } })).text();
+  assert.match(vista, /quemo\/a\.json/);
+  assert.match(vista, /adela\+trabajo/);
   await cerrar();
 });
 

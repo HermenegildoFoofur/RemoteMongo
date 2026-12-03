@@ -246,7 +246,6 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
           <p class="etiqueta">Dirección</p>
           <div class="dato mb-4">${esc(creada.direccion)}</div>
           <p class="etiqueta">Endpoint</p>
-          <div class="dato mb-5">${esc(creada.endpoint)}</div>
           <a class="boton-principal w-full" href="/panel">Ir a mi panel</a>
         </div>
       </div>`, { raiz });
@@ -359,13 +358,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <span class="text-xl" aria-hidden="true">{{ esp.espacio ? '📁' : '🏠' }}</span>
               <div>
                 <h2 class="font-semibold">{{ esp.espacio ? 'Almacén «' + esp.espacio + '»' : 'Almacén por defecto' }}</h2>
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="mono text-sm text-tenue">{{ esp.direccion }}</span>
-                  <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                          @click="copiar(esp.direccion, 'dir-' + esp.espacio)"
-                          :title="'Copiar ' + esp.direccion">
-                    {{ copiado['dir-' + esp.espacio] ? '✅ Copiada' : '📋 Copiar dirección' }}</button>
-                </div>
+                <div class="text-sm text-tenue">Mismos permisos, datos distintos de los del almacén por defecto.</div>
               </div>
             </div>
             <div class="flex items-center gap-2">
@@ -379,27 +372,30 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
             </div>
           </div>
 
-          <p class="etiqueta">Endpoint para las apps</p>
-          <div class="mb-5 flex flex-col gap-2 sm:flex-row sm:items-stretch">
-            <div class="dato flex-1">{{ esp.endpoint }}</div>
+          <p class="etiqueta">Dirección que le das a la app</p>
+          <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            <div class="dato flex-1">{{ esp.direccion }}</div>
             <button type="button" class="boton-suave px-3 py-1 text-xs sm:py-0"
-                    @click="copiar(esp.endpoint, 'ep-' + esp.espacio)">
-              {{ copiado['ep-' + esp.espacio] ? '✅ Copiado' : '📋 Copiar' }}</button>
+                    @click="copiar(esp.direccion, 'dir2-' + esp.espacio)">
+              {{ copiado['dir2-' + esp.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
           </div>
+
 
           <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
             Aplicaciones conectadas ({{ esp.apps.length }})</h3>
           <p v-if="!esp.apps.length" class="mb-4 text-sm text-tenue">Ninguna app conectada a este almacén.</p>
           <ul class="mb-5 divide-y divide-borde">
-            <li v-for="a in esp.apps" :key="a.id" class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <li v-for="a in esp.apps" :key="a.app + a.scope" class="flex flex-wrap items-center justify-between gap-2 py-2">
               <div class="flex flex-wrap items-center gap-2">
                 <strong class="text-sm">{{ a.app }}</strong>
                 <span class="pastilla mono">{{ a.scope }}</span>
+                <span v-if="a.n > 1" class="pastilla">{{ a.n }} conexiones</span>
                 <span class="text-xs text-tenue">desde {{ fecha(a.creado) }}</span>
               </div>
-              <form method="post" action="/panel/revocar" class="m-0">
-                <input type="hidden" name="id" :value="a.id">
-                <button class="boton-peligro px-3 py-1 text-xs">Desconectar</button>
+              <form method="post" action="/panel/revocar" class="m-0" @submit="pedir(a, $event)">
+                <input type="hidden" name="ids" :value="a.ids.join(',')">
+                <button class="boton-peligro px-3 py-1 text-xs">
+                  {{ a.n > 1 ? 'Desconectar las ' + a.n : 'Desconectar' }}</button>
               </form>
             </li>
           </ul>
@@ -411,8 +407,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
             <span v-if="!esp.categorias.length" class="text-sm text-tenue">Sin datos guardados.</span>
           </div>
 
-          <a class="boton-suave mt-4 text-xs" :href="'panel/respaldo' + (esp.espacio ? '?espacio=' + esp.espacio : '')">
-            Descargar copia (JSON)</a>
+          <a class="boton-principal mt-4 inline-block text-xs" :href="'panel/datos?espacio=' + esp.espacio">
+            Ver y editar los datos</a>
         </section>
 
         <section class="caja mt-4">
@@ -442,6 +438,11 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
       },
       methods: {
         kb, fecha,
+        pedir(a, ev) {
+          if (a.n > 1 && !confirm('Se desconectarán las ' + a.n + ' conexiones de «' + a.app + '». ¿Seguir?')) {
+            ev.preventDefault();
+          }
+        },
         async copiar(texto, clave) {
           try {
             await navigator.clipboard.writeText(texto);
@@ -530,11 +531,11 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                         {{ e.espacio || '(por defecto)' }} · {{ kb(e.usado) }} · {{ e.apps }} app(s)</span>
                     </div>
                     <div v-if="u.apps.length" class="text-xs text-tenue">Apps:
-                      <span v-for="a in u.apps" :key="a.id" class="pastilla">
-                        {{ a.app }} · {{ a.scope }}
+                      <span v-for="a in u.apps" :key="a.app + a.scope" class="pastilla">
+                        {{ a.app }} · {{ a.scope }}<template v-if="a.n > 1"> · {{ a.n }}×</template>
                         <form method="post" action="/admin/revocar" class="ml-1 inline">
                           <input type="hidden" name="usuario" :value="u.usuario">
-                          <input type="hidden" name="id" :value="a.id">
+                          <input type="hidden" name="ids" :value="a.ids.join(',')">
                           <button class="boton-enlace text-peligro">desconectar</button>
                         </form>
                       </span>
@@ -663,7 +664,7 @@ const cuando = (iso) => {
 };
 
 /** Listado de lo guardado en un almacén, agrupado por módulo (la app dueña). */
-export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {}) {
+export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error = '' } = {}) {
   const dir = espacio ? `${usuario}+${espacio}` : usuario;
   const porModulo = new Map();
   for (const d of docs) {
@@ -691,7 +692,7 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {})
               <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}">${esc(d.path)}</a>
               <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
             </div>
-            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver</a>
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
           </li>`).join('')}
       </ul>
     </section>`).join('');
@@ -705,7 +706,28 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {})
       </div>
       <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
     ${docs.length ? bloques : '<div class="caja text-center text-sm text-tenue">No hay nada guardado en este almacén todavía.</div>'}
+
+    <details class="caja mt-4">
+      <summary class="cursor-pointer font-semibold">Crear un documento aquí</summary>
+      <form method="post" action="panel/datos/guardar" class="mt-3 space-y-3">
+        <input type="hidden" name="espacio" value="${esc(espacio)}">
+        <div>
+          <label class="etiqueta" for="ruta-nueva">Ruta</label>
+          <input class="campo font-mono" id="ruta-nueva" name="ruta" required
+                 placeholder="quemo/ajustes.json">
+          <p class="ayuda">El primer tramo es el módulo de la app, como lo escribe ella.</p>
+        </div>
+        <div>
+          <label class="etiqueta" for="texto-nueva">Contenido</label>
+          <textarea class="campo font-mono" id="texto-nueva" name="texto" rows="6"
+                    placeholder='{"ejemplo": true}'></textarea>
+        </div>
+        <button class="boton-principal">Guardar documento</button>
+      </form>
+    </details>
+
     <p class="mt-6 text-xs text-tenue">Se muestran los nombres de cada carpeta tal y como los escribe la app:
       el primer tramo suele ser el módulo de remoteStorage.</p>`, {
     raiz,
@@ -714,7 +736,7 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '' } = {})
 }
 
 /* --------------------------------------------------- vista bonita de un JSON */
-const esFecha = (t) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?)?$/.test(t);
+const esFechaTexto = (t) => /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?)?$/.test(t);
 
 /** Un valor suelto, con su pinta según lo que sea. */
 function valorBonito(v) {
@@ -727,13 +749,11 @@ function valorBonito(v) {
     if (/^https?:\/\//i.test(t)) {
       return `<a class="text-acento underline break-all" href="${esc(t)}" rel="noreferrer noopener" target="_blank">${esc(t)}</a>`;
     }
-    if (esFecha(t) && !Number.isNaN(new Date(t).getTime())) {
+    if (esFechaTexto(t) && !Number.isNaN(new Date(t).getTime())) {
       const d = new Date(t);
       return `<span class="mono">${esc(t)}</span> <span class="text-xs text-tenue">(${cuando(d.toISOString())})</span>`;
     }
-    if (t.length > 60 || t.includes('\n')) {
-      return `<div class="whitespace-pre-wrap break-words">${esc(v)}</div>`;
-    }
+    if (t.length > 60 || t.includes('\n')) return `<div class="whitespace-pre-wrap break-words">${esc(v)}</div>`;
     return `<span>${esc(v)}</span>`;
   }
   return `<span class="mono break-all">${esc(JSON.stringify(v))}</span>`;
@@ -765,8 +785,8 @@ function bonito(valor, nivel = 0) {
   return valorBonito(valor);
 }
 
-/** Un documento concreto: pestaña de JSON crudo y pestaña de vista interpretada. */
-export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false } = {}) {
+/** Un documento: vista interpretada, JSON editable y borrar. */
+export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, error = '' } = {}) {
   const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
   const volver = `panel/datos?espacio=${encodeURIComponent(espacio)}`;
 
@@ -776,6 +796,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
     try { valor = JSON.parse(texto); esJson = true; } catch { esJson = false; }
   }
   const crudo = esJson ? JSON.stringify(valor, null, 2) : texto;
+  const editable = !cifrado;
 
   const aviso = cifrado
     ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -788,19 +809,33 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
          </div>`
       : '';
 
-  const panelJson = `
-    <div id="panel-json" class="hidden">
-      <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed">${esc(crudo)}</pre>
-      <div class="mt-3 flex flex-wrap gap-2">
-        <button type="button" class="boton-suave text-xs" id="copiar">Copiar</button>
-        <a class="boton-suave text-xs" href="${descargar}">Descargar tal cual</a>
-      </div>
-    </div>`;
-
   const panelVista = esJson
     ? `<div id="panel-vista">${bonito(valor)}</div>`
     : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON, así que no hay vista interpretada.
-         Usa la pestaña del texto en bruto.</p></div>`;
+         Usa la pestaña del texto.</p></div>`;
+
+  const panelJson = editable
+    ? `<div id="panel-json" class="hidden">
+        <form method="post" action="panel/datos/guardar" class="space-y-3">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="ruta" value="${esc(ruta)}">
+          <textarea class="campo font-mono" name="texto" rows="18" spellcheck="false">${esc(crudo)}</textarea>
+          <div class="flex flex-wrap items-center gap-2">
+            <button class="boton-principal text-xs">Guardar cambios</button>
+            <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
+          </div>
+        </form>
+        <form method="post" action="panel/datos/borrar" class="mt-4 border-t border-borde pt-3"
+              onsubmit="return confirm('Se borrará «${esc(ruta)}» y la app lo verá desaparecer. ¿Seguro?')">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="ruta" value="${esc(ruta)}">
+          <button class="boton-peligro text-xs">Borrar documento</button>
+        </form>
+      </div>`
+    : `<div id="panel-json" class="hidden">
+        <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed">${esc(crudo)}</pre>
+        <a class="boton-suave mt-3 inline-block text-xs" href="${descargar}">Descargar tal cual</a>
+      </div>`;
 
   return pagina(ruta, `
     <div class="mb-4">
@@ -808,6 +843,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
       <h1 class="mono mt-2 break-all text-lg font-semibold">${esc(ruta)}</h1>
       <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(new TextEncoder().encode(texto).length)}</p>
     </div>
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
     ${aviso}
     <div class="mb-4 flex gap-1 border-b border-borde" role="tablist">
       <button type="button" role="tab" data-panel="vista" aria-selected="true"
@@ -815,7 +851,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
         Vista${esJson ? '' : ' (sin interpretar)'}</button>
       <button type="button" role="tab" data-panel="json" aria-selected="false"
               class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
-        JSON</button>
+        ${editable ? 'JSON (editable)' : 'JSON'}</button>
     </div>
     ${panelVista}
     ${panelJson}
@@ -825,7 +861,6 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
         function abre(cual) {
           botones.forEach(function (b) {
             var suyo = b.dataset.panel === cual;
-            b.setAttribute('aria-selected', suyo ? 'true' : 'false');
             b.classList.toggle('border-acento', suyo);
             b.classList.toggle('text-acento', suyo);
             b.classList.toggle('font-semibold', suyo);
@@ -837,20 +872,6 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
         }
         botones.forEach(function (b) {
           b.addEventListener('click', function () { abre(b.dataset.panel); });
-        });
-        var copiar = document.getElementById('copiar');
-        if (copiar) copiar.addEventListener('click', async function () {
-          var texto = document.querySelector('#panel-json pre').textContent;
-          try {
-            await navigator.clipboard.writeText(texto);
-            this.textContent = '✅ Copiado';
-          } catch (e) {
-            var c = document.createElement('textarea');
-            c.value = texto; c.style.position = 'fixed'; c.style.opacity = '0';
-            document.body.appendChild(c); c.select();
-            try { document.execCommand('copy'); this.textContent = '✅ Copiado'; } catch (e2) {}
-            c.remove();
-          }
         });
       })();
     </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
