@@ -293,17 +293,13 @@ export class AlmacenMongo {
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const usu = String(usuario).toLowerCase();
     const nombreApp = app || 'app';
-    /* Reconectar la MISMA app no crea otra: se renueva el permiso que ya tenía. Antes cada
-       autorización insertaba un token nuevo y en el panel salían «dos aplicaciones» cuando
-       solo había una (la persona reconectó Quémo y aparecieron dos). */
-    const ya = await this.tokens.findOne({ usuario: usu, app: nombreApp, scope });
-    if (ya) {
-      await this.tokens.updateOne(
-        { _id: ya._id },
-        { $set: { huella: huellaToken(token), creado: new Date().toISOString(), caduca: caduca || null } },
-      );
-      return ya.id;
-    }
+    /* Cada autorización estrena token y el anterior SIGUE VALIENDO: si se renovaba en el mismo
+       registro, al reconectar desde otro sitio (una pestaña, la app instalada) el permiso que
+       tenía guardado el primero moría y todas sus lecturas daban 401 — el historial salía a
+       cero aunque la sesión dijera «conectado». Los hermanos de la misma app se limpian solos
+       cuando pasan 7 días. */
+    const hace7dias = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+    await this.tokens.deleteMany({ usuario: usu, app: nombreApp, scope, creado: { $lt: hace7dias } });
     const id = idToken();
     await this.tokens.insertOne({
       id, huella: huellaToken(token), usuario: usu, scope, app: nombreApp,

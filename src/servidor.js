@@ -411,7 +411,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
         const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1];
         const datosToken = token ? await almacen.token(token) : null;
-        if (!datosToken) return json(res, 401, { error: 'falta el token' });
+        if (!datosToken) {
+          /* Traza temporal: qué token llega cuando se rechaza (los 6 primeros caracteres). */
+          console.log('RM_LOG_401', usuario, '·', String(req.headers.authorization || 'sin cabecera').slice(0, 13));
+          return json(res, 401, { error: 'falta el token' });
+        }
         if (datosToken.usuario !== usuario) return json(res, 403, { error: 'el token no es de esa cuenta' });
 
         const scopes = analizarScopes(datosToken.scope);
@@ -501,7 +505,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/salir') {
-        res.writeHead(302, conCookie(cookieDe('', { seguro: ajustes.https, borrar: true }), { Location: '/entrar' }));
+        res.writeHead(302, conCookie(cookieDe('', { seguro: ajustes.https, borrar: true }), { Location: con('/entrar') }));
         return res.end();
       }
 
@@ -580,7 +584,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           }
           usuarios.push({
             usuario: u.usuario, rol: u.rol, activo: u.activo,
-            apps, totalBytes: total, espacios,
+            apps: agruparApps(apps), totalBytes: total, espacios,
             cuota: u.cuota != null ? Number(u.cuota) : ajustes.cuotaBase,
             cuotaPropia: u.cuota != null,
           });

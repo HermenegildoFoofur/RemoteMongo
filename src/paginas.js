@@ -317,9 +317,8 @@ export function recuperar({ token = '', error = '', raiz = '' } = {}) {
 /* ------------------------------------------------- paneles (Vue 3, sin build) */
 
 /** Vue 3 desde CDN; si no hay red, cae al fichero que sirve el propio servidor. */
-const VUE_CDN = 'https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js';
-const VUE = `<script src="${VUE_CDN}"></script>
-<script>window.Vue || document.write('<script src="vue.global.prod.js"><\\/script>');</script>`;
+/** Vue se sirve desde el propio servidor: nada de terceros y funciona sin internet. */
+const VUE = '<script src="vue.global.prod.js"></script>';
 
 /** Lo que comparten las dos plantillas: tamaño legible y fecha corta. */
 const AYUDAS = `
