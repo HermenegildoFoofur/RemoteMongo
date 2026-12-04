@@ -1,0 +1,53 @@
+# Levanta RemoteMongo con su propio MongoDB.
+#
+#   1. cp .env.example .env   y rellena dominio, secretos y cuenta de administración
+#   2. docker compose up -d
+#   3. abre http://localhost:8790 (o tu dominio)
+#
+# Los datos de Mongo y la configuración del servidor viven en volúmenes: si borras los
+# contenedores, siguen ahí. Lo que NO se puede perder es el volumen «rm-estado»: lleva
+# state/instalacion.json, con la clave que descifra los documentos.
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.5"]
+    volumes:
+      - mongo-datos:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ ping: 1 }).ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  remotemongo:
+    image: ghcr.io/hermenegildofoofur/remotemongo:latest
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      RM_MONGO_URL: mongodb://mongo:27017
+      RM_MONGO_DB: ${RM_MONGO_DB:-remotemongo}
+      RM_DOMINIO: ${RM_DOMINIO:-localhost:8790}
+      RM_HTTPS: ${RM_HTTPS:-no}
+      RM_RUTA_BASE: ${RM_RUTA_BASE:-}
+      RM_CUOTA_BASE: ${RM_CUOTA_BASE:-104857600}
+      # Secreto de las cookies de sesión (obligatorio en producción).
+      RM_ADMIN_TOKEN: ${RM_ADMIN_TOKEN:?define RM_ADMIN_TOKEN en el .env}
+      # Clave de cifrado en reposo. Si se deja vacía se genera y se guarda en el volumen.
+      RM_CLAVE_CIFRADO: ${RM_CLAVE_CIFRADO:-}
+      # Cuenta de administración que se crea sola la primera vez.
+      RM_ADMIN_USUARIO: ${RM_ADMIN_USUARIO:-admin}
+      RM_ADMIN_CLAVE: ${RM_ADMIN_CLAVE:?define RM_ADMIN_CLAVE en el .env}
+    ports:
+      - "${RM_PUERTO:-8790}:8790"
+    volumes:
+      - rm-estado:/app/state
+
+volumes:
+  mongo-datos:
+  rm-estado:

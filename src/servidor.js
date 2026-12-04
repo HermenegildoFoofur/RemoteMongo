@@ -6,6 +6,7 @@
  */
 
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { AlmacenMongo, AlmacenMemoria, normal } from './store.js';
 import { analizarScopes, permite } from './scopes.js';
 import {
@@ -25,6 +26,12 @@ import {
   passkeys as paginaPasskeys, permiso, recuperar, SCRIPT_PASSKEY,
   redirigir, respuesta,
 } from './paginas.js';
+
+/** Versión del paquete, para /salud y la cabecera del panel. */
+const VERSION = (() => {
+  try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
+  catch { return 'desconocida'; }
+})();
 
 const CABECERAS_CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -483,6 +490,13 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       /* ----------------------------------------------------------- entrar / salir */
+      if (camino === '/salud') {
+        return json(res, 200, {
+          ok: true, version: VERSION, configurado: Boolean(ajustes.configurado),
+          cifrado: Boolean(ajustes.cifrado), dominio: ajustes.dominio || null,
+        });
+      }
+
       if (camino === '/entrar') {
         if (req.method === 'GET') {
           return respuesta(res, 200, entrar({ raiz: raiz(),
@@ -983,6 +997,21 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const almacen = instalacion.configurado
     ? await conectarMongo(instalacion.mongoUrl, instalacion.mongoDb)
     : await AlmacenMemoria.preparar(cifrador);
+
+  // En Docker la cuenta de administración se puede crear desde el entorno.
+  const usuarioAdmin = String(process.env.RM_ADMIN_USUARIO || '').trim();
+  const claveAdmin = String(process.env.RM_ADMIN_CLAVE || '');
+  if (usuarioAdmin && claveAdmin) {
+    if (!usuarioValido(usuarioAdmin)) {
+      console.error('remotemongo: RM_ADMIN_USUARIO no vale como nombre de cuenta');
+    } else if (!(await almacen.usuario(usuarioAdmin))) {
+      const sal = crearSal();
+      await almacen.crearUsuario({
+        usuario: usuarioAdmin, hash: hashClave(claveAdmin, sal), sal, rol: 'admin',
+      });
+      console.log(`remotemongo: cuenta de administración «${usuarioAdmin}» creada`);
+    }
+  }
 
   const config = configDeInstalacion(instalacion, { cifrador });
 

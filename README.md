@@ -3,80 +3,156 @@
 **Tu almacén de datos personal, hablando [remoteStorage](https://remotestorage.io) y guardando en MongoDB.**
 
 Una app web estática (GitHub Pages, por ejemplo) no tiene servidor, pero necesita guardar datos:
-tus recorridos de bici, el histórico de lo que has compartido, tus notas. RemoteMongo es el
-servidor donde esos datos viven, **separados por aplicación** y con permisos que tú concedes
-y puedes revocar.
+tus notas, tus rutas, el histórico de lo que has compartido. RemoteMongo es el servidor donde
+esos datos viven, **separados por aplicación** y con permisos que tú concedes y puedes revocar.
 
 ```
    App (GitHub Pages)  ──WebFinger──▶  remotemongo.midominio.net
           │                                   │
           │◀── permiso OAuth (categoría) ─────│
           │                                   │
-          └──PUT/GET /storage/adela/quemo/…──▶ MongoDB
+          └──PUT/GET /storage/herme/notas/…──▶ MongoDB
 ```
 
-## Primera vez: el asistente
+En todo este documento, `herme` es el usuario y `notas` una app cualquiera.
 
-Arrancas el servidor y, si no está configurado, **todo lleva a `/instalar`**. Ahí se pide, una
-sola vez:
+## Instalación con Docker (lo más rápido)
 
-- **la ruta a MongoDB** (con credenciales si las tiene) y el nombre de la base,
-- el **dominio público** —lo que va detrás de la `@` de cada usuario— y si va detrás de TLS,
-- la **cuenta de administración** (usuario y contraseña).
+Necesitas Docker con el plugin `compose`. No hace falta instalar Node, ni MongoDB, ni nada más:
+el `docker-compose.yml` levanta el servidor **y su propia base de datos**.
 
-Se comprueba la conexión a Mongo, se guarda en `state/instalacion.json` (permisos `600`, porque
-la conexión no puede vivir dentro de la propia base) con un secreto aleatorio para las sesiones,
-y se crea el administrador.
+```bash
+git clone https://github.com/HermenegildoFoofur/RemoteMongo.git
+cd RemoteMongo
+cp .env.example .env
+```
 
-Después, la entrada es **`/entrar`** (login) y **`/alta`** (crear cuenta, si el registro está
-abierto).
+Edita `.env` y cambia, como mínimo:
+
+| Variable | Ejemplo | Qué es |
+|---|---|---|
+| `RM_DOMINIO` | `remotemongo.midominio.net` | dominio público (lo que va detrás de la `@`) |
+| `RM_HTTPS` | `si` | `si` vas a poner HTTPS delante (hace falta para passkeys y para las apps) |
+| `RM_ADMIN_TOKEN` | `openssl rand -hex 32` | secreto con el que se firman las sesiones |
+| `RM_ADMIN_USUARIO` | `herme` | la cuenta de administración |
+| `RM_ADMIN_CLAVE` | una contraseña larga | su contraseña |
+
+Y arranca:
+
+```bash
+docker compose up -d
+docker compose logs -f remotemongo
+```
+
+En unos segundos verás `cifrado activo` y la cuenta de administración creada. Abre
+`http://localhost:8790` (o tu dominio si ya tienes el proxy) y entra con esa cuenta.
+
+Comprobación rápida de que está sano:
+
+```bash
+curl -s http://localhost:8790/salud
+# {"ok":true,"version":"…","configurado":true,"cifrado":true,"dominio":"…"}
+```
+
+**Lo que hay que cuidar.** El compose crea dos volúmenes:
+
+- `mongo-datos`: los documentos y las cuentas.
+- `rm-estado`: `state/instalacion.json`, con el **secreto de sesiones y la clave de cifrado**.
+
+Copia de seguridad completa = los dos volúmenes (o `docker compose exec` + `mongodump` y el
+fichero de estado). Si pierdes `rm-estado` pero conservas Mongo, los datos siguen ahí pero
+**cifrados sin la clave**: no se pueden leer. Si prefieres llevar la clave tú, ponla en
+`RM_CLAVE_CIFRADO` y guárdala aparte.
+
+Actualizar es cambiar la imagen y volver a levantar:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+## Instalación sin Docker
+
+Con Node 20 o superior y un MongoDB al que llegues:
+
+```bash
+npm install
+cp .env.example .env     # pon tu RM_MONGO_URL y el dominio
+npm start                # http://localhost:8790
+```
+
+Si no defines `RM_MONGO_URL`, `RM_DOMINIO` y `RM_ADMIN_TOKEN`, el servidor arranca **sin
+configurar** y todo lleva a `/instalar`, un asistente que pide una sola vez: la ruta a MongoDB,
+el dominio público y la cuenta de administración. Lo guarda en `state/instalacion.json`
+(permisos `600`) con un secreto de sesiones aleatorio.
+
+Para producción sin Docker: systemd con `node src/servidor.js` y un proxy con TLS delante
+(nginx o Caddy). **Sin TLS el protocolo no funciona**, porque el token viaja en el fragmento
+de la URL y WebAuthn exige contexto seguro.
+
+## Primeros pasos
+
+1. **Entra** en `/entrar` con la cuenta de administración.
+2. **Añade una passkey** en `/panel/passkeys` (huella, cara o PIN). Desde ahí puedes entrar sin
+   escribir la contraseña, con el botón «Entrar con passkey» de `/entrar`. La contraseña sigue
+   sirviendo como respaldo y para recuperar la cuenta.
+3. **Crea cuentas** desde `/alta` si quieres más gente, o desde `/admin` si prefieres cerrar el
+   registro (`RM_REGISTRO=no`) y darlas tú de alta.
+4. **Da de alta la app** que vaya a usar los datos: en la app pones tu dirección
+   `herme@midominio.net` y ella sola descubre el servidor.
 
 ## El flujo, en corto
 
-1. **Te das de alta** y el servidor te da dos cosas:
-   - tu **dirección**: `adela@remotemongo.midominio.net` (con forma de correo, es lo que se
-     da a las apps),
-   - tu **endpoint**: `https://remotemongo.midominio.net/storage/adela/` (para apps que no
-     hablan WebFinger).
-2. **En la app** de quemo pones esa dirección. La app pregunta al servidor por
-   `/.well-known/webfinger`, descubre el endpoint y te lleva a una pantalla de permiso.
-3. Tú apruebas **una carpeta**: la app pide `quemo:rw` y solo puede leer y escribir dentro de
-   `/quemo/`. No ves las demás y no puedes salir de ahí.
-4. La app guarda con `PUT` y lee con `GET`. Cuando quieras, revocas el permiso y la app deja
-   de entrar.
+1. **Tu dirección** tiene forma de correo: `herme@remotemongo.midominio.net`. Es lo único que le
+   das a la app.
+2. La app pregunta por `/.well-known/webfinger`, descubre el servidor y te lleva a una pantalla
+   de permiso.
+3. Tú apruebas **una carpeta**: si la app pide `notas:rw`, solo puede leer y escribir dentro de
+   `/notas/`. No ve las demás y no puede salir de ahí.
+4. La app guarda con `PUT` y lee con `GET`. Cuando quieras, revocas el permiso y deja de entrar.
 
-No hay «crear una colección a mano»: la carpeta nace con el primer `PUT`, y el permiso lo
-define lo que la app pide en el OAuth.
+No hay «crear una colección a mano»: la carpeta nace con el primer `PUT` y el permiso lo define
+lo que la app pide en el OAuth. Si autorizas **la misma app otra vez en el mismo almacén**, la
+conexión anterior se revoca y queda una sola: no se acumulan permisos duplicados.
 
 ## Paneles
 
-**`/panel` (cada usuario).** Su dirección y su endpoint, las **apps conectadas** con su permiso
-y botón de desconectar, y lo que ocupa por categoría. Incluye **«Descargar copia»**, que baja
-todos sus documentos en JSON.
+**`/panel` (cada usuario).** Su dirección para las apps, las **apps conectadas** con su permiso,
+botón de desconectar y enlace a **sus datos**, y lo que ocupa por categoría.
 
-**`/admin` (solo la cuenta de administración).** Lista de cuentas con **estado**, número de
-**apps conectadas**, **espacio ocupado / cuota**; puede **desconectar apps de cualquier usuario**,
-**activar o desactivar cuentas**, **poner cuotas de espacio** y **abrir o cerrar el registro**.
+Los datos se miran **app por app**: entras en una y ves solo sus documentos, con búsqueda por
+ruta, tamaño y fecha. Al abrir uno hay dos pestañas:
 
-Y lo importante: por ahí **no se puede leer ningún dato de nadie**. El panel solo consulta
-metadatos (recuentos y tamaños); el contenido de las cuentas no se sirve ni con sesión de
-administración. El administrador tiene su propio almacén como cualquier usuario, en `/panel`.
+- **Vista**: el JSON interpretado, como un formulario de solo lectura. Las listas de objetos
+  (puntos de una ruta, filas) se pintan como tabla y se cortan a 30 filas para que no se haga
+  interminable.
+- **JSON**: el documento entero, editable, con guardar, descargar y borrar. Si guardas un
+  `.json`, se valida antes: un JSON roto no entra.
+
+Aparte, **«Descargar todos mis datos»** baja un único JSON con todos tus almacenes y documentos en
+claro, para llevártelos a otro sitio.
+
+**`/admin` (solo la cuenta de administración).** Lista de cuentas con **estado**, **apps
+conectadas**, **espacio ocupado / cuota**; puede **desconectar apps de cualquier usuario**,
+**activar o desactivar cuentas**, **poner cuotas** y **abrir o cerrar el registro**.
+
+Y lo importante: por ahí **no se puede leer ningún dato de nadie**. El panel de administración
+solo consulta metadatos (recuentos y tamaños); el contenido no se sirve ni con sesión de
+administración. El administrador tiene su propio almacén como cualquiera, y lo ve en `/panel`.
 
 ## Varios almacenes por cuenta
 
 Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como en el correo:
 
-| Dirección | Almacén | Endpoint |
-|---|---|---|
-| `adela@dominio` | el de por defecto | `/storage/adela/` |
-| `adela+trabajo@dominio` | otro, aparte | `/storage/adela+trabajo/` |
+| Dirección | Almacén |
+|---|---|
+| `herme@dominio` | el de por defecto |
+| `herme+trabajo@dominio` | otro, aparte, en `/storage/herme+trabajo/` |
 
 - Misma contraseña y **misma cuota** (la cuota es de la cuenta y suma todos sus almacenes).
-- **Aislamiento real**: mismo nombre de carpeta (`quemo/`), documentos distintos; un token de un
+- **Aislamiento real**: mismo nombre de carpeta (`notas/`), documentos distintos; un token de un
   almacén no abre el otro ni con `*:rw`.
-- Tokens, apps y copia de seguridad, **por almacén**; se crean y se borran desde `/panel`, y la
-  copia se descarga con `/panel/respaldo?espacio=trabajo`.
-- En `/admin` se ve el desglose de cada cuenta por almacén (tamaño y número de apps).
+- Apps, conexiones y datos, **por almacén**; se crean y se borran desde `/panel`.
 
 ## Cuotas de espacio
 
@@ -87,44 +163,54 @@ a la base). La cuota se comprueba en cada `PUT`, contando el espacio real de la 
 - reescribir un documento **no cuenta doble** (solo la diferencia de tamaño),
 - borrar **libera** sitio al momento,
 - si no cabe, el `PUT` devuelve **413** con `{ error, usado, cuota }` y el documento no se toca,
-- bajar la cuota base **no borra nada**: quien esté por encima deja de poder escribir hasta
-  que baje de su límite.
+- bajar la cuota base **no borra nada**: quien esté por encima deja de poder escribir hasta que
+  baje de su límite.
 
 El usuario ve su barra de ocupación en `/panel` y el administrador el reparto en `/admin`.
 
+## Passkeys
+
+Se registran desde `/panel/passkeys` y sirven para entrar sin contraseña, con huella, cara o PIN
+del dispositivo. Detalles que conviene saber:
+
+- Son **WebAuthn contra tu dominio**: la clave privada no sale del móvil u ordenador; el servidor
+  guarda solo el identificador, la clave pública y un contador.
+- Necesitan **HTTPS con un dominio real** (no vale `localhost` desde otro equipo, ni IP).
+- Puedes tener varias (móvil, portátil) y borrarlas por separado. La contraseña sigue
+  funcionando, y es la única vía si pierdes todos los dispositivos.
+- El reto de cada intento caduca a los 5 minutos y solo vale una vez.
+
 ## Cifrado en reposo
 
-Los cuerpos de los documentos **se guardan cifrados** en MongoDB con **AES-256-GCM**, y la
-clave **no está en la base**: vive en `state/instalacion.json` (permisos `600`) o en
-`RM_CLAVE_CIFRADO`. Consecuencia práctica: **quien tenga un dump o un backup de Mongo ve
-rutas, tipos, tamaños y fechas, pero no puede leer el contenido** — falta la clave.
+Los cuerpos de los documentos **se guardan cifrados** en MongoDB con **AES-256-GCM**, y la clave
+**no está en la base**: vive en `state/instalacion.json` (permisos `600`) o en
+`RM_CLAVE_CIFRADO`. Consecuencia práctica: **quien tenga un dump o un backup de Mongo ve rutas,
+tipos, tamaños y fechas, pero no puede leer el contenido** — falta la clave.
 
-- Cada escritura lleva **IV nuevo** (GCM no lo admite repetido) y **etiqueta de integridad**:
-  si alguien toca los bytes guardados, al leer salta un error en vez de devolver basura.
+- Cada escritura lleva **IV nuevo** y **etiqueta de integridad**: si alguien toca los bytes
+  guardados, al leer salta un error en vez de devolver basura.
 - El **ETag y el tamaño** son los del texto en claro, así que `If-Match`, los listados y las
   cuotas siguen funcionando igual.
-- La **copia de seguridad** (`/panel/respaldo`) se sirve **en claro**, descifrada al vuelo.
+- La **exportación** (`/panel/exportar`) se sirve **en claro**, descifrada al vuelo.
 - Los **tokens de las apps no se guardan**: solo su `sha256`. Un dump tampoco sirve para
-  suplantar a nadie; en los paneles se revocan por identificador.
-- Si cambias o pierdes la clave, **lo ya guardado no se puede recuperar**: haz copia de
-  `instalacion.json` junto con el backup de Mongo.
+  suplantar a nadie.
+- Si cambias o pierdes la clave, **lo ya guardado no se puede recuperar**.
 
-Lo que **no** hace: no es cifrado de punta a punta. El servidor tiene la clave y por tanto
-puede descifrar — quien administre el servidor con acceso al fichero de instalación sí puede
-leer. Eso solo se consigue cifrando en el cliente, y entonces el servidor guardaría blobs
-opacos: sin listados útiles, sin cuotas por contenido, y **si se pierde la clave de la
-persona, los datos se pierden para siempre**. No está implementado.
-
+Lo que **no** hace: no es cifrado de punta a punta. El servidor tiene la clave y puede descifrar,
+así que quien administre la máquina con acceso al fichero de instalación sí puede leer. Eso solo
+se consigue cifrando en el cliente, y entonces el servidor guardaría bloques opacos: sin listados
+útiles, sin cuotas por contenido y, si se pierde la clave de la persona, los datos se pierden
+para siempre. No está implementado.
 
 ## Dónde tiene que vivir (WebFinger)
 
 El descubrimiento de remoteStorage está clavado en **la raíz del host**: las apps preguntan a
-`https://<host>/.well-known/webfinger`. Consecuencias:
+`https://<host>/.well-known/webfinger`. Por eso:
 
-- **Lo limpio es instalarlo en la raíz** de un dominio o subdominio (`remotemongo.midominio.net`):
-  con la ruta de instalación vacía, todo el protocolo funciona sin peros.
+- **Lo limpio es instalarlo en la raíz** de un dominio o subdominio
+  (`remotemongo.midominio.net`): con la ruta de instalación vacía, todo funciona sin peros.
 - Si vive en una **subruta** (`/remotemongo`), el host raíz tiene que reenviar `/.well-known/` al
-  servicio. Con nginx:
+  servicio:
 
 ```nginx
 location = /.well-known/webfinger { proxy_pass http://127.0.0.1:8790; }
@@ -132,25 +218,40 @@ location = /.well-known/webfinger { proxy_pass http://127.0.0.1:8790; }
 
   El resto puede seguir en la subruta; el WebFinger que devuelve ya anuncia los endpoints
   correctos.
-- Sin eso, la dirección `usuario@dominio` no se puede resolver; las apps tendrían que conectarse
-  **dando la URL del endpoint** en vez de la dirección.
+
+### Proxy inverso
+
+Con Caddy basta esto, y el HTTPS es automático:
+
+```
+remotemongo.midominio.net {
+    reverse_proxy 127.0.0.1:8790
+}
+```
+
+Con nginx, además de `proxy_pass`, hacen falta las cabeceras de siempre y **desactivar el límite
+de tamaño** si vas a subir ficheros grandes:
+
+```nginx
+client_max_body_size 20m;
+proxy_set_header Host $host;
+proxy_set_header X-Forwarded-Proto $scheme;
+```
 
 ## La ruta de instalación
 
-La web **no usa rutas absolutas**: el asistente pregunta en qué ruta vive (vacío = la raíz del
-dominio) y todo se genera con esa ruta delante — enlaces, formularios, `/api/*`, el CSS, Vue y
-los endpoints que se anuncian a las apps (`/storage/<usuario>/` y `/oauth/<usuario>`).
+La web **no usa rutas absolutas**: el asistente (o `RM_RUTA_BASE`) dice en qué ruta vive (vacío =
+la raíz del dominio) y todo se genera con esa ruta delante — enlaces, formularios, `/api/*`, el
+CSS, Vue y los endpoints que se anuncian a las apps. Así se puede publicar en
+`https://midominio/remotemongo/` sin tocar el código, y sigue funcionando detrás de un proxy que
+**quite** el prefijo (como `tailscale serve --set-path`).
 
-Así se puede publicar en `https://midominio/remotemongo/` sin tocar el código, y sigue
-funcionando igual detrás de un proxy que **quite** el prefijo (como `tailscale serve
---set-path`): el servidor acepta las peticiones con la ruta o sin ella, pero siempre la
-escribe en lo que devuelve.
-
-## La API que exponen las apps
+## La API
 
 | Método | Ruta | Qué hace |
 |---|---|---|
 | GET | `/.well-known/webfinger?resource=acct:usuario@dominio` | Descubrimiento del almacén |
+| GET | `/salud` | Estado del servicio (sin sesión) |
 | GET | `/oauth/<usuario>` | Pantalla de permiso |
 | POST | `/oauth/<usuario>` | Aprobar (devuelve código PKCE o token) |
 | POST | `/oauth/token` | Canje del código por el token |
@@ -161,26 +262,26 @@ escribe en lo que devuelve.
 | GET | `/api/panel` | Datos del panel de la sesión (JSON) |
 | GET | `/api/admin` | Datos del panel de administración (JSON, solo admin) |
 
-La web (`/panel` y `/admin`) es **Vue 3 sin compilar**: el HTML lleva la plantilla y el
-servidor sirve los datos por `/api/*`. Vue se carga desde CDN (`cdn.jsdelivr.net`) y, si no hay
-red, cae a `web/vue.global.prod.js`, que va en el repo. Las acciones (desconectar app, activar
-cuenta, cuota) siguen siendo formularios POST normales: funcionan aunque el navegador no
-ejecute JavaScript.
+La web (`/panel` y `/admin`) es **Vue 3 sin compilar**: el HTML lleva la plantilla y el servidor
+sirve los datos por `/api/*`. Vue se entrega **desde el propio servidor**
+(`web/vue.global.prod.js`): nada de CDN, funciona sin internet y no avisa a terceros. Las
+acciones (desconectar app, activar cuenta, cuota) siguen siendo formularios POST normales:
+funcionan aunque el navegador no ejecute JavaScript.
 
-El estilo es **Tailwind CSS 4** con una paleta de variables CSS (estilo Apple, la de MongoKu) y
-tema **claro/oscuro** que se recuerda en el navegador. El CSS se entrega **ya compilado**
-(`web/tailwind.css`): el servidor no compila nada. Para regenerarlo tras cambiar las plantillas:
+El estilo es **Tailwind CSS 4** con una paleta de variables CSS y tema **claro/oscuro** que se
+recuerda en el navegador. El CSS se entrega **ya compilado** (`web/tailwind.css`): el servidor no
+compila nada. Para regenerarlo tras cambiar las plantillas:
 
 ```bash
 npm i -D tailwindcss @tailwindcss/cli
 npx @tailwindcss/cli -i web/estilos.css -o web/tailwind.css --minify
 ```
 
-Las tipografías (Cuprum y Rajdhani) van en `web/fuentes/`, servidas desde el propio servidor.
+Las tipografías van en `web/fuentes/`, servidas desde el propio servidor.
 
-Los **permisos** son por categoría (la primera carpeta): `quemo:rw`, `secretos:rw`, `*:r`.
-Todo lleva **CORS abierto**, ETags para no pisar cambios, y los listados en JSON-LD como pide
-el borrador `draft-dejong-remotestorage-22`.
+Los **permisos** son por categoría (la primera carpeta): `notas:rw`, `secretos:rw`, `*:r`. Todo
+lleva **CORS abierto**, ETags para no pisar cambios, y los listados en JSON-LD como pide el
+borrador `draft-dejong-remotestorage-22`.
 
 ## Configuración
 
@@ -189,24 +290,28 @@ Todo por entorno o en un `.env` al lado del proyecto (ver `.env.example`):
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `RM_PORT` | `8790` | puerto donde escucha |
-| `RM_DOMINIO` | `localhost:8790` | dominio público: es lo que va detrás de la `@` de cada usuario |
+| `RM_DOMINIO` | `localhost:8790` | dominio público: lo que va detrás de la `@` de cada usuario |
 | `RM_HTTPS` | `si` | `si` cuando va detrás de un proxy con TLS |
 | **`RM_MONGO_URL`** | `mongodb://127.0.0.1:27017` | **la ruta a MongoDB** |
-| **`RM_MONGO_DB`** | `remotemongo` | **base donde se guardan los datos** |
-| `RM_REGISTRO` | `si` | registro abierto o cerrado (también se cambia desde `/admin`) |
-| `RM_RUTA_BASE` | vacío (raíz) | ruta donde vive la web, p. ej. `/remotemongo` (también se pide en el asistente) |
-| `RM_CUOTA_BASE` | `104857600` (100 MB) | cuota de espacio por cuenta, en bytes (también desde `/admin`, en MB) |
-| `RM_CLAVE_CIFRADO` | — (la genera `/instalar`) | clave de cifrado en reposo, 32 bytes en base64; **fuera** de MongoDB |
+| **`RM_MONGO_DB`** | `remotemongo` | base donde se guardan los datos |
+| `RM_REGISTRO` | `si` | registro abierto o cerrado (también desde `/admin`) |
+| `RM_RUTA_BASE` | vacío (raíz) | ruta donde vive la web, p. ej. `/remotemongo` |
+| `RM_CUOTA_BASE` | `104857600` (100 MB) | cuota de espacio por cuenta, en bytes |
+| `RM_CLAVE_CIFRADO` | — (se genera y se guarda) | clave de cifrado en reposo, 32 bytes en base64; **fuera** de MongoDB |
+| `RM_ADMIN_TOKEN` | — | secreto de las cookies de sesión; **obligatorio** en producción |
+| `RM_SECRETO` | = `RM_ADMIN_TOKEN` | alternativa si quieres separar el secreto de sesión |
+| `RM_ADMIN_USUARIO` | — | cuenta de administración que se crea sola al arrancar |
+| `RM_ADMIN_CLAVE` | — | su contraseña (solo se usa si la cuenta no existe) |
+| `RM_INSTALACION` | `state/instalacion.json` | ruta del fichero de estado |
 
-Las variables **son opcionales cuando usas el asistente**: escribe la ruta de Mongo en
-`/instalar` y queda guardada en `state/instalacion.json`. Si defines `RM_MONGO_URL`,
-`RM_DOMINIO` y `RM_SECRETO`, el servidor arranca ya configurado y se salta el asistente
-(útil en Docker).
+Con `RM_MONGO_URL`, `RM_DOMINIO` y `RM_ADMIN_TOKEN` definidos, el servidor arranca ya configurado
+y se salta el asistente: eso es lo que hace el `docker-compose.yml`. Sin ellas, todo lleva a
+`/instalar`.
 
-Con credenciales, la ruta de Mongo lleva usuario y base de autenticación:
+Con credenciales, la ruta de Mongo las lleva dentro:
 
 ```
-RM_MONGO_URL=mongodb://remotemongo:CLAVE@127.0.0.1:27017/remotemongo?authSource=remotemongo
+RM_MONGO_URL=mongodb://remotemongo:CONTRASEÑA@mongo:27017/remotemongo?authSource=remotemongo
 ```
 
 ## Cómo se guarda en MongoDB
@@ -214,41 +319,44 @@ RM_MONGO_URL=mongodb://remotemongo:CLAVE@127.0.0.1:27017/remotemongo?authSource=
 Una sola colección hace de sistema de ficheros, porque el protocolo habla de rutas, no de
 colecciones consultables:
 
-- `documentos`: `{ usuario, path, tipo, etag, tamano, fecha, cuerpo }`, con índice **único**
-  por `(usuario, path)`. El `cuerpo` es binario y va **cifrado** (AES-256-GCM, hasta 16 MB por
-  documento; más grande, GridFS).
-- `usuarios`: `{ usuario, hash, sal, creado, activo, cuota? }` — contraseña con **scrypt** y sal.
-- `tokens`: `{ id, huella, usuario, scope, app, creado, caduca }` — uno por app, con **solo la
-  huella** del token; se revocan de uno en uno por `id`.
+- `documentos`: `{ usuario, espacio, path, tipo, etag, tamano, fecha, cuerpo }`, con índice único
+  por almacén y ruta. El `cuerpo` va **cifrado** (AES-256-GCM, hasta 16 MB por documento).
+- `usuarios`: `{ usuario, hash, sal, creado, activo, cuota?, espacios[] }` — contraseña con
+  **scrypt** y sal.
+- `credenciales`: las passkeys, con clave pública y contador.
+- `tokens`: `{ id, huella, usuario, scope, app, creado }` — una conexión por app y almacén, con
+  **solo la huella** del token.
 
-El `ETag` es el `sha256` del contenido, así que escribir lo mismo dos veces no genera cambios
-y un `If-Match` viejo devuelve `412`.
+El `ETag` es el `sha256` del contenido, así que escribir lo mismo dos veces no genera cambios y un
+`If-Match` viejo devuelve `412`.
 
-## Arrancar
+## Desarrollo
 
 ```bash
 npm install
-cp .env.example .env      # y pon tu Mongo en RM_MONGO_URL
-npm start                 # http://localhost:8790
-npm test                  # 29 pruebas (protocolo, cuentas, cuotas y cifrado), sin necesidad de Mongo
+npm test        # 86 pruebas: protocolo, cuentas, cuotas, cifrado, visor, passkeys, sesiones
+npm start       # http://localhost:8790
 ```
 
-Para producción, systemd + un proxy con TLS delante (el repo de `webproxy` sirve) y
-`RM_DOMINIO` con el dominio real. **Sin TLS el protocolo no funciona**: el OAuth y el
-fragmento del token lo exigen.
+Las pruebas no necesitan MongoDB: usan un almacén en memoria con el mismo comportamiento. Para la
+imagen:
+
+```bash
+docker build -t remotemongo .
+```
 
 ## Estado
 
-Primera versión funcional: **asistente de instalación**, entrada y alta de cuentas, sesiones
-por cookie firmada, descubrimiento, OAuth con PKCE (y flujo clásico), almacén con ETags y
-listados, **panel de usuario** (apps conectadas, consumo con barra de cuota, respaldo),
-**panel de administración solo con metadatos** (apps, espacio, desconectar apps,
-activar/desactivar cuentas, cuotas por cuenta y cuota base, abrir o cerrar el registro).
+Funcional y en uso diario: asistente de instalación, entrada y alta de cuentas, sesiones por
+cookie firmada, **passkeys**, descubrimiento por WebFinger, OAuth con PKCE (y flujo clásico),
+almacén con ETags y listados, **varios almacenes por cuenta**, cuotas, cifrado en reposo,
+**visor de datos app por app con edición**, exportación completa, y panel de administración solo
+con metadatos.
 
 Pendiente y conocido:
+
 - Cifrado de punta a punta por carpeta (hoy el cifrado es en reposo: ver arriba).
 - Subida en streaming y GridFS para documentos grandes.
-- `remotestorage.js` de punta a punta contra este servidor desde una app real.
 - Suite de conformidad del protocolo (`rs.js` spec-check).
 
 ## Licencia
