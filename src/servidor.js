@@ -17,12 +17,15 @@ import { cookieDe, crearSesion, leerSesion, unirCookies } from './sesiones.js';
 import {
   almacenDeRetos, comprobarAcceso, comprobarRegistro, datosDePeticion, opcionesDeAcceso, opcionesDeRegistro,
 } from './passkeys.js';
+import { fusionarTexto } from './mezcla.js';
 import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE,
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, appDatos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar, instalar, panelAdmin, panelUsuario,
+  alta, appDatos, appDetalle, appDocumentos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar, grupos as paginaGrupos,
+  instalar,
+  misApps, panelAdmin, panelUsuario,
   passkeys as paginaPasskeys, permiso, recuperar, SCRIPT_PASSKEY,
   redirigir, respuesta,
 } from './paginas.js';
@@ -111,10 +114,33 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   /** URL interna con la ruta de instalación delante. */
   const con = (ruta) => `${raiz()}${ruta}`;
 
+  /** Quién es el dueño de una dirección: una cuenta o un grupo compartido. */
+  async function resolverDuenio(direccion) {
+    const { cuenta: nombre, espacio } = partirDireccion(direccion || '');
+    if (!nombre) return null;
+    const usuario = await almacen.usuario(nombre);
+    if (usuario) {
+      return { tipo: 'usuario', nombre, espacio, espacios: usuario.espacios || [], cuenta: usuario };
+    }
+    const grupo = await almacen.grupo(nombre);
+    if (!grupo) return null;
+    return {
+      tipo: 'grupo', nombre, espacio, grupo,
+      espacios: grupo.espacios || [],
+      cuenta: {
+        usuario: grupo.nombre, rol: 'grupo', espacios: grupo.espacios || [],
+        creador: grupo.creador, miembros: grupo.miembros || [],
+      },
+    };
+  }
+
   /** Cuota que se le aplica a una cuenta: la suya si la tiene, si no la base del servidor. */
   const cuotaDe = async (usuario) => {
     const cuenta = await almacen.usuario(usuario);
-    return cuenta && cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
+    if (cuenta) return cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
+    const grupo = await almacen.grupo(partirDireccion(usuario).cuenta);
+    if (grupo) return grupo.cuota != null ? Number(grupo.cuota) : ajustes.cuotaBase;
+    return ajustes.cuotaBase;
   };
 
   /** Nombre legible: host + ruta, para separar varias apps del mismo dominio (Pages). */
@@ -198,6 +224,61 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     }
     for (const g of mapa.values()) g.modulo = moduloDeApp(g.app, g.scope, modulos);
     return [...mapa.values()].sort((x, y) => String(x.nombre).localeCompare(String(y.nombre), 'es'));
+  }
+
+  /** Todas las apps de la cuenta, con el desglose por almacén. */
+  async function appsDeCuenta(cuenta) {
+    const nombres = ['', ...(cuenta.espacios || [])];
+    const porApp = new Map();
+    const nombreDe = new Map();
+
+    for (const e of nombres) {
+      const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+      const listado = await almacen.listadoDe(dir);
+      const resumen = await almacen.resumenMetadatos(dir);
+      for (const a of agruparApps(resumen.apps, [...new Set(listado.map((d) => String(d.path).split('/')[0]))])) {
+        if (a.modulo) nombreDe.set(a.modulo, a.nombre);
+      }
+      const agrupado = new Map();
+      for (const d of listado) {
+        const modulo = String(d.path).split('/')[0];
+        const fila = agrupado.get(modulo) || { documentos: 0, bytes: 0, ultimo: '' };
+        fila.documentos += 1;
+        fila.bytes += d.tamano || 0;
+        if (d.fecha && (!fila.ultimo || d.fecha > fila.ultimo)) fila.ultimo = d.fecha;
+        agrupado.set(modulo, fila);
+      }
+      for (const [modulo, fila] of agrupado) {
+        const app = porApp.get(modulo) || {
+          modulo, nombre: nombreDe.get(modulo) || modulo, documentos: 0, bytes: 0, ultimo: '', almacenes: [],
+        };
+        app.documentos += fila.documentos;
+        app.bytes += fila.bytes;
+        if (fila.ultimo && (!app.ultimo || fila.ultimo > app.ultimo)) app.ultimo = fila.ultimo;
+        app.almacenes.push({
+          espacio: e, etiqueta: e || 'por defecto', direccion: `${dir}@${ajustes.dominio}`,
+          documentos: fila.documentos, bytes: fila.bytes,
+        });
+        porApp.set(modulo, app);
+      }
+      // los almacenes sin datos de esa app también cuentan como destino posible
+      for (const [modulo, app] of porApp) {
+        if (!app.almacenes.some((x) => x.espacio === e)) {
+          app.almacenes.push({
+            espacio: e, etiqueta: e || 'por defecto', direccion: `${dir}@${ajustes.dominio}`, documentos: 0, bytes: 0,
+          });
+        }
+      }
+    }
+
+    for (const app of porApp.values()) {
+      app.almacenes.sort((x, y) => x.etiqueta.localeCompare(y.etiqueta, 'es'));
+      if (!app.nombre || app.nombre === app.modulo) {
+        const conNombre = [...nombreDe.entries()].find(([m]) => m === app.modulo);
+        if (conNombre) app.nombre = conNombre[1];
+      }
+    }
+    return [...porApp.values()].sort((a, b) => b.documentos - a.documentos);
   }
 
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
@@ -384,6 +465,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           subject: `acct:${usuario}@${base(req).replace(/^https?:\/\//, '')}`,
           links: [
             {
+              rel: 'remotestorage',
+              href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
+              properties: { 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22' },
+            },
+            /* Alias con mayúsculas: lo usaban clientes antiguos y no molesta a los nuevos. */
+            {
               rel: 'remoteStorage',
               href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
               properties: { 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22' },
@@ -397,9 +484,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       if (camino.startsWith('/oauth/') && camino !== '/oauth/token') {
         let usuario = camino.split('/')[2] || '';
         try { usuario = decodeURIComponent(usuario); } catch { /* se queda tal cual */ }
-        const cuenta = usuario && await almacen.usuario(usuario);
-        const { espacio: espacioPedido } = partirDireccion(usuario || '');
-        const almacenes = cuenta ? await almacen.espaciosDe(usuario) : [];
+        const duenio = await resolverDuenio(usuario);
+        const cuenta = duenio ? duenio.cuenta : null;
+        const espacioPedido = duenio ? duenio.espacio : '';
+        const almacenes = duenio ? duenio.espacios : [];
         const almacenNuevo = Boolean(espacioPedido) && !almacenes.includes(espacioPedido);
         if (!cuenta || (espacioPedido && !direccionValida(usuario))) {
           return respuesta(res, 404, avisoPagina({ raiz: raizPeticion,
@@ -423,6 +511,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const tokensCuenta = await almacen.listarTokens(usuario);
           return respuesta(res, 200, permiso({ raiz: raizPeticion,
             dispositivo: sugerirDispositivo(tokensCuenta, req.headers['user-agent']),
+            esGrupo: duenio.tipo === 'grupo' ? duenio.nombre : '',
             conSesion: sesionPermiso && sesionPermiso.usuario === usuario ? sesionPermiso.usuario : '',
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
@@ -436,12 +525,36 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           const sesionYa = await sesionDe(req);
-          const conPasskey = sesionYa && sesionYa.usuario === cuenta.usuario;
+          let permisoGrupo = null;
+          if (duenio.tipo === 'grupo') {
+            const quien = sesionYa ? sesionYa.usuario : String(datos.miembro || '').toLowerCase();
+            const cuentaQuien = quien ? await almacen.usuario(quien) : null;
+            const entra = cuentaQuien && (sesionYa ? true : claveCorrecta(datos.clave || '', cuentaQuien));
+            if (entra) permisoGrupo = await almacen.permisoEnGrupo(duenio.nombre, quien);
+            if (!permisoGrupo) {
+              return respuesta(res, 401, avisoPagina({ raiz: raizPeticion,
+                titulo: 'Solo para el grupo',
+                texto: 'Este almacén es compartido: entra con tu cuenta y vuelve a conceder el permiso.',
+                enlace: '/entrar', boton: 'Entrar',
+              }));
+            }
+          }
+          const conPasskey = duenio.tipo === 'grupo'
+            ? Boolean(permisoGrupo)
+            : sesionYa && sesionYa.usuario === cuenta.usuario;
           if (!conPasskey && !claveCorrecta(datos.clave || '', cuenta)) {
             return respuesta(res, 401, avisoPagina({ raiz: raizPeticion,
               titulo: 'Contraseña incorrecta',
               texto: 'No se ha concedido el permiso.',
               enlace: '/entrar', boton: 'Entrar',
+            }));
+          }
+          const scopesPedidos = analizarScopes(datos.scope);
+          if (permisoGrupo === 'r' && scopesPedidos.some((x) => x.escritura)) {
+            return respuesta(res, 403, avisoPagina({ raiz: raizPeticion,
+              titulo: 'Tu permiso es de solo lectura',
+              texto: 'En este grupo puedes leer, pero no dar permiso de escritura a una app.',
+              enlace: '/panel', boton: 'Mi panel',
             }));
           }
           const dispositivo = String(datos.dispositivo || '').trim().slice(0, 40);
@@ -874,6 +987,182 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           'Cache-Control': 'no-store',
         });
         return res.end(cuerpo);
+      }
+
+      /* ---------------------------------------------------- almacenes compartidos */
+      if (camino === '/panel/grupos') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const suyos = await almacen.gruposDe(cuenta.usuario);
+        const todos = (await almacen.listarUsuarios()).map((u) => u.usuario);
+        const codigo = url.searchParams.get('aviso');
+        return respuesta(res, 200, paginaGrupos({
+          usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
+          grupos: suyos.map((g) => ({
+            ...g, dominio: ajustes.dominio,
+            miPermiso: (g.miembros || []).find((m) => m.usuario === cuenta.usuario)?.permiso || 'r',
+          })),
+          aviso: codigo === 'creado' ? 'Grupo creado.' : codigo === 'miembro' ? 'Miembros actualizados.'
+            : codigo === 'espacio' ? 'Almacén del grupo creado.' : '',
+          error: codigo === 'ocupado' ? 'Ese nombre ya es de una cuenta o de otro grupo.'
+            : codigo === 'nombre' ? 'El nombre no vale: minúsculas, números, punto, guion o guion bajo.'
+              : codigo === 'permiso' ? 'Solo el creador del grupo puede cambiar los miembros.' : '',
+        }));
+      }
+
+      if (camino === '/panel/grupo' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const nombre = String(datos.grupo || '').trim().toLowerCase();
+        if (!usuarioValido(nombre)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
+        if (await almacen.usuario(nombre) || await almacen.grupo(nombre)) {
+          return redirigir(res, ruta('/panel/grupos?aviso=ocupado'));
+        }
+        await almacen.crearGrupo({ nombre, creador: cuenta.usuario });
+        return redirigir(res, ruta('/panel/grupos?aviso=creado'));
+      }
+
+      if (camino === '/panel/grupo/miembro' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        if (!grupo || grupo.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        const miembro = String(datos.miembro || '').trim().toLowerCase();
+        const permiso = String(datos.permiso || '');
+        if (!miembro || !(await almacen.usuario(miembro))) return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
+        if (miembro === grupo.creador) return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
+        await almacen.ponerMiembro(grupo.nombre, miembro, permiso === 'quitar' ? null : (permiso === 'r' ? 'r' : 'rw'));
+        return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
+      }
+
+      if (camino === '/panel/grupo/espacio' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        if (!grupo || grupo.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        const espacio = String(datos.espacio || '').trim().toLowerCase();
+        if (!espacioValido(espacio)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
+        await almacen.anadirEspacioGrupo(grupo.nombre, espacio);
+        return redirigir(res, ruta('/panel/grupos?aviso=espacio'));
+      }
+
+      if (camino === '/panel/grupo/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        if (grupo && grupo.creador === cuenta.usuario) await almacen.borrarGrupo(grupo.nombre);
+        return redirigir(res, ruta('/panel/grupos'));
+      }
+
+      /* ------------------------------------------------------- apps primero */
+      if (camino === '/panel/apps') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const pedido = String(url.searchParams.get('grupo') || '').toLowerCase();
+        if (pedido) {
+          const permiso = await almacen.permisoEnGrupo(pedido, cuenta.usuario);
+          const grupo = permiso ? await almacen.grupo(pedido) : null;
+          if (!grupo) {
+            return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
+              texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel', boton: 'Mi panel' }));
+          }
+          const apps = await appsDeCuenta({ usuario: grupo.nombre, espacios: grupo.espacios || [] });
+          return respuesta(res, 200, misApps({
+            usuario: `${grupo.nombre}@${ajustes.dominio} (grupo)`, apps, raiz: raizPeticion,
+          }));
+        }
+        const apps = await appsDeCuenta(cuenta);
+        return respuesta(res, 200, misApps({ usuario: cuenta.usuario, apps, raiz: raizPeticion }));
+      }
+
+      if (camino === '/panel/app' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const modulo = String(url.searchParams.get('app') || '').trim();
+        const detalle = (await appsDeCuenta(cuenta)).find((a) => a.modulo === modulo);
+        if (!detalle) {
+          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'Esa app no tiene datos',
+            texto: 'No hay documentos de esa app en ninguna de tus almacenes.', enlace: '/panel/apps', boton: 'Tus apps' }));
+        }
+        return respuesta(res, 200, appDetalle({
+          usuario: cuenta.usuario, app: detalle, almacenes: detalle.almacenes, raiz: raizPeticion,
+          error: url.searchParams.get('error') === 'mismo'
+            ? 'El origen y el destino son el mismo almacén.' : '',
+        }));
+      }
+
+      if (camino === '/panel/app/datos') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const modulo = String(url.searchParams.get('app') || '').trim();
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const docs = (await almacen.listadoDe(dir)).filter((d) => String(d.path).startsWith(`${modulo}/`));
+        return respuesta(res, 200, appDocumentos({
+          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion,
+        }));
+      }
+
+      if (camino === '/panel/app/mover' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const modulo = String(datos.app || '').trim();
+        const origen = String(datos.origen || '').toLowerCase();
+        const destino = String(datos.destino || '').toLowerCase();
+        const modo = String(datos.modo || 'fusionar');
+        const volverApp = ruta(`/panel/app?app=${encodeURIComponent(modulo)}`);
+        if (origen === destino) return redirigir(res, `${volverApp}&error=mismo`);
+        const validos = ['', ...(cuenta.espacios || [])];
+        if (!validos.includes(origen) || !validos.includes(destino)) return json(res, 404, { error: 'almacén desconocido' });
+
+        const dirOrigen = origen ? `${cuenta.usuario}+${origen}` : cuenta.usuario;
+        const dirDestino = destino ? `${cuenta.usuario}+${destino}` : cuenta.usuario;
+        const docs = (await almacen.listadoDe(dirOrigen)).filter((d) => String(d.path).startsWith(`${modulo}/`));
+        const cuotaMax = await cuotaDe(cuenta.usuario);
+        const resultado = { modo, origen, destino, copiados: 0, fusionados: 0, reemplazados: 0, saltados: 0, errores: 0 };
+        let corte = '';
+
+        for (const d of docs) {
+          const desde = await almacen.leer(dirOrigen, d.path);
+          if (!desde) { resultado.errores += 1; continue; }
+          const textoOrigen = Buffer.isBuffer(desde.cuerpo) ? desde.cuerpo.toString('utf8') : String(desde.cuerpo);
+          const hacia = await almacen.leer(dirDestino, d.path);
+
+          let texto = textoOrigen;
+          let tipo = desde.tipo || 'application/octet-stream';
+          if (!hacia) {
+            // no está: se copia tal cual
+          } else if (modo === 'fusionar') {
+            const fusion = fusionarTexto(
+              Buffer.isBuffer(hacia.cuerpo) ? hacia.cuerpo.toString('utf8') : String(hacia.cuerpo),
+              textoOrigen,
+            );
+            if (!fusion) { resultado.saltados += 1; continue; }
+            texto = fusion;
+          }
+
+          const r = await almacen.escribir(dirDestino, d.path, Buffer.from(texto, 'utf8'), tipo, { cuotaMax });
+          if (r.conflicto === 'cuota') { corte = 'cuota'; break; }
+          if (r.conflicto) { resultado.errores += 1; continue; }
+
+          if (!hacia) resultado.copiados += 1;
+          else if (modo === 'fusionar') resultado.fusionados += 1;
+          else resultado.reemplazados += 1;
+
+          if (modo === 'mover') await almacen.borrar(dirOrigen, d.path);
+        }
+
+        const detalle = (await appsDeCuenta(cuenta)).find((a) => a.modulo === modulo);
+        return respuesta(res, corte === 'cuota' ? 413 : 200, appDetalle({
+          usuario: cuenta.usuario, app: detalle, almacenes: detalle ? detalle.almacenes : [], raiz: raizPeticion,
+          resultado, error: corte === 'cuota' ? 'Se paró a medias: no cabe en la cuota de la cuenta.' : '',
+        }));
       }
 
       if (camino === '/panel/datos') {

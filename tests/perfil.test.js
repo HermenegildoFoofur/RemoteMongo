@@ -48,7 +48,7 @@ test('perfil: la app con nombre URL apunta a su módulo real', async () => {
   assert.equal(apps.find((a) => a.scope === 'notas:rw').modulo, 'notas');
 
   // y el enlace funciona de verdad
-  const html = await (await fetch(`${base}/panel/app?modulo=${quemo.modulo}`, { headers: { cookie } })).text();
+  const html = await (await fetch(`${base}/panel/app/datos?app=${quemo.modulo}`, { headers: { cookie } })).text();
   assert.match(html, /ajustes\.json/);
   await cerrar();
 });

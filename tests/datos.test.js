@@ -50,7 +50,7 @@ test('apps: la portada del almacén lista apps, no documentos sueltos', async ()
 
 test('apps: cada app enseña solo lo suyo', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const html = await (await fetch(`${base}/panel/app?modulo=quemo`, { headers: { cookie } })).text();
+  const html = await (await fetch(`${base}/panel/app/datos?app=quemo`, { headers: { cookie } })).text();
   assert.match(html, />ajustes\.json</, 'el documento, sin repetir el módulo');
   assert.match(html, />actividad\.json</);
   assert.doesNotMatch(html, /idea\.md/);
@@ -61,7 +61,7 @@ test('apps: cada app enseña solo lo suyo', async () => {
 
 test('apps: el almacén con nombre tiene sus propias apps', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const html = await (await fetch(`${base}/panel/app?espacio=trabajo&modulo=quemo`, { headers: { cookie } })).text();
+  const html = await (await fetch(`${base}/panel/app/datos?espacio=trabajo&app=quemo`, { headers: { cookie } })).text();
   assert.match(html, />ruta\.gpx</);
   assert.doesNotMatch(html, /ajustes\.json/);
   await cerrar();

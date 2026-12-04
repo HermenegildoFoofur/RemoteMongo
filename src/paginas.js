@@ -345,6 +345,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           <div>
             <h1 class="text-2xl font-semibold">Hola, {{ usuario }}</h1>
             <p class="mt-1 text-sm text-tenue">Cada almacén es un espacio aparte. Los datos se miran y se editan app por app.</p>
+            <a class="boton-principal mt-3 inline-block text-xs" href="panel/apps">📦 Tus apps</a>
+            <a class="boton-suave mt-3 inline-block text-xs" href="panel/grupos">👥 Compartidos</a>
             <a class="boton-suave mt-3 inline-block text-xs" href="panel/exportar">
               ⬇️ Descargar todos mis datos (JSON)</a>
           </div>
@@ -650,7 +652,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', dispositivo = '' }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', dispositivo = '', esGrupo = '' }) {
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
       <div class="caja">
@@ -660,6 +662,10 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
         ${almacenNuevo ? `<div class="mt-3 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2 text-sm text-acento">
           El almacén <span class="mono">${esc(espacio)}</span> todavía no existe: si permites, se crea ahora
           y queda vacío, aparte del resto.</div>` : ''}
+        ${esGrupo ? `<div class="mt-3 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2 text-sm text-acento">
+          Es un almacén compartido del grupo <strong>${esc(esGrupo)}</strong>: cualquiera de sus miembros puede
+          conceder el permiso, con el límite de lo que tenga permitido.
+        </div>` : ''}
         <ul class="mt-3 space-y-1">
           ${permisos.map((p) => `<li class="mono rounded-lg bg-superficie-2 px-3 py-2 text-sm">${esc(p)}</li>`).join('')}
         </ul>
@@ -1234,5 +1240,276 @@ const SCRIPT_PERMISO_PASSKEY = `
         });
       })();
     </script>`;
+
+/* ------------------------------------------------------------ apps primero */
+/** Todas tus apps, con los almacenes en los que han escrito. */
+export function misApps({ usuario = '', apps = [], raiz = '' } = {}) {
+  const totalDocs = apps.reduce((s, a) => s + a.documentos, 0);
+  const totalBytes = apps.reduce((s, a) => s + a.bytes, 0);
+
+  return pagina('Tus apps', `
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Tus apps</h1>
+        <p class="mt-1 text-sm text-tenue">${esc(usuario)} · ${apps.length} app${apps.length === 1 ? '' : 's'} ·
+          ${totalDocs} documento${totalDocs === 1 ? '' : 's'} · ${kb(totalBytes)}</p>
+      </div>
+      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
+    </div>
+
+    ${apps.length ? `<div class="grid gap-3 sm:grid-cols-2">${apps.map((a) => `
+      <a class="caja flex flex-col gap-2 hover:border-acento"
+         href="panel/app?app=${encodeURIComponent(a.modulo)}">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span aria-hidden="true">📦</span>
+              <strong class="truncate">${esc(a.nombre)}</strong>
+            </div>
+            <div class="mono mt-0.5 truncate text-xs text-tenue">${esc(a.modulo)}/</div>
+          </div>
+          <span class="shrink-0 text-acento" aria-hidden="true">→</span>
+        </div>
+        <div class="flex flex-wrap gap-1">
+          ${a.almacenes.map((s) => `<span class="pastilla mono text-[0.7rem]">${esc(s.etiqueta)} · ${s.documentos}</span>`).join('')}
+        </div>
+        <div class="text-xs text-tenue">${a.documentos} documento${a.documentos === 1 ? '' : 's'} ·
+          ${kb(a.bytes)}${a.ultimo ? ` · último ${cuando(a.ultimo)}` : ''}</div>
+      </a>`).join('')}</div>`
+      : '<div class="caja text-center text-sm text-tenue">Todavía no hay datos de ninguna app.</div>'}
+
+    <p class="mt-6 text-xs text-tenue">Cada app escribe en su carpeta (su módulo). Dentro de cada una ves en qué
+      almacenes está y puedes pasar o fusionar sus datos de uno a otro.</p>`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
+
+/** Una app: sus almacenes, sus documentos y la herramienta para pasar datos entre almacenes. */
+export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', resultado = null, error = '' } = {}) {
+  const etiquetaDe = (e) => (e ? `«${e}»` : 'por defecto');
+  const r = resultado;
+
+  return pagina(`App ${app.nombre || app.modulo}`, `
+    <div class="mb-4">
+      <a class="text-sm text-acento hover:underline" href="panel/apps">← Tus apps</a>
+      <h1 class="mt-2 flex items-center gap-2 text-2xl font-semibold">
+        <span aria-hidden="true">📦</span><span class="truncate">${esc(app.nombre || app.modulo)}</span></h1>
+      <p class="mt-1 text-sm text-tenue">${esc(usuario)} ·
+        <span class="mono">${esc(app.modulo)}/</span> · ${app.documentos} documento${app.documentos === 1 ? '' : 's'} ·
+        ${kb(app.bytes)}</p>
+    </div>
+
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+    ${r ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">
+        ${r.modo === 'mover' ? 'Movido' : r.modo === 'fusionar' ? 'Fusionado' : 'Copiado'}:
+        ${r.copiados} documento${r.copiados === 1 ? '' : 's'} nuevo${r.copiados === 1 ? '' : 's'},
+        ${r.fusionados} fusionado${r.fusionados === 1 ? '' : 's'},
+        ${r.reemplazados} reemplazado${r.reemplazados === 1 ? '' : 's'}
+        ${r.saltados ? `, ${r.saltados} sin tocar` : ''}
+        ${r.errores ? ` · ${r.errores} con error` : ''}
+        <div class="text-xs text-tenue">de ${etiquetaDe(r.origen)} a ${etiquetaDe(r.destino)}</div>
+      </div>` : ''}
+
+    <section class="caja">
+      <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Dónde está</h2>
+      <ul class="divide-y divide-borde">
+        ${almacenes.map((a) => `
+          <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div>
+              <strong class="text-sm">${etiquetaDe(a.espacio)}</strong>
+              <span class="mono ml-1 text-xs text-tenue">${esc(a.direccion)}</span>
+              <div class="text-xs text-tenue">${a.documentos} documento${a.documentos === 1 ? '' : 's'} · ${kb(a.bytes)}</div>
+            </div>
+            ${a.documentos ? `<a class="boton-suave px-3 py-1 text-xs"
+                 href="panel/app/datos?app=${encodeURIComponent(app.modulo)}&espacio=${encodeURIComponent(a.espacio)}">Ver</a>` : ''}
+          </li>`).join('')}
+      </ul>
+    </section>
+
+    ${almacenes.filter((a) => a.documentos).length > 1 ? `
+    <section class="caja mt-4">
+      <h2 class="text-xs font-semibold uppercase tracking-wide text-tenue">Pasar datos de un almacén a otro</h2>
+      <p class="mt-1 text-sm text-tenue">Para cuando te equivocaste de almacén: elige de dónde a dónde, y qué hacer
+        con lo que ya exista en el destino.</p>
+      <form method="post" action="panel/app/mover" class="mt-3 space-y-3"
+            onsubmit="return confirm('Se tocarán datos de esta app en los dos almacenes. ¿Seguir?')">
+        <input type="hidden" name="app" value="${esc(app.modulo)}">
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="etiqueta" for="origen">Desde</label>
+            <select class="campo" id="origen" name="origen">
+              ${almacenes.filter((a) => a.documentos).map((a) => `<option value="${esc(a.espacio)}">${etiquetaDe(a.espacio)} (${a.documentos})</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="etiqueta" for="destino">Hacia</label>
+            <select class="campo" id="destino" name="destino">
+              ${almacenes.map((a) => `<option value="${esc(a.espacio)}">${etiquetaDe(a.espacio)} (${a.documentos})</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="etiqueta" for="modo">Qué hacer</label>
+          <select class="campo" id="modo" name="modo">
+            <option value="fusionar">Fusionar: lo del destino manda, las listas se unen (recomendado)</option>
+            <option value="reemplazar">Reemplazar: el destino se queda con lo del origen</option>
+            <option value="copiar">Copiar: no borrar nada del origen</option>
+            <option value="mover">Mover: copiar y después vaciar el origen</option>
+          </select>
+        </div>
+        <button class="boton-principal">Pasar los datos</button>
+      </form>
+    </section>` : ''}`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
+
+/** Documentos de una app dentro de un almacén concreto. */
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '' } = {}) {
+  const volver = `panel/app?app=${encodeURIComponent(app.modulo)}`;
+  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
+
+  return pagina(`${app.nombre || app.modulo} · ${espacio || 'por defecto'}`, `
+    <div class="mb-4">
+      <a class="text-sm text-acento hover:underline" href="${volver}">← ${esc(app.nombre || app.modulo)}</a>
+      <h1 class="mt-2 text-xl font-semibold">${esc(app.nombre || app.modulo)}
+        <span class="text-tenue">en ${esc(espacio ? `«${espacio}»` : 'el almacén por defecto')}</span></h1>
+      <p class="mt-1 text-sm text-tenue">${docs.length} documento${docs.length === 1 ? '' : 's'}</p>
+    </div>
+    <ul class="caja divide-y divide-borde p-0">
+      ${docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
+        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          <div class="min-w-0">
+            <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}"
+               title="${esc(d.path)}">${esc(d.path.slice(String(app.modulo || '').length + 1) || d.path)}</a>
+            <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
+          </div>
+          <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
+        </li>`).join('')}
+    </ul>`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
+
+/* ------------------------------------------------------- almacenes compartidos */
+/** Página de grupos: crear, miembros con permiso y almacenes dentro del grupo. */
+export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', aviso = '', error = '' } = {}) {
+  const tarjeta = (g) => {
+    const soyCreador = g.creador === usuario;
+    return `
+    <section class="caja mt-4">
+      <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 class="flex items-center gap-2 font-semibold">
+            <span aria-hidden="true">👥</span><span class="mono">${esc(g.nombre)}</span></h2>
+          <div class="mono mt-1 text-sm text-tenue">${esc(g.nombre)}@${esc(g.dominio)}</div>
+          <a class="text-sm text-acento hover:underline" href="panel/apps?grupo=${esc(g.nombre)}">ver sus datos</a>
+          <div class="text-xs text-tenue">creado por ${esc(g.creador)} ·
+            tu permiso: <strong>${g.miPermiso === 'r' ? 'solo lectura' : 'lectura y escritura'}</strong></div>
+        </div>
+        ${soyCreador ? `<form method="post" action="panel/grupo/borrar" class="m-0"
+              onsubmit="return confirm('Se borrará el grupo, sus almacenes y sus datos. ¿Seguro?')">
+          <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+          <button class="boton-peligro px-3 py-1 text-xs">Borrar grupo</button>
+        </form>` : ''}
+      </div>
+
+      <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros (${g.miembros.length})</h3>
+      <ul class="divide-y divide-borde">
+        ${g.miembros.map((m) => `
+          <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+            <div class="flex items-center gap-2">
+              <span class="mono text-sm">${esc(m.usuario)}</span>
+              <span class="pastilla">${m.permiso === 'r' ? 'solo lectura' : 'lectura y escritura'}</span>
+              ${m.usuario === g.creador ? '<span class="pastilla">creador</span>' : ''}
+            </div>
+            ${soyCreador && m.usuario !== g.creador ? `
+            <div class="flex items-center gap-1">
+              <form method="post" action="panel/grupo/miembro" class="m-0">
+                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                <input type="hidden" name="miembro" value="${esc(m.usuario)}">
+                <input type="hidden" name="permiso" value="${m.permiso === 'r' ? 'rw' : 'r'}">
+                <button class="boton-suave px-2 py-0.5 text-xs">
+                  ${m.permiso === 'r' ? 'Dar escritura' : 'Dejar en lectura'}</button>
+              </form>
+              <form method="post" action="panel/grupo/miembro" class="m-0">
+                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                <input type="hidden" name="miembro" value="${esc(m.usuario)}">
+                <input type="hidden" name="permiso" value="quitar">
+                <button class="boton-peligro px-2 py-0.5 text-xs">Quitar</button>
+              </form>
+            </div>` : ''}
+          </li>`).join('')}
+      </ul>
+
+      ${soyCreador ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+        <div class="sm:max-w-[12rem]">
+          <label class="etiqueta" for="m-${esc(g.nombre)}">Añadir miembro</label>
+          <select class="campo font-mono" id="m-${esc(g.nombre)}" name="miembro">
+            ${cuentas.filter((u) => !g.miembros.some((m) => m.usuario === u)).map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
+          </select>
+        </div>
+        <div class="sm:max-w-[12rem]">
+          <label class="etiqueta" for="p-${esc(g.nombre)}">Permiso</label>
+          <select class="campo" id="p-${esc(g.nombre)}" name="permiso">
+            <option value="rw">lectura y escritura</option>
+            <option value="r">solo lectura</option>
+          </select>
+        </div>
+        <button class="boton-suave">Añadir</button>
+      </form>` : ''}
+
+      <h3 class="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes del grupo</h3>
+      <div class="flex flex-wrap gap-2">
+        <span class="pastilla mono">${esc(g.nombre)}@${esc(g.dominio)} · el de por defecto</span>
+        ${(g.espacios || []).map((e) => `<span class="pastilla mono">${esc(g.nombre)}+${esc(e)}@${esc(g.dominio)}</span>`).join('')}
+      </div>
+      ${soyCreador ? `<form method="post" action="panel/grupo/espacio" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+        <div class="sm:max-w-[14rem]">
+          <label class="etiqueta" for="e-${esc(g.nombre)}">Crear otro almacén</label>
+          <input class="campo font-mono" id="e-${esc(g.nombre)}" name="espacio" placeholder="trabajo"
+                 pattern="[a-z0-9][a-z0-9._-]{0,31}">
+        </div>
+        <button class="boton-suave">Crear</button>
+      </form>` : ''}
+    </section>`;
+  };
+
+  return pagina('Almacenes compartidos', `
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 class="text-2xl font-semibold">Almacenes compartidos</h1>
+        <p class="mt-1 text-sm text-tenue">Un grupo es una dirección más (<span class="mono">grupo@${esc(grupos[0]?.dominio || 'servidor')}</span>):
+          varias personas del servidor con acceso a los mismos datos, con lectura o lectura y escritura.</p>
+      </div>
+      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
+    </div>
+
+    ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
+    ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
+    <section class="caja">
+      <h2 class="font-semibold">Crear un grupo</h2>
+      <p class="mt-1 text-sm text-tenue">El nombre no puede coincidir con el de una cuenta ni con otro grupo.</p>
+      <form method="post" action="panel/grupo" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div class="sm:max-w-[16rem]">
+          <label class="etiqueta" for="grupo-nuevo">Nombre del grupo</label>
+          <input class="campo font-mono" id="grupo-nuevo" name="grupo" required
+                 pattern="[a-z0-9][a-z0-9._-]{0,31}" placeholder="familia">
+        </div>
+        <button class="boton-principal">Crear grupo</button>
+      </form>
+    </section>
+
+    ${grupos.length ? grupos.map(tarjeta).join('') : '<div class="caja mt-4 text-center text-sm text-tenue">Todavía no estás en ningún grupo.</div>'}`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
+}
 
 export { kb, esc };

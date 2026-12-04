@@ -158,6 +158,23 @@ Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como
   almacén no abre el otro ni con `*:rw`.
 - Apps, conexiones y datos, **por almacén**; se crean y se borran desde `/panel`.
 
+## Almacenes compartidos
+
+Además de las cuentas, un grupo es **otra dirección** del servidor: `familia@midominio.net`. Sirve
+para que varias personas usen los mismos datos —la familia, un piso compartido, un equipo— sin
+compartir contraseñas ni mezclar nada con sus cuentas.
+
+- El **creador** del grupo añade miembros y decide el permiso de cada uno: **solo lectura** o
+  **lectura y escritura**.
+- Cualquier miembro puede **conceder permisos a una app** para ese almacén, pero nunca más de lo
+  que tiene: quien solo lee no puede autorizar escritura.
+- El nombre del grupo **no puede coincidir** con el de una cuenta ni con otro grupo.
+- Igual que las cuentas, un grupo puede tener **varios almacenes**: `familia+trabajo@midominio.net`.
+- Los datos del grupo están **aparte** de los de cada cuenta: nadie los ve desde su panel personal
+  salvo que sea miembro, y al borrar el grupo se borran sus datos y sus permisos.
+
+Se gestiona en `/panel` → **Compartidos**.
+
 ## Cuotas de espacio
 
 Hay una **cuota base** para todas las cuentas (100 MB por defecto, `RM_CUOTA_BASE` o desde

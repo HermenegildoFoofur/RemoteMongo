@@ -37,6 +37,7 @@ export class AlmacenMongo {
     this.tokens = db.collection(COLECCIONES.tokens);
     this.recuperaciones = db.collection(COLECCIONES.recuperaciones);
     this.credenciales = db.collection('credenciales');
+    this.grupos = db.collection('grupos');
   }
 
   /** Índices: el path es único por usuario y almacén; los listados van por prefijo. */
@@ -50,6 +51,8 @@ export class AlmacenMongo {
     await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
     await db.collection('credenciales').createIndex({ id: 1 }, { unique: true });
     await db.collection('credenciales').createIndex({ usuario: 1 });
+    await db.collection('grupos').createIndex({ nombre: 1 }, { unique: true });
+    await db.collection('grupos').createIndex({ 'miembros.usuario': 1 });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
     return new AlmacenMongo(db, cifrador);
@@ -273,6 +276,54 @@ export class AlmacenMongo {
     return r.matchedCount > 0;
   }
 
+  /* ----------------------------------------------------------------- grupos */
+  async crearGrupo({ nombre, creador, cuota = null }) {
+    const doc = {
+      nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
+      miembros: [{ usuario: String(creador).toLowerCase(), permiso: 'rw' }],
+      espacios: [], cuota, creado: new Date().toISOString(),
+    };
+    await this.grupos.insertOne(doc);
+    return doc;
+  }
+  async grupo(nombre) { return this.grupos.findOne({ nombre: trocear(nombre).cuenta }); }
+  async listarGrupos() { return this.grupos.find({}).sort({ nombre: 1 }).toArray(); }
+  async gruposDe(usuario) {
+    return this.grupos.find({ 'miembros.usuario': String(usuario).toLowerCase() }).sort({ nombre: 1 }).toArray();
+  }
+  async permisoEnGrupo(nombre, usuario) {
+    const g = await this.grupo(nombre);
+    if (!g) return null;
+    const m = (g.miembros || []).find((x) => x.usuario === String(usuario).toLowerCase());
+    return m ? m.permiso : null;
+  }
+  async ponerMiembro(nombre, usuario, permiso) {
+    const usu = String(usuario).toLowerCase();
+    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $pull: { miembros: { usuario: usu } } });
+    if (permiso) {
+      await this.grupos.updateOne(
+        { nombre: trocear(nombre).cuenta },
+        { $push: { miembros: { usuario: usu, permiso: permiso === 'r' ? 'r' : 'rw' } } },
+      );
+    }
+    return true;
+  }
+  async anadirEspacioGrupo(nombre, espacio) {
+    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $addToSet: { espacios: String(espacio).toLowerCase() } });
+  }
+  async borrarEspacioGrupo(nombre, espacio) {
+    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $pull: { espacios: String(espacio).toLowerCase() } });
+  }
+  async cambiarCuotaGrupo(nombre, cuota) {
+    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $set: { cuota: cuota == null ? null : Number(cuota) } });
+  }
+  async borrarGrupo(nombre) {
+    const n = trocear(nombre).cuenta;
+    await this.docs.deleteMany({ $or: [{ usuario: n }, { usuario: new RegExp(`^${n}\\+`) }] });
+    await this.tokens.deleteMany({ $or: [{ usuario: n }, { usuario: new RegExp(`^${n}\\+`) }] });
+    await this.grupos.deleteOne({ nombre: n });
+  }
+
   /* --------------------------------------------------------------- passkeys */
   async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '', rpID = '' }) {
     await this.credenciales.updateOne(
@@ -394,6 +445,7 @@ export class AlmacenMemoria {
     this.tokens = new Map();
     this.recuperaciones = new Map();
     this.credenciales = new Map();
+    this.grupos = new Map();
   }
 
   static async preparar(cifrador = null) { return new AlmacenMemoria(cifrador); }
@@ -601,6 +653,58 @@ export class AlmacenMemoria {
       }
     }
     return fuera;
+  }
+
+  async crearGrupo({ nombre, creador, cuota = null }) {
+    const doc = {
+      nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
+      miembros: [{ usuario: String(creador).toLowerCase(), permiso: 'rw' }],
+      espacios: [], cuota, creado: new Date().toISOString(),
+    };
+    this.grupos.set(doc.nombre, doc);
+    return doc;
+  }
+  async grupo(nombre) { return this.grupos.get(trocear(nombre).cuenta) || null; }
+  async listarGrupos() { return [...this.grupos.values()]; }
+  async gruposDe(usuario) {
+    const usu = String(usuario).toLowerCase();
+    return [...this.grupos.values()].filter((g) => (g.miembros || []).some((m) => m.usuario === usu));
+  }
+  async permisoEnGrupo(nombre, usuario) {
+    const g = await this.grupo(nombre);
+    if (!g) return null;
+    const m = (g.miembros || []).find((x) => x.usuario === String(usuario).toLowerCase());
+    return m ? m.permiso : null;
+  }
+  async ponerMiembro(nombre, usuario, permiso) {
+    const g = await this.grupo(nombre);
+    if (!g) return false;
+    const usu = String(usuario).toLowerCase();
+    g.miembros = (g.miembros || []).filter((m) => m.usuario !== usu);
+    if (permiso) g.miembros.push({ usuario: usu, permiso: permiso === 'r' ? 'r' : 'rw' });
+    return true;
+  }
+  async anadirEspacioGrupo(nombre, espacio) {
+    const g = await this.grupo(nombre);
+    if (g && !g.espacios.includes(String(espacio).toLowerCase())) g.espacios.push(String(espacio).toLowerCase());
+  }
+  async borrarEspacioGrupo(nombre, espacio) {
+    const g = await this.grupo(nombre);
+    if (g) g.espacios = g.espacios.filter((e) => e !== String(espacio).toLowerCase());
+  }
+  async cambiarCuotaGrupo(nombre, cuota) {
+    const g = await this.grupo(nombre);
+    if (g) g.cuota = cuota == null ? null : Number(cuota);
+  }
+  async borrarGrupo(nombre) {
+    const n = trocear(nombre).cuenta;
+    for (const [k, d] of this.docs.entries()) {
+      if (d.usuario === n || d.usuario.startsWith(`${n}+`)) this.docs.delete(k);
+    }
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.usuario === n || t.usuario.startsWith(`${n}+`)) this.tokens.delete(k);
+    }
+    this.grupos.delete(n);
   }
 
   async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo }) {
