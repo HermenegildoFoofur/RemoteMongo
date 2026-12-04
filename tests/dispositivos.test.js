@@ -29,7 +29,7 @@ async function arrancar() {
 /** Concede permiso como una app y devuelve su token. */
 async function autorizar(base, app = 'notas') {
   const r = await fetch(`${base}/oauth/adela`, {
-    ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app, metodo: 'implicito' }),
+    ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', dispositivo: 'Prueba', app, metodo: 'implicito' }),
     redirect: 'manual',
   });
   assert.equal(r.status, 302);
@@ -103,7 +103,7 @@ test('dispositivos: cada almacén lleva su cuenta aparte', async () => {
   await almacen.crearEspacio('adela', 'trabajo');
   await autorizar(base);
   await fetch(`${base}/oauth/adela%2Btrabajo`, {
-    ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'notas', metodo: 'implicito' }),
+    ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'notas', dispositivo: 'Prueba', metodo: 'implicito' }),
     redirect: 'manual',
   });
   assert.equal((await almacen.listarTokens('adela')).length, 1);

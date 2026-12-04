@@ -15,7 +15,7 @@ import {
 } from './cuentas.js';
 import { cookieDe, crearSesion, leerSesion, unirCookies } from './sesiones.js';
 import {
-  almacenDeRetos, comprobarAcceso, comprobarRegistro, opcionesDeAcceso, opcionesDeRegistro,
+  almacenDeRetos, comprobarAcceso, comprobarRegistro, datosDePeticion, opcionesDeAcceso, opcionesDeRegistro,
 } from './passkeys.js';
 import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE,
@@ -49,7 +49,7 @@ function json(res, codigo, datos, extra = {}) {
   const cuerpo = JSON.stringify(datos);
   res.writeHead(codigo, {
     ...CABECERAS_CORS, 'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(cuerpo), ...extra,
+    'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(cuerpo), ...extra,
   });
   res.end(cuerpo);
 }
@@ -88,7 +88,24 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     cuotaBase: Number(config.cuotaBase) || CUOTA_BASE,
     rutaBase: normalizarRutaBase(config.rutaBase),
   };
-  const base = () => `${ajustes.https ? 'https' : 'http'}://${ajustes.dominio}`;
+  /* El nombre por el que te preguntan. Así el mismo servidor vale por Tailscale
+     (hermenegildohome.tail0b719f.ts.net) y por el proxy público (remotemongo.eines.net):
+     el webfinger anuncia el que se ha usado, y cada cliente sigue su camino. */
+  /* Nombre por el que llega la petición. Los proxys suelen reescribir Host con la dirección
+     interna y dejar el nombre de verdad en X-Forwarded-Host: se prefieren esos. */
+  const nombrePublico = (req) => {
+    const cabeceras = (req && req.headers) || {};
+    const reenviado = String(cabeceras['x-forwarded-host'] || '').split(',')[0].trim();
+    if (reenviado) return reenviado;
+    const propio = String(cabeceras.host || '').trim();
+    return propio;
+  };
+
+  const base = (req) => {
+    const pedido = nombrePublico(req);
+    const bueno = /^[a-z0-9.-]+(:\d+)?$/i.test(pedido) ? pedido : '';
+    return `${ajustes.https ? 'https' : 'http'}://${bueno || ajustes.dominio}`;
+  };
   /** Ruta de instalación normalizada: '' (raíz) o algo como '/remotemongo'. */
   const raiz = () => normalizarRutaBase(ajustes.rutaBase);
   /** URL interna con la ruta de instalación delante. */
@@ -99,6 +116,46 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     const cuenta = await almacen.usuario(usuario);
     return cuenta && cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
   };
+
+  /** Nombre legible: host + ruta, para separar varias apps del mismo dominio (Pages). */
+  function etiquetaDeApp(app, redirect) {
+    const nombre = String(app || 'app');
+    let destino = null;
+    try { destino = new URL(String(redirect || '')); } catch { /* sin vuelta válida */ }
+    let origen = null;
+    try { origen = new URL(nombre).origin; } catch { /* no es una URL */ }
+
+    if (destino && (!origen || destino.origin === origen)) {
+      const camino = destino.pathname.replace(/\/+$/, '');
+      return camino ? `${destino.host}${camino}` : destino.host;
+    }
+    if (destino) return `${destino.host}${destino.pathname.replace(/\/+$/, '')}`;
+    try { return new URL(nombre).host; } catch { return nombre; }
+  }
+
+  /** Nombre genérico a partir del navegador, para proponerlo en el permiso. */
+  function nombreDeDispositivo(ua) {
+    const t = String(ua || '');
+    if (/iPhone/i.test(t)) return 'iPhone';
+    if (/iPad/i.test(t)) return 'iPad';
+    if (/Android/i.test(t)) return 'Android';
+    if (/Windows/i.test(t)) return 'Windows';
+    if (/Macintosh|Mac OS X/i.test(t)) return 'Mac';
+    if (/CrOS/i.test(t)) return 'Chromebook';
+    if (/Linux/i.test(t)) return 'Linux';
+    return 'dispositivo';
+  }
+
+  /** Propone un nombre libre para esa persona: Android, Android 2, Android 3… */
+  function sugerirDispositivo(tokens, ua) {
+    const base = nombreDeDispositivo(ua);
+    const usados = new Set((tokens || []).map((t) => String(t.dispositivo || '').toLowerCase()));
+    if (!usados.has(base.toLowerCase())) return base;
+    for (let n = 2; n < 100; n += 1) {
+      if (!usados.has(`${base} ${n}`.toLowerCase())) return `${base} ${n}`;
+    }
+    return base;
+  }
 
   /** Una app puede tener varias conexiones (móvil, PC…): una sola fila por app y permiso. */
   /** Módulo en el que escribe una app: su scope, o el único que haya en el almacén. */
@@ -125,14 +182,17 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   function agruparApps(apps, modulos = []) {
     const mapa = new Map();
     for (const a of apps || []) {
-      const clave = `${a.app}|${a.scope}`;
+      const clave = [a.app, a.scope, a.etiqueta || ''].join('|');
       let grupo = mapa.get(clave);
       if (!grupo) {
-        grupo = { app: a.app, nombre: nombreDeApp(a.app), scope: a.scope, ids: [], conexiones: [], creado: a.creado, n: 0 };
+        grupo = {
+          app: a.app, nombre: a.etiqueta || nombreDeApp(a.app), scope: a.scope,
+          ids: [], conexiones: [], creado: a.creado, n: 0,
+        };
         mapa.set(clave, grupo);
       }
       grupo.ids.push(a.id);
-      grupo.conexiones.push({ id: a.id, creado: a.creado });
+      grupo.conexiones.push({ id: a.id, creado: a.creado, dispositivo: a.dispositivo || '' });
       grupo.n += 1;
       if (a.creado && (!grupo.creado || a.creado > grupo.creado)) grupo.creado = a.creado;
     }
@@ -197,12 +257,26 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   };
 
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url, base());
+    const url = new URL(req.url, base(req));
 
     // La ruta de instalación se acepta con prefijo o sin él: así también funciona
     // detrás de un proxy que la quita (tailscale serve --set-path, nginx, etc.).
     const pre = raiz();
     let camino = url.pathname;
+    /* ¿la petición traía la ruta de instalación? Tailscale y el proxy la quitan al reenviar.
+       Se guarda para anunciar las direcciones tal y como llega la gente: con prefijo por
+       /remotemongo y sin él por el dominio propio. */
+    const pidioPrefijo = Boolean(pre && (camino.startsWith(`${pre}/`) || camino === pre));
+    /* Las passkeys están atadas al dominio desde el que se usan: se toman del Host de la
+       petición, para que valgan por Tailscale y por el dominio público. */
+    const hostPedido = nombrePublico(req);
+    const ajustesWeb = /^[a-z0-9.-]+(:\d+)?$/i.test(hostPedido) ? { ...ajustes, dominio: hostPedido } : ajustes;
+    /* Las redirecciones, con el prefijo solo si se llegó con él: por el dominio propio no
+       aparece /remotemongo y por Tailscale sí. */
+    const ruta = (x) => (pidioPrefijo ? con(x) : x);
+    /** La raíz que ven las páginas: sin prefijo si se llegó por el dominio propio. */
+    const porTailscale = /\.ts\.net$/i.test(String(req.headers.host || '').split(':')[0]);
+    const raizPeticion = (pidioPrefijo || porTailscale) ? pre : '';
     if (pre && camino.startsWith(`${pre}/`)) camino = camino.slice(pre.length);
     else if (pre && camino === pre) camino = '/';
 
@@ -234,7 +308,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       /* -------------------------------------------------- instalación inicial */
       if (!ajustes.configurado) {
         if (camino === '/instalar' && req.method === 'GET') {
-          return respuesta(res, 200, instalar({ raiz: raiz(),
+          return respuesta(res, 200, instalar({ raiz: raizPeticion,
             valores: {
               mongoUrl: ajustes.mongoUrl, mongoDb: ajustes.mongoDb,
               dominio: ajustes.dominio, https: ajustes.https, rutaBase: ajustes.rutaBase,
@@ -243,7 +317,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         if (camino === '/instalar' && req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
-          const volver = (error) => respuesta(res, 400, instalar({ raiz: raiz(),
+          const volver = (error) => respuesta(res, 400, instalar({ raiz: raizPeticion,
             error, valores: { ...datos, rutaBase: datos.rutaBase, https: datos.https === 'on' },
           }));
           if (!datos.mongoUrl || !datos.dominio) return volver('Faltan la ruta de MongoDB o el dominio.');
@@ -280,7 +354,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           await almacen.crearUsuario({
             usuario: String(datos.admin).toLowerCase(), hash: hashClave(datos.clave, sal), sal, rol: 'admin',
           });
-          return respuesta(res, 200, instalar({ raiz: raiz(), paso: 'hecho' }));
+          return respuesta(res, 200, instalar({ raiz: raizPeticion, paso: 'hecho' }));
         }
         // sin instalar la ruta aún no se conoce: redirección relativa, que funciona
         // igual en la raíz del dominio que detrás de un montaje con prefijo
@@ -304,14 +378,17 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           return json(res, 404, { error: 'ese nombre de almacén no vale' });
         }
         return json(res, 200, {
-          subject: `acct:${usuario}@${ajustes.dominio}`,
+          // el sujeto con el nombre por el que te han preguntado: la app comprueba que
+          // coincide con la dirección que escribió la persona, así cuadra por Tailscale
+          // y por el proxy público
+          subject: `acct:${usuario}@${base(req).replace(/^https?:\/\//, '')}`,
           links: [
             {
               rel: 'remoteStorage',
-              href: `${base()}${con(`/storage/${usuario}/`)}`,
+              href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
               properties: { 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22' },
             },
-            { rel: 'http://tools.ietf.org/id/draft-dejong-remotestorage', href: `${base()}${con(`/oauth/${usuario}`)}`, properties: {} },
+            { rel: 'http://tools.ietf.org/id/draft-dejong-remotestorage', href: `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`, properties: {} },
           ],
         });
       }
@@ -325,7 +402,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const almacenes = cuenta ? await almacen.espaciosDe(usuario) : [];
         const almacenNuevo = Boolean(espacioPedido) && !almacenes.includes(espacioPedido);
         if (!cuenta || (espacioPedido && !direccionValida(usuario))) {
-          return respuesta(res, 404, avisoPagina({ raiz: raiz(),
+          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion,
             titulo: 'Esa cuenta no existe',
             texto: 'Revisa la dirección que has puesto en la app.',
             enlace: '/', boton: 'Inicio',
@@ -336,13 +413,17 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const scope = url.searchParams.get('scope') || '';
           const permisos = permisosLegibles(scope);
           if (!permisos.length) {
-            return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+            return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
               titulo: 'Permisos no válidos',
               texto: 'La aplicación no ha pedido ningún permiso válido.',
               enlace: '/', boton: 'Inicio',
             }));
           }
-          return respuesta(res, 200, permiso({ raiz: raiz(),
+          const sesionPermiso = await sesionDe(req);
+          const tokensCuenta = await almacen.listarTokens(usuario);
+          return respuesta(res, 200, permiso({ raiz: raizPeticion,
+            dispositivo: sugerirDispositivo(tokensCuenta, req.headers['user-agent']),
+            conSesion: sesionPermiso && sesionPermiso.usuario === usuario ? sesionPermiso.usuario : '',
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
@@ -354,16 +435,26 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
-          if (!claveCorrecta(datos.clave || '', cuenta)) {
-            return respuesta(res, 401, avisoPagina({ raiz: raiz(),
+          const sesionYa = await sesionDe(req);
+          const conPasskey = sesionYa && sesionYa.usuario === cuenta.usuario;
+          if (!conPasskey && !claveCorrecta(datos.clave || '', cuenta)) {
+            return respuesta(res, 401, avisoPagina({ raiz: raizPeticion,
               titulo: 'Contraseña incorrecta',
               texto: 'No se ha concedido el permiso.',
               enlace: '/entrar', boton: 'Entrar',
             }));
           }
+          const dispositivo = String(datos.dispositivo || '').trim().slice(0, 40);
+          if (!dispositivo) {
+            return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
+              titulo: 'Falta el nombre del dispositivo',
+              texto: 'Vuelve a la pantalla de permiso y ponle un nombre para reconocerlo luego.',
+              enlace: '/panel', boton: 'Mi panel',
+            }));
+          }
           const scopes = analizarScopes(datos.scope);
           if (!scopes.length) {
-            return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+            return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
               titulo: 'Permisos no válidos', texto: 'No se ha concedido nada.',
               enlace: '/', boton: 'Inicio',
             }));
@@ -375,14 +466,20 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const separador = destino.includes('#') ? '&' : '#';
           if (datos.reto) {
             const codigo = nuevoToken();
-            codigos.set(codigo, { usuario, scope: datos.scope, reto: datos.reto, hasta: Date.now() + 5 * 60 * 1000 });
+            codigos.set(codigo, {
+              usuario, scope: datos.scope, reto: datos.reto, redirect: datos.redirect,
+              dispositivo, hasta: Date.now() + 5 * 60 * 1000,
+            });
             const u = new URL(destino);
             u.searchParams.set('code', codigo);
             if (datos.estado) u.searchParams.set('state', datos.estado);
             return redirigir(res, u.toString());
           }
           const token = nuevoToken();
-          await almacen.guardarToken({ token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null });
+          await almacen.guardarToken({
+            token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null,
+            etiqueta: etiquetaDeApp(datos.app, datos.redirect), dispositivo,
+          });
           const fragmento = `access_token=${encodeURIComponent(token)}`
             + `&token_type=bearer&scope=${encodeURIComponent(datos.scope)}`
             + (datos.estado ? `&state=${encodeURIComponent(datos.estado)}` : '');
@@ -404,6 +501,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         await almacen.guardarToken({
           token, usuario: guardado.usuario, scope: guardado.scope,
           app: datos.client_id || 'app', caduca: null,
+          etiqueta: etiquetaDeApp(datos.client_id, guardado.redirect),
+          dispositivo: guardado.dispositivo || '',
         });
         return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope });
       }
@@ -422,8 +521,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1];
         const datosToken = token ? await almacen.token(token) : null;
         if (!datosToken) {
-          /* Traza temporal: qué token llega cuando se rechaza (los 6 primeros caracteres). */
-          console.log('RM_LOG_401', usuario, '·', String(req.headers.authorization || 'sin cabecera').slice(0, 13));
           return json(res, 401, { error: 'falta el token' });
         }
         if (datosToken.usuario !== usuario) return json(res, 403, { error: 'el token no es de esa cuenta' });
@@ -502,27 +599,27 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/entrar') {
         if (req.method === 'GET') {
-          return respuesta(res, 200, entrar({ raiz: raiz(),
+          return respuesta(res, 200, entrar({ raiz: raizPeticion,
             abierto: ajustes.registroAbierto, aviso: url.searchParams.get('aviso') || '',
           }));
         }
         const datos = form(await leerCuerpo(req));
         const cuenta = await almacen.usuario(String(datos.usuario || '').toLowerCase());
         if (!cuenta || !claveCorrecta(datos.clave || '', cuenta)) {
-          return respuesta(res, 401, entrar({ raiz: raiz(), abierto: ajustes.registroAbierto, error: 'Usuario o contraseña incorrectos.' }));
+          return respuesta(res, 401, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Usuario o contraseña incorrectos.' }));
         }
         if (cuenta.activo === false) {
-          return respuesta(res, 403, entrar({ raiz: raiz(), abierto: ajustes.registroAbierto, error: 'Esa cuenta está desactivada.' }));
+          return respuesta(res, 403, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Esa cuenta está desactivada.' }));
         }
         const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
         res.writeHead(302, conCookie(cookieDe(sesion, { seguro: ajustes.https }), {
-          Location: cuenta.rol === 'admin' ? con('/admin') : con('/panel'),
+          Location: cuenta.rol === 'admin' ? ruta('/admin') : ruta('/panel'),
         }));
         return res.end();
       }
 
       if (camino === '/salir') {
-        res.writeHead(302, conCookie(cookieDe('', { seguro: ajustes.https, borrar: true }), { Location: con('/entrar') }));
+        res.writeHead(302, conCookie(cookieDe('', { seguro: ajustes.https, borrar: true }), { Location: ruta('/entrar') }));
         return res.end();
       }
 
@@ -530,47 +627,47 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       if (camino === '/recuperar') {
         if (req.method === 'GET') {
           const t = String(url.searchParams.get('t') || '');
-          if (!t) return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+          if (!t) return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
             titulo: 'Enlace no válido', texto: 'Falta el código del enlace.', enlace: '/entrar', boton: 'Entrar' }));
-          return respuesta(res, 200, recuperar({ raiz: raiz(), token: t }));
+          return respuesta(res, 200, recuperar({ raiz: raizPeticion, token: t }));
         }
         const datos = form(await leerCuerpo(req));
         const cliente = String(datos.t || '');
         const usuarioEnlace = cliente ? await almacen.usuarioDeRecuperacion(cliente) : null;
         if (!usuarioEnlace) {
-          return respuesta(res, 400, avisoPagina({ raiz: raiz(),
+          return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
             titulo: 'Enlace caducado', texto: 'Ese enlace ya se usó o ha caducado. Pide otro.',
             enlace: '/entrar', boton: 'Entrar' }));
         }
         if (!datos.clave || String(datos.clave).length < 8) {
-          return respuesta(res, 400, recuperar({ raiz: raiz(), token: cliente,
+          return respuesta(res, 400, recuperar({ raiz: raizPeticion, token: cliente,
             error: 'La contraseña debe tener al menos 8 caracteres.' }));
         }
         if (datos.clave !== datos.clave2) {
-          return respuesta(res, 400, recuperar({ raiz: raiz(), token: cliente,
+          return respuesta(res, 400, recuperar({ raiz: raizPeticion, token: cliente,
             error: 'Las dos contraseñas no coinciden.' }));
         }
         const sal = crearSal();
         await almacen.cambiarClave(usuarioEnlace, hashClave(datos.clave, sal), sal);
         await almacen.borrarRecuperacion(cliente);
-        return redirigir(res, con('/entrar?aviso=' + encodeURIComponent('Contraseña cambiada. Ya puedes entrar.')));
+        return redirigir(res, ruta('/entrar?aviso=' + encodeURIComponent('Contraseña cambiada. Ya puedes entrar.')));
       }
 
       if (camino === '/alta') {
-        if (req.method === 'GET') return respuesta(res, 200, alta({ raiz: raiz(), abierto: ajustes.registroAbierto }));
-        if (!ajustes.registroAbierto) return respuesta(res, 403, alta({ raiz: raiz(), abierto: false }));
+        if (req.method === 'GET') return respuesta(res, 200, alta({ raiz: raizPeticion, abierto: ajustes.registroAbierto }));
+        if (!ajustes.registroAbierto) return respuesta(res, 403, alta({ raiz: raizPeticion, abierto: false }));
         const datos = form(await leerCuerpo(req));
         const nombre = String(datos.usuario || '').toLowerCase().trim();
-        if (!usuarioValido(nombre)) return respuesta(res, 400, alta({ raiz: raiz(), abierto: true, error: 'Usuario no válido.' }));
+        if (!usuarioValido(nombre)) return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'Usuario no válido.' }));
         if (!datos.clave || String(datos.clave).length < 8) {
-          return respuesta(res, 400, alta({ raiz: raiz(), abierto: true, error: 'La contraseña debe tener al menos 8 caracteres.' }));
+          return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'La contraseña debe tener al menos 8 caracteres.' }));
         }
-        if (await almacen.usuario(nombre)) return respuesta(res, 409, alta({ raiz: raiz(), abierto: true, error: 'Ese usuario ya existe.' }));
+        if (await almacen.usuario(nombre)) return respuesta(res, 409, alta({ raiz: raizPeticion, abierto: true, error: 'Ese usuario ya existe.' }));
         const sal = crearSal();
         await almacen.crearUsuario({ usuario: nombre, hash: hashClave(datos.clave, sal), sal, rol: 'usuario' });
         const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
         res.writeHead(200, conCookie(cookieDe(sesion, { seguro: ajustes.https })));
-        return res.end(alta({ raiz: raiz(),
+        return res.end(alta({ raiz: raizPeticion,
           creada: { direccion: `${nombre}@${ajustes.dominio}` },
         }));
       }
@@ -620,10 +717,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       /* ------------------------------------------------------------- passkeys */
       if (camino === '/panel/passkeys' && req.method === 'GET') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const codigo = url.searchParams.get('aviso');
         return respuesta(res, 200, paginaPasskeys({
-          raiz: raiz(),
+          raiz: raizPeticion,
           credenciales: await almacen.credencialesDe(cuenta.usuario),
           aviso: codigo === 'creada' ? 'Passkey añadida. Ya puedes entrar con ella.'
             : codigo === 'borrada' ? 'Passkey borrada.' : '',
@@ -635,9 +732,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const cuenta = await sesionDe(req);
         if (!cuenta) return json(res, 401, { error: 'sin sesión' });
         const opciones = await opcionesDeRegistro({
-          ajustes, usuario: cuenta.usuario, credenciales: await almacen.credencialesDe(cuenta.usuario),
+          ajustes: ajustesWeb, usuario: cuenta.usuario, credenciales: await almacen.credencialesDe(cuenta.usuario),
         });
-        const id = retosPasskey.crear({ reto: opciones.challenge, usuario: cuenta.usuario, tipo: 'registro' });
+        const id = retosPasskey.crear({
+          reto: opciones.challenge, usuario: cuenta.usuario, tipo: 'registro',
+          rpID: ajustesWeb.dominio.split(':')[0],
+        });
         return json(res, 200, opciones, cookieReto(id));
       }
 
@@ -653,7 +753,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
         }
         try {
-          const r = await comprobarRegistro({ ajustes, reto: reto.reto, respuesta: cuerpo.respuesta });
+          const r = await comprobarRegistro({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
           if (!r.verified || !r.registrationInfo) return json(res, 400, { error: 'no se pudo comprobar' });
           const c = r.registrationInfo.credential;
           await almacen.guardarCredencial({
@@ -661,7 +761,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             clavePublica: Buffer.from(c.publicKey).toString('base64url'),
             contador: c.counter || 0,
             transportes: c.transports || cuerpo?.respuesta?.response?.transports || [],
-            nombre: cuerpo.nombre,
+            nombre: cuerpo.nombre, rpID: reto.rpID,
           });
           return json(res, 200, { ok: true }, cookieReto('', true));
         } catch (err) {
@@ -671,15 +771,17 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/panel/passkeys/borrar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         await almacen.borrarCredencial(cuenta.usuario, datos.id);
-        return redirigir(res, con('/panel/passkeys?aviso=borrada'));
+        return redirigir(res, ruta('/panel/passkeys?aviso=borrada'));
       }
 
       if (camino === '/entrar/passkeys/opciones') {
-        const opciones = await opcionesDeAcceso({ ajustes, credenciales: [] });
-        const id = retosPasskey.crear({ reto: opciones.challenge, tipo: 'acceso' });
+        const opciones = await opcionesDeAcceso({ ajustes: ajustesWeb, credenciales: [] });
+        const id = retosPasskey.crear({
+          reto: opciones.challenge, tipo: 'acceso', rpID: ajustesWeb.dominio.split(':')[0],
+        });
         return json(res, 200, opciones, cookieReto(id));
       }
 
@@ -693,7 +795,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const credencial = await almacen.credencialPorId(String(cuerpo?.respuesta?.id || ''));
         if (!credencial) return json(res, 401, { error: 'esa passkey no está registrada' });
         try {
-          const r = await comprobarAcceso({ ajustes, reto: reto.reto, respuesta: cuerpo.respuesta, credencial });
+          const r = await comprobarAcceso({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta, credencial });
           if (!r.verified) return json(res, 401, { error: 'no se pudo verificar' });
           await almacen.actualizarContador(credencial.id, r.authenticationInfo?.newCounter ?? credencial.contador);
           const cuenta = await almacen.usuario(credencial.usuario);
@@ -709,38 +811,38 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/panel') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
-        return respuesta(res, 200, panelUsuario({ raiz: raiz(), rol: cuenta.rol || 'usuario' }));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        return respuesta(res, 200, panelUsuario({ raiz: raizPeticion, rol: cuenta.rol || 'usuario' }));
       }
 
       if (camino === '/panel/revocar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         for (const id of String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean)) {
           await almacen.revocarToken(cuenta.usuario, id);
         }
-        return redirigir(res, con('/panel'));
+        return redirigir(res, ruta('/panel'));
       }
 
       if (camino === '/panel/espacio' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         if (datos.accion === 'borrar') {
           const esp = String(datos.espacio || '').toLowerCase();
           if (esp && (cuenta.espacios || []).includes(esp)) await almacen.borrarEspacio(cuenta.usuario, esp);
-          return redirigir(res, con('/panel'));
+          return redirigir(res, ruta('/panel'));
         }
         const nombre = String(datos.espacio || '').toLowerCase().trim();
-        if (!espacioValido(nombre)) return redirigir(res, con('/panel?error=espacio'));
+        if (!espacioValido(nombre)) return redirigir(res, ruta('/panel?error=espacio'));
         await almacen.crearEspacio(cuenta.usuario, nombre);
-        return redirigir(res, con('/panel'));
+        return redirigir(res, ruta('/panel'));
       }
 
       if (camino === '/panel/exportar') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const nombres = ['', ...(cuenta.espacios || [])];
         const almacenes = [];
         for (const e of nombres) {
@@ -768,16 +870,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/panel/datos') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         if (esp && !(cuenta.espacios || []).includes(esp)) {
-          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'Almacén desconocido',
+          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'Almacén desconocido',
             texto: 'Ese almacén no pertenece a tu cuenta.', enlace: '/panel', boton: 'Mi panel' }));
         }
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
         const codigo = url.searchParams.get('error');
         return respuesta(res, 200, datos({
-          usuario: cuenta.usuario, espacio: esp, raiz: raiz(), docs: await almacen.listadoDe(dir),
+          usuario: cuenta.usuario, espacio: esp, raiz: raizPeticion, docs: await almacen.listadoDe(dir),
           error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
             : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
               : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
@@ -786,7 +888,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/panel/app') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
@@ -794,12 +896,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const todos = await almacen.listadoDe(dir);
         const suyos = modulo ? todos.filter((d) => d.path.startsWith(`${modulo}/`)) : [];
         if (!modulo || !suyos.length) {
-          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'Esa app no tiene datos',
+          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'Esa app no tiene datos',
             texto: 'No hay documentos de esa app en este almacén.', enlace: '/panel', boton: 'Mi panel' }));
         }
         const codigo = url.searchParams.get('error');
         return respuesta(res, 200, appDatos({
-          usuario: cuenta.usuario, espacio: esp, modulo, docs: suyos, raiz: raiz(),
+          usuario: cuenta.usuario, espacio: esp, modulo, docs: suyos, raiz: raizPeticion,
           error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
             : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
               : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
@@ -808,15 +910,15 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/panel/datos/ver') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        const ruta = String(url.searchParams.get('ruta') || '');
+        const rutaDoc = String(url.searchParams.get('ruta') || '');
         if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        const doc = ruta ? await almacen.leer(dir, ruta) : null;
+        const doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
         if (!doc) {
-          return respuesta(res, 404, avisoPagina({ raiz: raiz(), titulo: 'No hay tal documento',
-            texto: `No existe «${ruta}» en este almacén.`, enlace: '/panel', boton: 'Mi panel' }));
+          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'No hay tal documento',
+            texto: `No existe «${rutaDoc}» en este almacén.`, enlace: '/panel', boton: 'Mi panel' }));
         }
         const cuerpo = Buffer.isBuffer(doc.cuerpo) ? doc.cuerpo : Buffer.from(doc.cuerpo);
         const tipo = doc.tipo || 'application/octet-stream';
@@ -824,7 +926,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           res.writeHead(200, {
             'Content-Type': tipo,
             'Content-Length': cuerpo.length,
-            'Content-Disposition': `attachment; filename="${ruta.split('/').pop() || 'documento'}"`,
+            'Content-Disposition': `attachment; filename="${rutaDoc.split('/').pop() || 'documento'}"`,
             'Cache-Control': 'no-store',
           });
           return res.end(cuerpo);
@@ -838,56 +940,56 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta, espacio: esp, tipo, raiz: raiz(), cifrado, binario: !esTexto && !cifrado, error: fallo,
+          rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado, binario: !esTexto && !cifrado, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
       }
 
       if (camino === '/panel/datos/guardar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const esp = String(datos.espacio || '').toLowerCase();
         if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        const ruta = String(datos.ruta || '').trim().replace(/^\/+/, '');
+        const rutaDoc = String(datos.ruta || '').trim().replace(/^\/+/, '');
         const texto = String(datos.texto ?? '');
         const volverDatos = con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`);
-        if (!ruta || ruta.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(ruta)) {
-          return redirigir(res, con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}&error=ruta`));
+        if (!rutaDoc || rutaDoc.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(rutaDoc)) {
+          return redirigir(res, ruta(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}&error=ruta`));
         }
-        if (/\.json$/i.test(ruta)) {
+        if (/\.json$/i.test(rutaDoc)) {
           try { JSON.parse(texto); } catch {
-            return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}&error=json`));
+            return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}&error=json`));
           }
         }
-        const tipo = /\.json$/i.test(ruta) ? 'application/json'
-          : /\.(md|markdown)$/i.test(ruta) ? 'text/markdown; charset=utf-8'
+        const tipo = /\.json$/i.test(rutaDoc) ? 'application/json'
+          : /\.(md|markdown)$/i.test(rutaDoc) ? 'text/markdown; charset=utf-8'
             : 'text/plain; charset=utf-8';
-        const r = await almacen.escribir(dir, ruta, Buffer.from(texto, 'utf8'), tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
+        const r = await almacen.escribir(dir, rutaDoc, Buffer.from(texto, 'utf8'), tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
         if (r.conflicto === 'cuota') {
-          return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}&error=cuota`));
+          return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}&error=cuota`));
         }
-        return redirigir(res, con(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(ruta)}`));
+        return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}`));
       }
 
       if (camino === '/panel/datos/borrar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const esp = String(datos.espacio || '').toLowerCase();
         if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
         const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        const ruta = String(datos.ruta || '').trim();
-        if (ruta) await almacen.borrar(dir, ruta);
-        return redirigir(res, con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`));
+        const rutaDoc = String(datos.ruta || '').trim();
+        if (rutaDoc) await almacen.borrar(dir, rutaDoc);
+        return redirigir(res, ruta(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`));
       }
 
       /* ----------------------------------------------------------- administración */
       if (camino.startsWith('/admin')) {
         const cuenta = await sesionDe(req);
         if (!soloAdmin(cuenta)) {
-          return respuesta(res, 403, avisoPagina({ raiz: raiz(),
+          return respuesta(res, 403, avisoPagina({ raiz: raizPeticion,
             titulo: 'Solo administración',
             texto: 'Esta zona es solo para la cuenta de administración.',
             enlace: '/panel', boton: 'Mi panel',
@@ -899,35 +1001,35 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             for (const id of String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean)) {
               await almacen.revocarToken(datos.usuario, id);
             }
-            return redirigir(res, con('/admin'));
+            return redirigir(res, ruta('/admin'));
           }
           if (camino === '/admin/estado') {
             await almacen.cambiarEstado(datos.usuario, datos.activo === '1');
-            return redirigir(res, con('/admin'));
+            return redirigir(res, ruta('/admin'));
           }
           if (camino === '/admin/registro') {
             ajustes.registroAbierto = datos.abierto === '1';
             guardarAjustes({ registroAbierto: ajustes.registroAbierto });
-            return redirigir(res, con('/admin'));
+            return redirigir(res, ruta('/admin'));
           }
           if (camino === '/admin/cuota') {
             // En MB. Vacío o «base» = quitar la cuota propia y usar la del servidor.
             const valor = String(datos.mb || '').trim().replace(',', '.');
             if (!valor || valor.toLowerCase() === 'base') {
               await almacen.cambiarCuota(datos.usuario, null);
-              return redirigir(res, con('/admin'));
+              return redirigir(res, ruta('/admin'));
             }
             const mb = Number(valor);
-            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, con('/admin?error=cuota'));
+            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, ruta('/admin?error=cuota'));
             await almacen.cambiarCuota(datos.usuario, Math.round(mb * 1024 * 1024));
-            return redirigir(res, con('/admin'));
+            return redirigir(res, ruta('/admin'));
           }
           if (camino === '/admin/cuota-base') {
             const mb = Number(String(datos.mb || '').trim().replace(',', '.'));
-            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, con('/admin?error=cuota'));
+            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, ruta('/admin?error=cuota'));
             ajustes.cuotaBase = Math.round(mb * 1024 * 1024);
             guardarAjustes({ cuotaBase: ajustes.cuotaBase });
-            return redirigir(res, con('/admin'));
+            return redirigir(res, ruta('/admin'));
           }
         }
         const lista = await almacen.listarUsuarios();
@@ -941,7 +1043,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             cuotaPropia: u.cuota != null,
           });
         }
-        return respuesta(res, 200, panelAdmin({ raiz: raiz(),
+        return respuesta(res, 200, panelAdmin({ raiz: raizPeticion,
           error: url.searchParams.get('error') === 'cuota'
             ? 'Esa cuota no vale: pon un número de MB mayor que cero.' : '',
         }));
@@ -950,7 +1052,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       /* ---------------------------------------------------------------- portada */
       if (camino === '/') {
         const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, con('/entrar'));
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
         return redirigir(res, cuenta.rol === 'admin' ? con('/admin') : con('/panel'));
       }
 

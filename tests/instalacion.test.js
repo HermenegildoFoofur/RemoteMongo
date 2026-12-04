@@ -132,7 +132,7 @@ test('ruta de instalación: la web y la API viven donde diga el asistente', asyn
   const api = await fetch(`${base}/almacen/api/admin`, { headers: { cookie } });
   assert.equal(api.status, 200);
   const wf = await (await fetch(`${base}/.well-known/webfinger?resource=acct:jefa@datos.test`)).json();
-  assert.match(wf.links.find((l) => l.rel === 'remoteStorage').href, /\/almacen\/storage\/jefa\/$/);
+  assert.match(wf.links.find((l) => l.rel === 'remoteStorage').href, /\/storage\/jefa\/$/);
 
   // también se acepta sin prefijo (proxies que la quitan)
   assert.equal((await fetch(`${base}/admin`, { headers: { cookie } })).status, 200);

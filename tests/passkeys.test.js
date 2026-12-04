@@ -46,7 +46,7 @@ test('passkeys: entrar sin contraseña ofrece opciones y reto', async () => {
   assert.equal(r.status, 200);
   const opciones = await r.json();
   assert.ok(opciones.challenge);
-  assert.equal(opciones.rpId, 'datos.test');
+  assert.equal(opciones.rpId, new URL(base).hostname, 'el dominio sale de la petición');
   assert.deepEqual(opciones.allowCredentials, []);
   assert.match(r.headers.get('set-cookie'), /rm_reto=/);
   await cerrar();

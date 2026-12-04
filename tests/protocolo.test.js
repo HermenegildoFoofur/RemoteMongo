@@ -129,7 +129,7 @@ test('oauth PKCE: permiso → código → token que funciona', async () => {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      clave: 'contrasena-larga', scope: 'quemo:rw', redirect: destino,
+      clave: 'contrasena-larga', scope: 'quemo:rw', redirect: destino, dispositivo: 'Prueba',
       estado: 'abc', reto, metodo: 'S256', app: 'quemo',
     }),
     redirect: 'manual',

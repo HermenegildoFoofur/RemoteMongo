@@ -46,7 +46,7 @@ test('permiso: estilos y formulario con la instalación en una subruta', async (
     'los estilos apuntan a la raíz de la instalación');
 
   const r = await fetch(`${base}${accion}`, {
-    ...formulario({ clave: 'contrasena-larga', scope: 'quemo:rw', redirect: 'https://app.test/', app: 'quemo' }),
+    ...formulario({ clave: 'contrasena-larga', scope: 'quemo:rw', redirect: 'https://app.test/', app: 'quemo' , dispositivo: 'Prueba'}),
     redirect: 'manual',
   });
   assert.equal(r.status, 302);

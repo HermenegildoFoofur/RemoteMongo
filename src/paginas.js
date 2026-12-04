@@ -399,26 +399,21 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                    :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.modulo)">ver sus datos</a>
                 <span v-else class="text-xs text-tenue">todavía no ha escrito nada</span>
               </div>
-              <form v-if="a.n === 1" method="post" action="/panel/revocar" class="m-0">
-                <input type="hidden" name="id" :value="a.ids[0]">
-                <button class="boton-peligro px-3 py-1 text-xs">Desconectar</button>
-              </form>
+              <button v-if="a.n === 1" type="button" class="boton-peligro px-3 py-1 text-xs"
+                      @click="desconectar(a.ids, a.nombre)">Desconectar</button>
               <details v-else class="w-full">
                 <summary class="cursor-pointer text-xs text-acento">{{ a.n }} conexiones (dispositivos)</summary>
                 <ul class="mt-2 divide-y divide-borde">
                   <li v-for="c in a.conexiones" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-1">
-                    <span class="text-xs text-tenue">conectada el {{ fecha(c.creado) }}</span>
-                    <form method="post" action="/panel/revocar" class="m-0">
-                      <input type="hidden" name="id" :value="c.id">
-                      <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar esta</button>
-                    </form>
+                    <span class="text-xs text-tenue"><strong class="text-texto">{{ c.dispositivo || 'dispositivo' }}</strong>
+                      · desde el {{ fecha(c.creado) }}</span>
+                    <button type="button" class="boton-peligro px-2 py-0.5 text-xs"
+                            @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
+                      Desconectar esta</button>
                   </li>
                 </ul>
-                <form method="post" action="/panel/revocar" class="mt-2"
-                      onsubmit="return confirm('Se desconectarán todos los dispositivos de esta app. ¿Seguir?')">
-                  <input type="hidden" name="ids" :value="a.ids.join(',')">
-                  <button class="boton-enlace text-xs text-peligro">Desconectar todas</button>
-                </form>
+                <button type="button" class="boton-enlace mt-2 text-xs text-peligro"
+                        @click="desconectar(a.ids, a.nombre + ' (todas sus conexiones)')">Desconectar todas</button>
               </details>
             </li>
           </ul>
@@ -460,6 +455,16 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
       },
       methods: {
         kb, fecha,
+        async desconectar(ids, quien = 'la app') {
+          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
+          const cuerpo = new URLSearchParams();
+          cuerpo.set('ids', (ids || []).join(','));
+          const r = await fetch('panel/revocar', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: cuerpo,
+          });
+          if (r.ok || r.redirected) location.reload();
+          else alert('No se pudo desconectar. Prueba a recargar la página.');
+        },
         async copiar(texto, clave) {
           try {
             await navigator.clipboard.writeText(texto);
@@ -550,11 +555,8 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                     <div v-if="u.apps.length" class="text-xs text-tenue">Apps:
                       <span v-for="a in u.apps" :key="a.app + a.scope" class="pastilla">
                         {{ a.app }} · {{ a.scope }}<template v-if="a.n > 1"> · {{ a.n }}×</template>
-                        <form method="post" action="/admin/revocar" class="ml-1 inline">
-                          <input type="hidden" name="usuario" :value="u.usuario">
-                          <input type="hidden" name="ids" :value="a.ids.join(',')">
-                          <button class="boton-enlace text-peligro">desconectar</button>
-                        </form>
+                        <button type="button" class="boton-enlace text-peligro"
+                                @click="desconectarAdmin(u.usuario, a.ids, a.nombre)">desconectar</button>
                       </span>
                     </div>
                   </td>
@@ -627,7 +629,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '' }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', dispositivo = '' }) {
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
       <div class="caja">
@@ -648,14 +650,28 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
           <input type="hidden" name="metodo" value="${esc(metodo)}">
           <input type="hidden" name="app" value="${esc(app)}">
           <div>
-            <label class="etiqueta" for="clave">Tu contraseña</label>
-            <input class="campo" id="clave" type="password" name="clave" required autocomplete="current-password">
+            <label class="etiqueta" for="dispositivo">Nombre de este dispositivo</label>
+            <input class="campo" id="dispositivo" name="dispositivo" required maxlength="40"
+                   value="${esc(dispositivo)}" placeholder="Android">
+            <p class="ayuda">Es para reconocerlo después en tu panel y poder desconectarlo.</p>
           </div>
+${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">
+            Ya has entrado como <strong>${esc(conSesion)}</strong>. Solo falta decir que sí.
+          </div>` : `<div>
+            <label class="etiqueta" for="clave">Tu contraseña</label>
+            <input class="campo" id="clave" type="password" name="clave" autocomplete="current-password">
+            <p class="ayuda">O aprueba con la huella, sin escribir nada.</p>
+          </div>`}
           <div class="flex flex-col gap-2 sm:flex-row">
             <button class="boton-principal flex-1">Permitir</button>
             <a class="boton-suave" href="/">Cancelar</a>
           </div>
         </form>
+        ${conSesion ? '' : `<div class="mt-4 border-t border-borde pt-4">
+          <button type="button" id="permiso-passkey" class="boton-suave w-full">🔑 Aprobar con passkey</button>
+          <p id="aviso-permiso" class="mt-2 text-sm text-peligro"></p>
+        </div>
+        ${SCRIPT_PERMISO_PASSKEY}`}
       </div>
     </div>`, { raiz });
 }
@@ -1141,6 +1157,57 @@ export const SCRIPT_PASSKEY = `
           } catch (e) {
             aviso.textContent = 'No se pudo entrar: ' + (e.message || e);
           } finally {
+            boton.disabled = false;
+          }
+        });
+      })();
+    </script>`;
+
+
+const SCRIPT_PERMISO_PASSKEY = `
+    <script>
+      (function () {
+        ${JS_PASSKEYS}
+        const boton = document.getElementById('permiso-passkey');
+        const aviso = document.getElementById('aviso-permiso');
+        if (!boton) return;
+        boton.addEventListener('click', async function () {
+          aviso.textContent = '';
+          boton.disabled = true;
+          try {
+            const res = await fetch('entrar/passkeys/opciones');
+            if (!res.ok) throw new Error('el servidor no dio opciones');
+            const opciones = await res.json();
+            const publicKey = {
+              ...opciones,
+              challenge: aBytes(opciones.challenge),
+              allowCredentials: (opciones.allowCredentials || []).map((c) => ({ ...c, id: aBytes(c.id) })),
+            };
+            const credencial = await navigator.credentials.get({ publicKey });
+            if (!credencial) throw new Error('el dispositivo no respondio');
+            const r = credencial.response;
+            const respuesta = {
+              id: credencial.id,
+              rawId: aBase64(credencial.rawId),
+              type: credencial.type,
+              clientExtensionResults: credencial.getClientExtensionResults ? credencial.getClientExtensionResults() : {},
+              response: {
+                clientDataJSON: aBase64(r.clientDataJSON),
+                authenticatorData: aBase64(r.authenticatorData),
+                signature: aBase64(r.signature),
+                userHandle: r.userHandle ? aBase64(r.userHandle) : undefined,
+              },
+            };
+            const comprobar = await fetch('entrar/passkeys', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ respuesta }),
+            });
+            const datos = await comprobar.json().catch(() => ({}));
+            if (!comprobar.ok) throw new Error(datos.error || 'no se pudo comprobar');
+            document.querySelector('form').submit();
+          } catch (e) {
+            aviso.textContent = 'No se pudo aprobar: ' + (e.message || e);
             boton.disabled = false;
           }
         });

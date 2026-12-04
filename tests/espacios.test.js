@@ -56,7 +56,7 @@ test('webfinger: el «+» entrega otro almacén y solo si existe', async () => {
 
   wf = await (await fetch(`${base}/.well-known/webfinger?resource=acct:adela%2Btrabajo@datos.test`)).json();
   assert.match(wf.links.find((l) => l.rel === 'remoteStorage').href, /\/storage\/adela\+trabajo\/$/);
-  assert.equal(wf.subject, 'acct:adela+trabajo@datos.test');
+  assert.equal(wf.subject, `acct:adela+trabajo@${new URL(base).host}`);
 
   // y el panel los lista
   const panel = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
@@ -196,7 +196,7 @@ test('el almacén se crea al aprobar el permiso, no antes', async () => {
 
   // se aprueba: ahí nace el almacén
   const r = await fetch(`${base}/oauth/adela+trabajo`, {
-    ...formulario({ clave: 'contrasena-larga', scope: 'quemo:rw', redirect: 'https://app.test/', app: 'quemo' }),
+    ...formulario({ clave: 'contrasena-larga', scope: 'quemo:rw', redirect: 'https://app.test/', app: 'quemo' , dispositivo: 'Prueba'}),
     redirect: 'manual',
   });
   assert.equal(r.status, 302);

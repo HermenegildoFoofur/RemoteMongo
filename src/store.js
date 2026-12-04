@@ -220,7 +220,10 @@ export class AlmacenMongo {
     const bytes = uso.reduce((s, c) => s + c.bytes, 0);
     return {
       usuario: direccion,
-      apps: tokens.map((t) => ({ id: t.id, app: t.app, scope: t.scope, creado: t.creado })),
+      apps: tokens.map((t) => ({
+        id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
+        dispositivo: t.dispositivo || '', creado: t.creado,
+      })),
       categorias: uso,
       totalBytes: bytes,
     };
@@ -262,14 +265,15 @@ export class AlmacenMongo {
   }
 
   /* --------------------------------------------------------------- passkeys */
-  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '' }) {
+  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '', rpID = '' }) {
     await this.credenciales.updateOne(
       { id: String(id) },
       {
         $set: {
           id: String(id), usuario: trocear(usuario).cuenta, clavePublica,
           contador: Number(contador) || 0, transportes: transportes || [],
-          nombre: String(nombre || 'Passkey').slice(0, 40), creado: new Date().toISOString(),
+          nombre: String(nombre || 'Passkey').slice(0, 40), rpID: String(rpID || ''),
+          creado: new Date().toISOString(),
         },
       },
       { upsert: true },
@@ -298,7 +302,7 @@ export class AlmacenMongo {
   }
 
   /* ----------------------------------------------------------------- tokens */
-  async guardarToken({ token, usuario, scope, app, caduca }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo }) {
     const usu = String(usuario).toLowerCase();
     const nombreApp = app || 'app';
     /* Cada autorización estrena token y el anterior SIGUE VALIENDO: si se renovaba en el mismo
@@ -516,7 +520,10 @@ export class AlmacenMemoria {
     const uso = await this.uso(direccion);
     const etiqueta = String(direccion).toLowerCase();
     const apps = [...this.tokens.values()].filter((t) => t.usuario === etiqueta)
-      .map((t) => ({ id: t.id, app: t.app, scope: t.scope, creado: t.creado }));
+      .map((t) => ({
+        id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
+        dispositivo: t.dispositivo || '', creado: t.creado,
+      }));
     return {
       usuario: direccion,
       apps,
@@ -546,11 +553,12 @@ export class AlmacenMemoria {
     return true;
   }
 
-  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '' }) {
+  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '', rpID = '' }) {
     this.credenciales.set(String(id), {
       id: String(id), usuario: trocear(usuario).cuenta, clavePublica,
       contador: Number(contador) || 0, transportes: transportes || [],
-      nombre: String(nombre || 'Passkey').slice(0, 40), creado: new Date().toISOString(),
+      nombre: String(nombre || 'Passkey').slice(0, 40), rpID: String(rpID || ''),
+      creado: new Date().toISOString(),
     });
   }
   async credencialesDe(usuario) {
@@ -579,10 +587,11 @@ export class AlmacenMemoria {
     return fuera;
   }
 
-  async guardarToken({ token, usuario, scope, app, caduca }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo }) {
     const id = idToken();
     this.tokens.set(id, {
       id, huella: huellaToken(token), usuario: String(usuario).toLowerCase(), scope, app: app || 'app',
+      etiqueta: etiqueta || '', dispositivo: dispositivo || '',
       creado: new Date().toISOString(), caduca: caduca || null,
     });
     return id;
