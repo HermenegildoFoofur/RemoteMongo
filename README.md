@@ -164,14 +164,17 @@ Además de las cuentas, un grupo es **otra dirección** del servidor: `familia@m
 para que varias personas usen los mismos datos —la familia, un piso compartido, un equipo— sin
 compartir contraseñas ni mezclar nada con sus cuentas.
 
-- El **creador** del grupo añade miembros y decide el permiso de cada uno: **solo lectura** o
-  **lectura y escritura**.
-- Cualquier miembro puede **conceder permisos a una app** para ese almacén, pero nunca más de lo
-  que tiene: quien solo lee no puede autorizar escritura.
+- **Todos los miembros leen todos los almacenes del grupo.** El mínimo es lectura.
+- **Escribir es aparte, almacén por almacén**: el creador de cada almacén decide quién escribe en él.
+  Lo demás miembros siguen leyendo.
+- **Cualquier miembro crea almacenes** dentro del grupo (`familia+viajes@midominio.net`) y queda como
+  creador de ese almacén, con la escritura y la potestad de dársela a otros miembros.
+- Quien creó el grupo añade y quita miembros; nadie más.
 - El nombre del grupo **no puede coincidir** con el de una cuenta ni con otro grupo.
-- Igual que las cuentas, un grupo puede tener **varios almacenes**: `familia+trabajo@midominio.net`.
-- Los datos del grupo están **aparte** de los de cada cuenta: nadie los ve desde su panel personal
-  salvo que sea miembro, y al borrar el grupo se borran sus datos y sus permisos.
+- Un miembro puede conceder permisos a una app para un almacén del grupo **sin pasarse de lo que
+  tiene**: quien solo lee no puede autorizar escritura (403).
+- Los datos están **aparte** de las cuentas y de otros almacenes; al borrar un almacén o el grupo se
+  van sus datos y sus permisos.
 
 Se gestiona en `/panel` → **Compartidos**.
 

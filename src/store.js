@@ -28,6 +28,29 @@ const idToken = () => randomBytes(12).toString('hex');
 /** «adela+trabajo» → { usuario: 'adela', espacio: 'trabajo' } */
 const trocear = (direccion) => partirDireccion(direccion);
 
+/** Grupos antiguos: miembros con permiso global y espacios como lista. */
+function normalizaGrupo(g) {
+  if (!g) return g;
+  const grupo = { ...g };
+  grupo.almacenes = grupo.almacenes || {};
+  // lista antigua de espacios → cada uno con su creador y escritura del creador del grupo
+  for (const e of (Array.isArray(grupo.espacios) ? grupo.espacios : [])) {
+    if (!grupo.almacenes[e]) grupo.almacenes[e] = { creador: grupo.creador, escritura: [grupo.creador] };
+  }
+  delete grupo.espacios;
+  // miembros antiguos {usuario, permiso} → lista de usuarios, y quien tuviera rw escribe en el de por defecto
+  grupo.miembros = (grupo.miembros || []).map((m) => (typeof m === 'string' ? m : m.usuario));
+  const conEscritura = (g.miembros || [])
+    .filter((m) => typeof m !== 'string' && m.permiso === 'rw')
+    .map((m) => m.usuario);
+  if (!grupo.almacenes['']) {
+    grupo.almacenes[''] = { creador: grupo.creador, escritura: [grupo.creador, ...conEscritura] };
+  } else {
+    grupo.almacenes[''].escritura = [...new Set([...(grupo.almacenes[''].escritura || []), ...conEscritura])];
+  }
+  return grupo;
+}
+
 export class AlmacenMongo {
   constructor(db, cifrador = null) {
     this.db = db;
@@ -280,39 +303,80 @@ export class AlmacenMongo {
   async crearGrupo({ nombre, creador, cuota = null }) {
     const doc = {
       nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
-      miembros: [{ usuario: String(creador).toLowerCase(), permiso: 'rw' }],
-      espacios: [], cuota, creado: new Date().toISOString(),
+      miembros: [String(creador).toLowerCase()],
+      almacenes: { '': { creador: String(creador).toLowerCase(), escritura: [String(creador).toLowerCase()] } },
+      cuota, creado: new Date().toISOString(),
     };
     await this.grupos.insertOne(doc);
     return doc;
   }
-  async grupo(nombre) { return this.grupos.findOne({ nombre: trocear(nombre).cuenta }); }
-  async listarGrupos() { return this.grupos.find({}).sort({ nombre: 1 }).toArray(); }
+  async grupo(nombre) {
+    const bruto = await this.grupos.findOne({ nombre: trocear(nombre).cuenta });
+    return bruto ? normalizaGrupo(bruto) : null;
+  }
+  async listarGrupos() {
+    return (await this.grupos.find({}).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+  }
   async gruposDe(usuario) {
-    return this.grupos.find({ 'miembros.usuario': String(usuario).toLowerCase() }).sort({ nombre: 1 }).toArray();
-  }
-  async permisoEnGrupo(nombre, usuario) {
-    const g = await this.grupo(nombre);
-    if (!g) return null;
-    const m = (g.miembros || []).find((x) => x.usuario === String(usuario).toLowerCase());
-    return m ? m.permiso : null;
-  }
-  async ponerMiembro(nombre, usuario, permiso) {
     const usu = String(usuario).toLowerCase();
-    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $pull: { miembros: { usuario: usu } } });
-    if (permiso) {
-      await this.grupos.updateOne(
-        { nombre: trocear(nombre).cuenta },
-        { $push: { miembros: { usuario: usu, permiso: permiso === 'r' ? 'r' : 'rw' } } },
-      );
-    }
+    return (await this.grupos.find({ miembros: usu }).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+  }
+  async esMiembro(nombre, usuario) {
+    const g = await this.grupo(nombre);
+    return Boolean(g && g.miembros.includes(String(usuario).toLowerCase()));
+  }
+  async ponerMiembro(nombre, usuario, dentro = true) {
+    const g = await this.grupo(nombre);
+    if (!g) return false;
+    const usu = String(usuario).toLowerCase();
+    if (usu === g.creador) return true;
+    await this.grupos.updateOne(
+      { nombre: g.nombre },
+      dentro ? { $addToSet: { miembros: usu } } : { $pull: { miembros: usu } },
+    );
     return true;
   }
-  async anadirEspacioGrupo(nombre, espacio) {
-    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $addToSet: { espacios: String(espacio).toLowerCase() } });
+  async crearAlmacenGrupo(nombre, espacio, creador) {
+    const g = await this.grupo(nombre);
+    if (!g) return false;
+    const e = String(espacio || '').toLowerCase();
+    if (g.almacenes[e]) return false;
+    const quien = String(creador).toLowerCase();
+    await this.grupos.updateOne(
+      { nombre: g.nombre },
+      { $set: { [`almacenes.${e}`]: { creador: quien, escritura: [quien] } } },
+    );
+    return true;
   }
-  async borrarEspacioGrupo(nombre, espacio) {
-    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $pull: { espacios: String(espacio).toLowerCase() } });
+  async darEscritura(nombre, espacio, usuario, si = true) {
+    const g = await this.grupo(nombre);
+    const e = String(espacio || '').toLowerCase();
+    const almacen = g && g.almacenes[e];
+    if (!almacen) return false;
+    const usu = String(usuario).toLowerCase();
+    const lista = si ? [...new Set([...(almacen.escritura || []), usu])]
+      : (almacen.escritura || []).filter((u) => u !== usu);
+    await this.grupos.updateOne({ nombre: g.nombre }, { $set: { [`almacenes.${e}.escritura`]: lista } });
+    return true;
+  }
+  async permisoEnAlmacen(nombre, espacio, usuario) {
+    const g = await this.grupo(nombre);
+    if (!g) return null;
+    const usu = String(usuario).toLowerCase();
+    if (!g.miembros.includes(usu)) return null;
+    const almacen = g.almacenes[String(espacio || '').toLowerCase()];
+    if (!almacen) return null;
+    return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
+  }
+  async borrarAlmacenGrupo(nombre, espacio) {
+    const g = await this.grupo(nombre);
+    const e = String(espacio || '').toLowerCase();
+    if (!g || e === '' || !g.almacenes[e]) return false;
+    await this.grupos.updateOne({ nombre: g.nombre }, { $unset: { [`almacenes.${e}`]: '' } });
+    const due = { usuario: g.nombre, espacio: e };
+    await this.docs.deleteMany(due);
+    await this.tokens.deleteMany(due);
+    return true;
   }
   async cambiarCuotaGrupo(nombre, cuota) {
     await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $set: { cuota: cuota == null ? null : Number(cuota) } });
@@ -658,42 +722,87 @@ export class AlmacenMemoria {
   async crearGrupo({ nombre, creador, cuota = null }) {
     const doc = {
       nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
-      miembros: [{ usuario: String(creador).toLowerCase(), permiso: 'rw' }],
-      espacios: [], cuota, creado: new Date().toISOString(),
+      miembros: [String(creador).toLowerCase()],
+      almacenes: { '': { creador: String(creador).toLowerCase(), escritura: [String(creador).toLowerCase()] } },
+      cuota, creado: new Date().toISOString(),
     };
     this.grupos.set(doc.nombre, doc);
-    return doc;
+    return normalizaGrupo(doc);
   }
-  async grupo(nombre) { return this.grupos.get(trocear(nombre).cuenta) || null; }
-  async listarGrupos() { return [...this.grupos.values()]; }
+  async grupo(nombre) {
+    const bruto = this.grupos.get(trocear(nombre).cuenta);
+    return bruto ? normalizaGrupo(bruto) : null;
+  }
+  async listarGrupos() { return [...this.grupos.values()].map(normalizaGrupo); }
   async gruposDe(usuario) {
     const usu = String(usuario).toLowerCase();
-    return [...this.grupos.values()].filter((g) => (g.miembros || []).some((m) => m.usuario === usu));
+    return [...this.grupos.values()].filter((g) => normalizaGrupo(g).miembros.includes(usu)).map(normalizaGrupo);
   }
-  async permisoEnGrupo(nombre, usuario) {
+  async esMiembro(nombre, usuario) {
     const g = await this.grupo(nombre);
-    if (!g) return null;
-    const m = (g.miembros || []).find((x) => x.usuario === String(usuario).toLowerCase());
-    return m ? m.permiso : null;
+    return Boolean(g && g.miembros.includes(String(usuario).toLowerCase()));
   }
-  async ponerMiembro(nombre, usuario, permiso) {
-    const g = await this.grupo(nombre);
+  async ponerMiembro(nombre, usuario, dentro = true) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
     if (!g) return false;
     const usu = String(usuario).toLowerCase();
-    g.miembros = (g.miembros || []).filter((m) => m.usuario !== usu);
-    if (permiso) g.miembros.push({ usuario: usu, permiso: permiso === 'r' ? 'r' : 'rw' });
+    if (usu === g.creador) return true;
+    const lista = new Set(normalizaGrupo(g).miembros);
+    if (dentro) lista.add(usu); else lista.delete(usu);
+    g.miembros = [...lista];
     return true;
   }
-  async anadirEspacioGrupo(nombre, espacio) {
-    const g = await this.grupo(nombre);
-    if (g && !g.espacios.includes(String(espacio).toLowerCase())) g.espacios.push(String(espacio).toLowerCase());
+  async crearAlmacenGrupo(nombre, espacio, creador) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g) return false;
+    const normal = normalizaGrupo(g);
+    const e = String(espacio || '').toLowerCase();
+    if (normal.almacenes[e]) return false;
+    const quien = String(creador).toLowerCase();
+    g.almacenes = { ...normal.almacenes, [e]: { creador: quien, escritura: [quien] } };
+    g.miembros = normal.miembros;
+    delete g.espacios;
+    return true;
   }
-  async borrarEspacioGrupo(nombre, espacio) {
+  async darEscritura(nombre, espacio, usuario, si = true) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g) return false;
+    const normal = normalizaGrupo(g);
+    const e = String(espacio || '').toLowerCase();
+    if (!normal.almacenes[e]) return false;
+    const usu = String(usuario).toLowerCase();
+    const lista = si ? [...new Set([...(normal.almacenes[e].escritura || []), usu])]
+      : (normal.almacenes[e].escritura || []).filter((u) => u !== usu);
+    g.almacenes = { ...normal.almacenes, [e]: { creador: normal.almacenes[e].creador, escritura: lista } };
+    return true;
+  }
+  async permisoEnAlmacen(nombre, espacio, usuario) {
     const g = await this.grupo(nombre);
-    if (g) g.espacios = g.espacios.filter((e) => e !== String(espacio).toLowerCase());
+    if (!g) return null;
+    const usu = String(usuario).toLowerCase();
+    if (!g.miembros.includes(usu)) return null;
+    const almacen = g.almacenes[String(espacio || '').toLowerCase()];
+    if (!almacen) return null;
+    return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
+  }
+  async borrarAlmacenGrupo(nombre, espacio) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    const e = String(espacio || '').toLowerCase();
+    if (!g || e === '') return false;
+    const normal = normalizaGrupo(g);
+    if (!normal.almacenes[e]) return false;
+    const { [e]: fuera, ...resto } = normal.almacenes;
+    g.almacenes = resto;
+    for (const [k, d] of this.docs.entries()) {
+      if (d.usuario === normal.nombre && (d.espacio || '') === e) this.docs.delete(k);
+    }
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.usuario === normal.nombre && (t.espacio || '') === e) this.tokens.delete(k);
+    }
+    return true;
   }
   async cambiarCuotaGrupo(nombre, cuota) {
-    const g = await this.grupo(nombre);
+    const g = this.grupos.get(trocear(nombre).cuenta);
     if (g) g.cuota = cuota == null ? null : Number(cuota);
   }
   async borrarGrupo(nombre) {

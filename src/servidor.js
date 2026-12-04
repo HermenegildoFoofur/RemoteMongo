@@ -124,11 +124,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     }
     const grupo = await almacen.grupo(nombre);
     if (!grupo) return null;
+    const almacenes = Object.keys(grupo.almacenes || {});
     return {
       tipo: 'grupo', nombre, espacio, grupo,
-      espacios: grupo.espacios || [],
+      espacios: almacenes,
       cuenta: {
-        usuario: grupo.nombre, rol: 'grupo', espacios: grupo.espacios || [],
+        usuario: grupo.nombre, rol: 'grupo', espacios: almacenes,
         creador: grupo.creador, miembros: grupo.miembros || [],
       },
     };
@@ -487,7 +488,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const duenio = await resolverDuenio(usuario);
         const cuenta = duenio ? duenio.cuenta : null;
         const espacioPedido = duenio ? duenio.espacio : '';
-        const almacenes = duenio ? duenio.espacios : [];
+        const almacenes = duenio ? duenio.espacios.filter(Boolean) : [];
         const almacenNuevo = Boolean(espacioPedido) && !almacenes.includes(espacioPedido);
         if (!cuenta || (espacioPedido && !direccionValida(usuario))) {
           return respuesta(res, 404, avisoPagina({ raiz: raizPeticion,
@@ -530,7 +531,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             const quien = sesionYa ? sesionYa.usuario : String(datos.miembro || '').toLowerCase();
             const cuentaQuien = quien ? await almacen.usuario(quien) : null;
             const entra = cuentaQuien && (sesionYa ? true : claveCorrecta(datos.clave || '', cuentaQuien));
-            if (entra) permisoGrupo = await almacen.permisoEnGrupo(duenio.nombre, quien);
+            if (entra) permisoGrupo = await almacen.permisoEnAlmacen(duenio.nombre, duenio.espacio, quien);
             if (!permisoGrupo) {
               return respuesta(res, 401, avisoPagina({ raiz: raizPeticion,
                 titulo: 'Solo para el grupo',
@@ -998,10 +999,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const codigo = url.searchParams.get('aviso');
         return respuesta(res, 200, paginaGrupos({
           usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
-          grupos: suyos.map((g) => ({
-            ...g, dominio: ajustes.dominio,
-            miPermiso: (g.miembros || []).find((m) => m.usuario === cuenta.usuario)?.permiso || 'r',
-          })),
+          grupos: suyos.map((g) => ({ ...g, dominio: ajustes.dominio })),
           aviso: codigo === 'creado' ? 'Grupo creado.' : codigo === 'miembro' ? 'Miembros actualizados.'
             : codigo === 'espacio' ? 'Almacén del grupo creado.' : '',
           error: codigo === 'ocupado' ? 'Ese nombre ya es de una cuenta o de otro grupo.'
@@ -1030,23 +1028,54 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const grupo = await almacen.grupo(datos.grupo);
         if (!grupo || grupo.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
         const miembro = String(datos.miembro || '').trim().toLowerCase();
-        const permiso = String(datos.permiso || '');
         if (!miembro || !(await almacen.usuario(miembro))) return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
         if (miembro === grupo.creador) return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
-        await almacen.ponerMiembro(grupo.nombre, miembro, permiso === 'quitar' ? null : (permiso === 'r' ? 'r' : 'rw'));
+        const dentro = String(datos.accion || '') !== 'quitar';
+        await almacen.ponerMiembro(grupo.nombre, miembro, dentro);
         return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
       }
 
+      // cualquier miembro crea almacenes del grupo; el creador del almacén da la escritura
       if (camino === '/panel/grupo/espacio' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const grupo = await almacen.grupo(datos.grupo);
-        if (!grupo || grupo.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        if (!grupo || !grupo.miembros.includes(cuenta.usuario)) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
         const espacio = String(datos.espacio || '').trim().toLowerCase();
         if (!espacioValido(espacio)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
-        await almacen.anadirEspacioGrupo(grupo.nombre, espacio);
-        return redirigir(res, ruta('/panel/grupos?aviso=espacio'));
+        const creado = await almacen.crearAlmacenGrupo(grupo.nombre, espacio, cuenta.usuario);
+        return redirigir(res, ruta(`/panel/grupos?aviso=${creado ? 'espacio' : 'ocupado'}`));
+      }
+
+      if (camino === '/panel/grupo/escritura' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        const espacio = String(datos.espacio || '').toLowerCase();
+        const almacenDatos = grupo && (grupo.almacenes || {})[espacio];
+        if (!almacenDatos || almacenDatos.creador !== cuenta.usuario) {
+          return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        }
+        const miembro = String(datos.miembro || '').trim().toLowerCase();
+        if (!grupo.miembros.includes(miembro)) return redirigir(res, ruta('/panel/grupos?aviso=miembro'));
+        const si = String(datos.si || '') === '1';
+        await almacen.darEscritura(grupo.nombre, espacio, miembro, si);
+        return redirigir(res, ruta('/panel/grupos?aviso=escritura'));
+      }
+
+      if (camino === '/panel/grupo/almacen/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        const espacio = String(datos.espacio || '').toLowerCase();
+        const almacenDatos = grupo && (grupo.almacenes || {})[espacio];
+        if (almacenDatos && almacenDatos.creador === cuenta.usuario) {
+          await almacen.borrarAlmacenGrupo(grupo.nombre, espacio);
+        }
+        return redirigir(res, ruta('/panel/grupos'));
       }
 
       if (camino === '/panel/grupo/borrar' && req.method === 'POST') {
@@ -1064,8 +1093,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const pedido = String(url.searchParams.get('grupo') || '').toLowerCase();
         if (pedido) {
-          const permiso = await almacen.permisoEnGrupo(pedido, cuenta.usuario);
-          const grupo = permiso ? await almacen.grupo(pedido) : null;
+          const miembro = await almacen.esMiembro(pedido, cuenta.usuario);
+          const grupo = miembro ? await almacen.grupo(pedido) : null;
           if (!grupo) {
             return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
               texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel', boton: 'Mi panel' }));

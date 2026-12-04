@@ -1395,20 +1395,68 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
 }
 
 /* ------------------------------------------------------- almacenes compartidos */
-/** Página de grupos: crear, miembros con permiso y almacenes dentro del grupo. */
+/**
+ * Grupos: todos los miembros leen todos los almacenes del grupo; escribir solo lo hace
+ * quien el creador de ese almacén haya autorizado. Cualquier miembro crea almacenes.
+ */
 export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', aviso = '', error = '' } = {}) {
   const tarjeta = (g) => {
     const soyCreador = g.creador === usuario;
+    const almacenes = Object.entries(g.almacenes || {});
+    const otros = cuentas.filter((u) => !g.miembros.includes(u));
+
+    const filaAlmacen = ([espacio, datos]) => {
+      const direccion = espacio ? `${g.nombre}+${espacio}@${g.dominio}` : `${g.nombre}@${g.dominio}`;
+      const mio = datos.creador === usuario;
+      const escriben = datos.escritura || [];
+      return `
+      <li class="py-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span class="mono text-sm">${esc(direccion)}</span>
+            ${espacio ? '' : '<span class="pastilla ml-1">de por defecto</span>'}
+            ${mio ? '<span class="pastilla ml-1">lo creaste tú</span>' : ''}
+            <div class="text-xs text-tenue">creado por ${esc(datos.creador)} ·
+              escriben: ${escriben.length ? escriben.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ') : 'nadie'}</div>
+          </div>
+          <div class="flex items-center gap-1">
+            <a class="boton-suave px-2 py-0.5 text-xs" href="panel/apps?grupo=${esc(g.nombre)}">ver datos</a>
+            ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
+              onsubmit="return confirm('Se borrará este almacén del grupo y sus datos. ¿Seguro?')">
+              <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+              <input type="hidden" name="espacio" value="${esc(espacio)}">
+              <button class="boton-peligro px-2 py-0.5 text-xs"${espacio ? '' : ' disabled title="El almacén de por defecto no se borra"'}>Borrar</button>
+            </form>` : ''}
+          </div>
+        </div>
+        ${mio ? `<details class="mt-2">
+          <summary class="cursor-pointer text-xs text-acento">Quién puede escribir aquí</summary>
+          <ul class="mt-2 space-y-1">
+            ${g.miembros.map((m) => `
+              <li class="flex items-center justify-between gap-2 text-sm">
+                <span class="mono">${esc(m)}</span>
+                <form method="post" action="panel/grupo/escritura" class="m-0">
+                  <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                  <input type="hidden" name="espacio" value="${esc(espacio)}">
+                  <input type="hidden" name="miembro" value="${esc(m)}">
+                  <input type="hidden" name="si" value="${escriben.includes(m) ? '0' : '1'}">
+                  <button class="boton-suave px-2 py-0.5 text-xs">
+                    ${escriben.includes(m) ? 'Quitar escritura' : 'Dar escritura'}</button>
+                </form>
+              </li>`).join('')}
+          </ul>
+        </details>` : ''}
+      </li>`;
+    };
+
     return `
     <section class="caja mt-4">
       <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 class="flex items-center gap-2 font-semibold">
             <span aria-hidden="true">👥</span><span class="mono">${esc(g.nombre)}</span></h2>
-          <div class="mono mt-1 text-sm text-tenue">${esc(g.nombre)}@${esc(g.dominio)}</div>
-          <a class="text-sm text-acento hover:underline" href="panel/apps?grupo=${esc(g.nombre)}">ver sus datos</a>
-          <div class="text-xs text-tenue">creado por ${esc(g.creador)} ·
-            tu permiso: <strong>${g.miPermiso === 'r' ? 'solo lectura' : 'lectura y escritura'}</strong></div>
+          <div class="text-xs text-tenue">creado por ${esc(g.creador)} · ${g.miembros.length} miembros ·
+            todos leen todos sus almacenes</div>
         </div>
         ${soyCreador ? `<form method="post" action="panel/grupo/borrar" class="m-0"
               onsubmit="return confirm('Se borrará el grupo, sus almacenes y sus datos. ¿Seguro?')">
@@ -1417,66 +1465,40 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         </form>` : ''}
       </div>
 
-      <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros (${g.miembros.length})</h3>
-      <ul class="divide-y divide-borde">
-        ${g.miembros.map((m) => `
-          <li class="flex flex-wrap items-center justify-between gap-2 py-2">
-            <div class="flex items-center gap-2">
-              <span class="mono text-sm">${esc(m.usuario)}</span>
-              <span class="pastilla">${m.permiso === 'r' ? 'solo lectura' : 'lectura y escritura'}</span>
-              ${m.usuario === g.creador ? '<span class="pastilla">creador</span>' : ''}
-            </div>
-            ${soyCreador && m.usuario !== g.creador ? `
-            <div class="flex items-center gap-1">
-              <form method="post" action="panel/grupo/miembro" class="m-0">
-                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
-                <input type="hidden" name="miembro" value="${esc(m.usuario)}">
-                <input type="hidden" name="permiso" value="${m.permiso === 'r' ? 'rw' : 'r'}">
-                <button class="boton-suave px-2 py-0.5 text-xs">
-                  ${m.permiso === 'r' ? 'Dar escritura' : 'Dejar en lectura'}</button>
-              </form>
-              <form method="post" action="panel/grupo/miembro" class="m-0">
-                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
-                <input type="hidden" name="miembro" value="${esc(m.usuario)}">
-                <input type="hidden" name="permiso" value="quitar">
-                <button class="boton-peligro px-2 py-0.5 text-xs">Quitar</button>
-              </form>
-            </div>` : ''}
-          </li>`).join('')}
-      </ul>
+      <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes</h3>
+      <ul class="divide-y divide-borde">${almacenes.map(filaAlmacen).join('')}</ul>
 
-      ${soyCreador ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+      <form method="post" action="panel/grupo/espacio" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+        <div class="sm:max-w-[16rem]">
+          <label class="etiqueta" for="e-${esc(g.nombre)}">Crear un almacén en el grupo</label>
+          <input class="campo font-mono" id="e-${esc(g.nombre)}" name="espacio" placeholder="trabajo"
+                 pattern="[a-z0-9][a-z0-9._-]{0,31}" required>
+        </div>
+        <button class="boton-suave">Crear almacén</button>
+      </form>
+
+      <h3 class="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros</h3>
+      <div class="flex flex-wrap gap-1">
+        ${g.miembros.map((m) => `<span class="pastilla mono">${esc(m)}${m === g.creador ? ' · creador' : ''}${
+          soyCreador && m !== g.creador ? `<form method="post" action="panel/grupo/miembro" class="m-0 inline">
+            <input type="hidden" name="grupo" value="${esc(g.nombre)}"><input type="hidden" name="miembro" value="${esc(m)}">
+            <input type="hidden" name="accion" value="quitar">
+            <button class="boton-peligro ml-1 px-1 py-0 text-[10px]">quitar</button></form>` : ''}</span>`).join('')}
+      </div>
+
+      ${soyCreador && otros.length ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+        <input type="hidden" name="accion" value="dentro">
         <div class="sm:max-w-[12rem]">
           <label class="etiqueta" for="m-${esc(g.nombre)}">Añadir miembro</label>
           <select class="campo font-mono" id="m-${esc(g.nombre)}" name="miembro">
-            ${cuentas.filter((u) => !g.miembros.some((m) => m.usuario === u)).map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
-          </select>
-        </div>
-        <div class="sm:max-w-[12rem]">
-          <label class="etiqueta" for="p-${esc(g.nombre)}">Permiso</label>
-          <select class="campo" id="p-${esc(g.nombre)}" name="permiso">
-            <option value="rw">lectura y escritura</option>
-            <option value="r">solo lectura</option>
+            ${otros.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
           </select>
         </div>
         <button class="boton-suave">Añadir</button>
       </form>` : ''}
-
-      <h3 class="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes del grupo</h3>
-      <div class="flex flex-wrap gap-2">
-        <span class="pastilla mono">${esc(g.nombre)}@${esc(g.dominio)} · el de por defecto</span>
-        ${(g.espacios || []).map((e) => `<span class="pastilla mono">${esc(g.nombre)}+${esc(e)}@${esc(g.dominio)}</span>`).join('')}
-      </div>
-      ${soyCreador ? `<form method="post" action="panel/grupo/espacio" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-        <input type="hidden" name="grupo" value="${esc(g.nombre)}">
-        <div class="sm:max-w-[14rem]">
-          <label class="etiqueta" for="e-${esc(g.nombre)}">Crear otro almacén</label>
-          <input class="campo font-mono" id="e-${esc(g.nombre)}" name="espacio" placeholder="trabajo"
-                 pattern="[a-z0-9][a-z0-9._-]{0,31}">
-        </div>
-        <button class="boton-suave">Crear</button>
-      </form>` : ''}
+      ${soyCreador ? '' : '<p class="mt-2 text-xs text-tenue">Solo quien creó el grupo añade o quita miembros.</p>'}
     </section>`;
   };
 
@@ -1484,8 +1506,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-semibold">Almacenes compartidos</h1>
-        <p class="mt-1 text-sm text-tenue">Un grupo es una dirección más (<span class="mono">grupo@${esc(grupos[0]?.dominio || 'servidor')}</span>):
-          varias personas del servidor con acceso a los mismos datos, con lectura o lectura y escritura.</p>
+        <p class="mt-1 text-sm text-tenue">Un grupo es una dirección más (<span class="mono">grupo@${esc(grupos[0]?.dominio || 'servidor')}</span>).
+          Todos sus miembros leen todos sus almacenes; para escribir hace falta que el creador del almacén lo conceda.</p>
       </div>
       <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
