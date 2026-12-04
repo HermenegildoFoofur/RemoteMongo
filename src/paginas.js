@@ -229,8 +229,10 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '' } = {
           <button class="boton-principal w-full">Entrar</button>
         </form>
         ${abierto ? '<p class="mt-4 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta">Crear una</a></p>' : ''}
+        ${BOTON_PASSKEY}
       </div>
-    </div>`, { raiz });
+    </div>
+    ${SCRIPT_PASSKEY}`, { raiz });
 }
 
 export function alta({ abierto = true, error = '', creada = null, raiz = '' } = {}) {
@@ -333,6 +335,7 @@ const fecha = (s) => String(s || '').slice(0, 10);
 /** Panel de cada persona. Los datos llegan de api/panel; las acciones son formularios. */
 export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
   const nav = `${rol === 'admin' ? '<a class="text-acento" href="/admin">Administración</a>' : ''}
+    <a class="text-acento" href="/panel/passkeys">Passkeys</a>
     <a class="text-acento" href="/salir">Salir</a>`;
   return pagina('Mi panel', `
     ${VUE}
@@ -954,5 +957,184 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
       })();
     </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
+
+/* ------------------------------------------------------------- passkeys */
+/** Conversión base64url ↔ ArrayBuffer y llamadas de WebAuthn, compartido por las páginas. */
+const JS_PASSKEYS = `
+  const aBase64 = (buf) => {
+    const bytes = new Uint8Array(buf);
+    let texto = '';
+    for (const b of bytes) texto += String.fromCharCode(b);
+    return btoa(texto).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');
+  };
+  const aBytes = (s) => {
+    const limpio = String(s).replace(/-/g, '+').replace(/_/g, '/');
+    const relleno = atob(limpio + '='.repeat((4 - (limpio.length % 4)) % 4));
+    return Uint8Array.from(relleno, (c) => c.charCodeAt(0)).buffer;
+  };
+  const respuestaDe = (credencial) => {
+    const r = credencial.response;
+    return {
+      id: credencial.id,
+      rawId: aBase64(credencial.rawId),
+      type: credencial.type,
+      clientExtensionResults: credencial.getClientExtensionResults ? credencial.getClientExtensionResults() : {},
+      respuestaBruta: r,
+    };
+  };
+`;
+
+/** Página del panel con las passkeys de la cuenta. */
+export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '' } = {}) {
+  return pagina('Passkeys', `
+    <div class="mx-auto max-w-2xl">
+      <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 class="text-2xl font-semibold">Passkeys</h1>
+          <p class="mt-1 text-sm text-tenue">Entra sin escribir la contraseña, con la huella, la cara o el PIN
+            del dispositivo. Cada passkey queda atada a este servidor; la contraseña sigue funcionando.</p>
+        </div>
+        <a class="boton-suave text-xs" href="panel">← Mi panel</a>
+      </div>
+
+      ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
+      ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
+      <section class="caja">
+        <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
+          Registradas (${credenciales.length})</h2>
+        ${credenciales.length ? `<ul class="divide-y divide-borde">
+          ${credenciales.map((c) => `
+            <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+              <div>
+                <strong class="text-sm">${esc(c.nombre || 'Passkey')}</strong>
+                <div class="text-xs text-tenue">desde ${esc(c.creado ? c.creado.slice(0, 10) : '')}</div>
+              </div>
+              <form method="post" action="panel/passkeys/borrar" class="m-0"
+                    onsubmit="return confirm('Se borrará esta passkey. ¿Seguro?')">
+                <input type="hidden" name="id" value="${esc(c.id)}">
+                <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
+              </form>
+            </li>`).join('')}
+        </ul>` : '<p class="text-sm text-tenue">Todavía no hay ninguna.</p>'}
+
+        <div class="mt-4 border-t border-borde pt-4">
+          <label class="etiqueta" for="nombre-passkey">Nombre (para reconocerla)</label>
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <input class="campo" id="nombre-passkey" placeholder="Móvil de Adela" maxlength="40">
+            <button type="button" id="anadir-passkey" class="boton-principal whitespace-nowrap">➕ Añadir passkey</button>
+          </div>
+          <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
+        </div>
+      </section>
+    </div>
+    <script>
+      (function () {
+        ${JS_PASSKEYS}
+        const boton = document.getElementById('anadir-passkey');
+        const nombre = document.getElementById('nombre-passkey');
+        const aviso = document.getElementById('aviso-passkey');
+        boton.addEventListener('click', async function () {
+          aviso.textContent = '';
+          boton.disabled = true;
+          try {
+            const res = await fetch('panel/passkeys/opciones');
+            if (!res.ok) throw new Error('el servidor no dio opciones');
+            const opciones = await res.json();
+            const publicKey = {
+              ...opciones,
+              challenge: aBytes(opciones.challenge),
+              user: { ...opciones.user, id: aBytes(opciones.user.id) },
+              excludeCredentials: (opciones.excludeCredentials || []).map((c) => ({ ...c, id: aBytes(c.id) })),
+            };
+            const credencial = await navigator.credentials.create({ publicKey });
+            if (!credencial) throw new Error('el dispositivo no creó la passkey');
+            const r = credencial.response;
+            const respuesta = {
+              id: credencial.id,
+              rawId: aBase64(credencial.rawId),
+              type: credencial.type,
+              clientExtensionResults: credencial.getClientExtensionResults ? credencial.getClientExtensionResults() : {},
+              response: {
+                clientDataJSON: aBase64(r.clientDataJSON),
+                attestationObject: aBase64(r.attestationObject),
+                transports: r.getTransports ? r.getTransports() : [],
+              },
+            };
+            const guardar = await fetch('panel/passkeys', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ respuesta, nombre: nombre.value || '' }),
+            });
+            const datos = await guardar.json().catch(() => ({}));
+            if (!guardar.ok) throw new Error(datos.error || 'no se pudo guardar');
+            location.reload();
+          } catch (e) {
+            aviso.textContent = 'No se pudo añadir: ' + (e.message || e);
+          } finally {
+            boton.disabled = false;
+          }
+        });
+      })();
+    </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
+}
+
+/** Botón y script para entrar con passkey, que se insertan en la página de entrar. */
+export const BOTON_PASSKEY = `
+        <div class="mt-5 border-t border-borde pt-4">
+          <button type="button" id="entrar-passkey" class="boton-suave w-full">🔑 Entrar con passkey</button>
+          <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
+        </div>`;
+
+export const SCRIPT_PASSKEY = `
+    <script>
+      (function () {
+        ${JS_PASSKEYS}
+        const boton = document.getElementById('entrar-passkey');
+        if (!boton) return;
+        const aviso = document.getElementById('aviso-passkey');
+        boton.addEventListener('click', async function () {
+          aviso.textContent = '';
+          boton.disabled = true;
+          try {
+            const res = await fetch('entrar/passkeys/opciones');
+            if (!res.ok) throw new Error('el servidor no dio opciones');
+            const opciones = await res.json();
+            const publicKey = {
+              ...opciones,
+              challenge: aBytes(opciones.challenge),
+              allowCredentials: (opciones.allowCredentials || []).map((c) => ({ ...c, id: aBytes(c.id) })),
+            };
+            const credencial = await navigator.credentials.get({ publicKey });
+            if (!credencial) throw new Error('el dispositivo no respondió');
+            const r = credencial.response;
+            const respuesta = {
+              id: credencial.id,
+              rawId: aBase64(credencial.rawId),
+              type: credencial.type,
+              clientExtensionResults: credencial.getClientExtensionResults ? credencial.getClientExtensionResults() : {},
+              response: {
+                clientDataJSON: aBase64(r.clientDataJSON),
+                authenticatorData: aBase64(r.authenticatorData),
+                signature: aBase64(r.signature),
+                userHandle: r.userHandle ? aBase64(r.userHandle) : undefined,
+              },
+            };
+            const comprobar = await fetch('entrar/passkeys', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ respuesta }),
+            });
+            const datos = await comprobar.json().catch(() => ({}));
+            if (!comprobar.ok) throw new Error(datos.error || 'no se pudo comprobar');
+            location.href = datos.destino || 'panel';
+          } catch (e) {
+            aviso.textContent = 'No se pudo entrar: ' + (e.message || e);
+          } finally {
+            boton.disabled = false;
+          }
+        });
+      })();
+    </script>`;
 
 export { kb, esc };

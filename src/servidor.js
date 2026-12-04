@@ -14,11 +14,15 @@ import {
 } from './cuentas.js';
 import { cookieDe, crearSesion, leerSesion } from './sesiones.js';
 import {
+  almacenDeRetos, comprobarAcceso, comprobarRegistro, opcionesDeAcceso, opcionesDeRegistro,
+} from './passkeys.js';
+import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE,
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, appDatos, avisoPagina, datos, documento, entrar, instalar, panelAdmin, panelUsuario, permiso, recuperar,
+  alta, appDatos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar, instalar, panelAdmin, panelUsuario,
+  passkeys as paginaPasskeys, permiso, recuperar, SCRIPT_PASSKEY,
   redirigir, respuesta,
 } from './paginas.js';
 
@@ -162,6 +166,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
   const soloAdmin = (u) => Boolean(u && u.rol === 'admin');
   const conCookie = (valor, extra = {}) => ({ 'Set-Cookie': valor, ...CABECERAS_CORS, ...extra });
+
+  /* ---------------------------------------------------------------- passkeys */
+  const retosPasskey = almacenDeRetos();
+  const COOKIE_RETO = 'rm_reto';
+  const cookieReto = (valor, borrar = false) => ({
+    'Set-Cookie': `${COOKIE_RETO}=${borrar ? '' : valor}; Path=/; HttpOnly; SameSite=Lax; `
+      + `Max-Age=${borrar ? 0 : 300}${ajustes.https ? '; Secure' : ''}`,
+  });
+  const retoDeLaPeticion = (req) => {
+    const crudo = String(req.headers.cookie || '');
+    const parte = crudo.split(';').map((p) => p.trim()).find((p) => p.startsWith(`${COOKIE_RETO}=`));
+    return parte ? parte.slice(COOKIE_RETO.length + 1) : '';
+  };
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url, base());
@@ -567,6 +584,96 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       /* -------------------------------------------------------- panel de usuario */
+      /* ------------------------------------------------------------- passkeys */
+      if (camino === '/panel/passkeys' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const codigo = url.searchParams.get('aviso');
+        return respuesta(res, 200, paginaPasskeys({
+          raiz: raiz(),
+          credenciales: await almacen.credencialesDe(cuenta.usuario),
+          aviso: codigo === 'creada' ? 'Passkey añadida. Ya puedes entrar con ella.'
+            : codigo === 'borrada' ? 'Passkey borrada.' : '',
+          error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.' : '',
+        }));
+      }
+
+      if (camino === '/panel/passkeys/opciones') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return json(res, 401, { error: 'sin sesión' });
+        const opciones = await opcionesDeRegistro({
+          ajustes, usuario: cuenta.usuario, credenciales: await almacen.credencialesDe(cuenta.usuario),
+        });
+        const id = retosPasskey.crear({ reto: opciones.challenge, usuario: cuenta.usuario, tipo: 'registro' });
+        return json(res, 200, opciones, cookieReto(id));
+      }
+
+      if (camino === '/panel/passkeys' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return json(res, 401, { error: 'sin sesión' });
+        let cuerpo;
+        try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
+          return json(res, 400, { error: 'cuerpo no válido' });
+        }
+        const reto = retosPasskey.tomar(retoDeLaPeticion(req));
+        if (!reto || reto.tipo !== 'registro' || reto.usuario !== cuenta.usuario) {
+          return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
+        }
+        try {
+          const r = await comprobarRegistro({ ajustes, reto: reto.reto, respuesta: cuerpo.respuesta });
+          if (!r.verified || !r.registrationInfo) return json(res, 400, { error: 'no se pudo comprobar' });
+          const c = r.registrationInfo.credential;
+          await almacen.guardarCredencial({
+            id: c.id, usuario: cuenta.usuario,
+            clavePublica: Buffer.from(c.publicKey).toString('base64url'),
+            contador: c.counter || 0,
+            transportes: c.transports || cuerpo?.respuesta?.response?.transports || [],
+            nombre: cuerpo.nombre,
+          });
+          return json(res, 200, { ok: true }, cookieReto('', true));
+        } catch (err) {
+          return json(res, 400, { error: 'no se pudo comprobar: ' + err.message });
+        }
+      }
+
+      if (camino === '/panel/passkeys/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        await almacen.borrarCredencial(cuenta.usuario, datos.id);
+        return redirigir(res, con('/panel/passkeys?aviso=borrada'));
+      }
+
+      if (camino === '/entrar/passkeys/opciones') {
+        const opciones = await opcionesDeAcceso({ ajustes, credenciales: [] });
+        const id = retosPasskey.crear({ reto: opciones.challenge, tipo: 'acceso' });
+        return json(res, 200, opciones, cookieReto(id));
+      }
+
+      if (camino === '/entrar/passkeys' && req.method === 'POST') {
+        let cuerpo;
+        try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
+          return json(res, 400, { error: 'cuerpo no válido' });
+        }
+        const reto = retosPasskey.tomar(retoDeLaPeticion(req));
+        if (!reto || reto.tipo !== 'acceso') return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
+        const credencial = await almacen.credencialPorId(String(cuerpo?.respuesta?.id || ''));
+        if (!credencial) return json(res, 401, { error: 'esa passkey no está registrada' });
+        try {
+          const r = await comprobarAcceso({ ajustes, reto: reto.reto, respuesta: cuerpo.respuesta, credencial });
+          if (!r.verified) return json(res, 401, { error: 'no se pudo verificar' });
+          await almacen.actualizarContador(credencial.id, r.authenticationInfo?.newCounter ?? credencial.contador);
+          const cuenta = await almacen.usuario(credencial.usuario);
+          if (!cuenta || cuenta.activo === false) return json(res, 403, { error: 'cuenta desactivada' });
+          const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
+          return json(res, 200,
+            { ok: true, destino: con(cuenta.rol === 'admin' ? '/admin' : '/panel') },
+            conCookie(cookieDe(sesion, { seguro: ajustes.https }), cookieReto('', true)));
+        } catch (err) {
+          return json(res, 401, { error: 'no se pudo verificar: ' + err.message });
+        }
+      }
+
       if (camino === '/panel') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, con('/entrar'));

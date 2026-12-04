@@ -36,6 +36,7 @@ export class AlmacenMongo {
     this.usuarios = db.collection(COLECCIONES.usuarios);
     this.tokens = db.collection(COLECCIONES.tokens);
     this.recuperaciones = db.collection(COLECCIONES.recuperaciones);
+    this.credenciales = db.collection('credenciales');
   }
 
   /** Índices: el path es único por usuario y almacén; los listados van por prefijo. */
@@ -47,6 +48,8 @@ export class AlmacenMongo {
     await db.collection(COLECCIONES.tokens).createIndex({ id: 1 }, { unique: true });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
+    await db.collection('credenciales').createIndex({ id: 1 }, { unique: true });
+    await db.collection('credenciales').createIndex({ usuario: 1 });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
     return new AlmacenMongo(db, cifrador);
@@ -258,6 +261,34 @@ export class AlmacenMongo {
     return r.matchedCount > 0;
   }
 
+  /* --------------------------------------------------------------- passkeys */
+  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '' }) {
+    await this.credenciales.updateOne(
+      { id: String(id) },
+      {
+        $set: {
+          id: String(id), usuario: trocear(usuario).cuenta, clavePublica,
+          contador: Number(contador) || 0, transportes: transportes || [],
+          nombre: String(nombre || 'Passkey').slice(0, 40), creado: new Date().toISOString(),
+        },
+      },
+      { upsert: true },
+    );
+  }
+  async credencialesDe(usuario) {
+    return this.credenciales.find({ usuario: trocear(usuario).cuenta }).sort({ creado: 1 }).toArray();
+  }
+  async credencialPorId(id) {
+    return this.credenciales.findOne({ id: String(id) });
+  }
+  async actualizarContador(id, contador) {
+    await this.credenciales.updateOne({ id: String(id) }, { $set: { contador: Number(contador) || 0 } });
+  }
+  async borrarCredencial(usuario, id) {
+    const r = await this.credenciales.deleteOne({ id: String(id), usuario: trocear(usuario).cuenta });
+    return r.deletedCount > 0;
+  }
+
   /* ----------------------------------------------------------------- tokens */
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const usu = String(usuario).toLowerCase();
@@ -345,6 +376,7 @@ export class AlmacenMemoria {
     this.usuarios = new Map();
     this.tokens = new Map();
     this.recuperaciones = new Map();
+    this.credenciales = new Map();
   }
 
   static async preparar(cifrador = null) { return new AlmacenMemoria(cifrador); }
@@ -508,6 +540,27 @@ export class AlmacenMemoria {
     if (!u) return false;
     u.hash = hash; u.sal = sal;
     return true;
+  }
+
+  async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '' }) {
+    this.credenciales.set(String(id), {
+      id: String(id), usuario: trocear(usuario).cuenta, clavePublica,
+      contador: Number(contador) || 0, transportes: transportes || [],
+      nombre: String(nombre || 'Passkey').slice(0, 40), creado: new Date().toISOString(),
+    });
+  }
+  async credencialesDe(usuario) {
+    return [...this.credenciales.values()].filter((c) => c.usuario === trocear(usuario).cuenta);
+  }
+  async credencialPorId(id) { return this.credenciales.get(String(id)) || null; }
+  async actualizarContador(id, contador) {
+    const c = this.credenciales.get(String(id));
+    if (c) c.contador = Number(contador) || 0;
+  }
+  async borrarCredencial(usuario, id) {
+    const c = this.credenciales.get(String(id));
+    if (!c || c.usuario !== trocear(usuario).cuenta) return false;
+    return this.credenciales.delete(String(id));
   }
 
   async guardarToken({ token, usuario, scope, app, caduca }) {
