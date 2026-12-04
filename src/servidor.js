@@ -400,7 +400,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       /* --------------------------------------------------------------- almacén */
       if (camino.startsWith('/storage/')) {
-        const resto = camino.slice('/storage/'.length);
+        /* Barra doble: `/storage/adela//quemo/…` es lo mismo que `/storage/adela/quemo/…`.
+           La biblioteca de remoteStorage une la dirección del almacén (que trae `/` final)
+           con la ruta, y el cliente se quedaba con la ruta `/quemo/…` (con barra delante), así
+           que el listado salía vacío aunque los ficheros estuvieran ahí. */
+        const resto = camino.slice('/storage/'.length).replace(/\/{2,}/g, '/');
         const barra = resto.indexOf('/');
         const usuario = decodeURIComponent(barra === -1 ? resto : resto.slice(0, barra)).toLowerCase();
         const ruta = normal(barra === -1 ? '' : resto.slice(barra + 1), camino.endsWith('/'));
