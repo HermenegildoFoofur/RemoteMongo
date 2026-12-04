@@ -49,3 +49,9 @@ export const cookieDe = (valor, { seguro = true, borrar = false } = {}) => {
   if (seguro) partes.push('Secure');
   return partes.join('; ');
 };
+
+/** Varias cookies en una sola cabecera: Node acepta un array en «Set-Cookie». */
+export function unirCookies(...valores) {
+  const galletas = valores.flat().filter(Boolean);
+  return galletas.length > 1 ? galletas : galletas[0];
+}

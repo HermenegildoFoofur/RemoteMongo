@@ -12,7 +12,7 @@ import {
   claveCorrecta, crearSal, direccionValida, espacioValido, hashClave, nuevoToken, partirDireccion,
   permisosLegibles, pkceCorrecto, usuarioValido,
 } from './cuentas.js';
-import { cookieDe, crearSesion, leerSesion } from './sesiones.js';
+import { cookieDe, crearSesion, leerSesion, unirCookies } from './sesiones.js';
 import {
   almacenDeRetos, comprobarAcceso, comprobarRegistro, opcionesDeAcceso, opcionesDeRegistro,
 } from './passkeys.js';
@@ -165,7 +165,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   }
 
   const soloAdmin = (u) => Boolean(u && u.rol === 'admin');
-  const conCookie = (valor, extra = {}) => ({ 'Set-Cookie': valor, ...CABECERAS_CORS, ...extra });
+  /** Une la cookie principal con las que vengan en extra (antes se pisaban). */
+  const conCookie = (valor, extra = {}) => {
+    const { 'Set-Cookie': otras, ...resto } = extra;
+    return { 'Set-Cookie': unirCookies(valor, otras), ...CABECERAS_CORS, ...resto };
+  };
 
   /* ---------------------------------------------------------------- passkeys */
   const retosPasskey = almacenDeRetos();
@@ -374,10 +378,13 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/oauth/token' && req.method === 'POST') {
+        /* Traza temporal: qué llega al canje del código (sin el verificador). */
+        console.log('RM_LOG_CANJE', 'entra');
         const datos = form(await leerCuerpo(req));
         if (datos.grant_type !== 'authorization_code') return json(res, 400, { error: 'unsupported_grant_type' });
         const guardado = codigos.get(datos.code);
         if (!guardado || guardado.hasta < Date.now()) return json(res, 400, { error: 'invalid_grant' });
+        console.log('RM_LOG_CANJE', 'codigo', String(datos.code || '').slice(0, 8), '· cliente', datos.client_id || '-');
         if (!pkceCorrecto(datos.code_verifier, guardado.reto)) {
           return json(res, 400, { error: 'invalid_grant', error_description: 'PKCE no cuadra' });
         }
@@ -387,6 +394,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           token, usuario: guardado.usuario, scope: guardado.scope,
           app: datos.client_id || 'app', caduca: null,
         });
+        console.log('RM_LOG_CANJE', 'permiso concedido');
         return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope });
       }
 
