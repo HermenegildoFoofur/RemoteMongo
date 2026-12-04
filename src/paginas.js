@@ -399,11 +399,27 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                    :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.modulo)">ver sus datos</a>
                 <span v-else class="text-xs text-tenue">todavía no ha escrito nada</span>
               </div>
-              <form method="post" action="/panel/revocar" class="m-0" @submit="pedir(a, $event)">
-                <input type="hidden" name="ids" :value="a.ids.join(',')">
-                <button class="boton-peligro px-3 py-1 text-xs">
-                  {{ a.n > 1 ? 'Desconectar las ' + a.n : 'Desconectar' }}</button>
+              <form v-if="a.n === 1" method="post" action="/panel/revocar" class="m-0">
+                <input type="hidden" name="id" :value="a.ids[0]">
+                <button class="boton-peligro px-3 py-1 text-xs">Desconectar</button>
               </form>
+              <details v-else class="w-full">
+                <summary class="cursor-pointer text-xs text-acento">{{ a.n }} conexiones (dispositivos)</summary>
+                <ul class="mt-2 divide-y divide-borde">
+                  <li v-for="c in a.conexiones" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-1">
+                    <span class="text-xs text-tenue">conectada el {{ fecha(c.creado) }}</span>
+                    <form method="post" action="/panel/revocar" class="m-0">
+                      <input type="hidden" name="id" :value="c.id">
+                      <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar esta</button>
+                    </form>
+                  </li>
+                </ul>
+                <form method="post" action="/panel/revocar" class="mt-2"
+                      onsubmit="return confirm('Se desconectarán todos los dispositivos de esta app. ¿Seguir?')">
+                  <input type="hidden" name="ids" :value="a.ids.join(',')">
+                  <button class="boton-enlace text-xs text-peligro">Desconectar todas</button>
+                </form>
+              </details>
             </li>
           </ul>
 
@@ -444,11 +460,6 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
       },
       methods: {
         kb, fecha,
-        pedir(a, ev) {
-          if (a.n > 1 && !confirm('Se desconectarán las ' + a.n + ' conexiones de «' + a.app + '». ¿Seguir?')) {
-            ev.preventDefault();
-          }
-        },
         async copiar(texto, clave) {
           try {
             await navigator.clipboard.writeText(texto);

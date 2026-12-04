@@ -39,6 +39,10 @@ const CABECERAS_CORS = {
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-Match, If-None-Match, Origin, X-Requested-With',
   'Access-Control-Expose-Headers': 'ETag, Content-Length, Content-Type',
   'Access-Control-Max-Age': '86400',
+  /* Chrome no deja que una web pública (GitHub Pages) hable con una dirección privada
+     (Tailscale, 100.64/10) salvo que el servidor lo declare en el preflight. Sin esto,
+     conectar desde el móvil o desde una ventana nueva daba «failed to fetch». */
+  'Access-Control-Allow-Private-Network': 'true',
 };
 
 function json(res, codigo, datos, extra = {}) {
@@ -124,10 +128,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       const clave = `${a.app}|${a.scope}`;
       let grupo = mapa.get(clave);
       if (!grupo) {
-        grupo = { app: a.app, nombre: nombreDeApp(a.app), scope: a.scope, ids: [], creado: a.creado, n: 0 };
+        grupo = { app: a.app, nombre: nombreDeApp(a.app), scope: a.scope, ids: [], conexiones: [], creado: a.creado, n: 0 };
         mapa.set(clave, grupo);
       }
       grupo.ids.push(a.id);
+      grupo.conexiones.push({ id: a.id, creado: a.creado });
       grupo.n += 1;
       if (a.creado && (!grupo.creado || a.creado > grupo.creado)) grupo.creado = a.creado;
     }
@@ -377,7 +382,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             return redirigir(res, u.toString());
           }
           const token = nuevoToken();
-          await almacen.revocarPorApp(usuario, datos.app || 'app', datos.scope);
           await almacen.guardarToken({ token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null });
           const fragmento = `access_token=${encodeURIComponent(token)}`
             + `&token_type=bearer&scope=${encodeURIComponent(datos.scope)}`
@@ -397,7 +401,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         codigos.delete(datos.code);
         const token = nuevoToken();
-        await almacen.revocarPorApp(guardado.usuario, datos.client_id || 'app', guardado.scope);
         await almacen.guardarToken({
           token, usuario: guardado.usuario, scope: guardado.scope,
           app: datos.client_id || 'app', caduca: null,

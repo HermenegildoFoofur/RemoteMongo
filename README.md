@@ -112,8 +112,12 @@ de la URL y WebAuthn exige contexto seguro.
 4. La app guarda con `PUT` y lee con `GET`. Cuando quieras, revocas el permiso y deja de entrar.
 
 No hay «crear una colección a mano»: la carpeta nace con el primer `PUT` y el permiso lo define
-lo que la app pide en el OAuth. Si autorizas **la misma app otra vez en el mismo almacén**, la
-conexión anterior se revoca y queda una sola: no se acumulan permisos duplicados.
+lo que la app pide en el OAuth.
+
+**Varios dispositivos con la misma app.** Cada vez que autorizas una app se crea una conexión
+nueva y **las anteriores siguen valiendo**: el móvil, el portátil y la tableta pueden usar la
+misma app contra el mismo almacén a la vez. En `/panel` salen agrupadas por app, con la fecha de
+cada una, y puedes **desconectar un dispositivo suelto** o todos los de esa app de golpe.
 
 ## Paneles
 
