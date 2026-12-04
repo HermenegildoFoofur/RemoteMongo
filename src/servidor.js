@@ -86,20 +86,42 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   };
 
   /** Una app puede tener varias conexiones (móvil, PC…): una sola fila por app y permiso. */
-  function agruparApps(apps) {
+  /** Módulo en el que escribe una app: su scope, o el único que haya en el almacén. */
+  function moduloDeApp(app, scope, modulos) {
+    const delScope = String(scope || '').split(':')[0];
+    if (delScope && delScope !== '*' && modulos.includes(delScope)) return delScope;
+    const nombre = String(app || '').toLowerCase();
+    const porNombre = modulos.find((m) => nombre.includes(m));
+    if (porNombre) return porNombre;
+    if (modulos.length === 1) return modulos[0];
+    if (modulos.includes(delScope)) return delScope;
+    return '';
+  }
+
+  /** Nombre corto para la app: si es una URL, su host; si no, tal cual. */
+  function nombreDeApp(app) {
+    const texto = String(app || 'app');
+    try {
+      const u = new URL(texto);
+      return u.hostname;
+    } catch { return texto; }
+  }
+
+  function agruparApps(apps, modulos = []) {
     const mapa = new Map();
     for (const a of apps || []) {
       const clave = `${a.app}|${a.scope}`;
       let grupo = mapa.get(clave);
       if (!grupo) {
-        grupo = { app: a.app, scope: a.scope, ids: [], creado: a.creado, n: 0 };
+        grupo = { app: a.app, nombre: nombreDeApp(a.app), scope: a.scope, ids: [], creado: a.creado, n: 0 };
         mapa.set(clave, grupo);
       }
       grupo.ids.push(a.id);
       grupo.n += 1;
       if (a.creado && (!grupo.creado || a.creado > grupo.creado)) grupo.creado = a.creado;
     }
-    return [...mapa.values()].sort((x, y) => String(x.app).localeCompare(String(y.app), 'es'));
+    for (const g of mapa.values()) g.modulo = moduloDeApp(g.app, g.scope, modulos);
+    return [...mapa.values()].sort((x, y) => String(x.nombre).localeCompare(String(y.nombre), 'es'));
   }
 
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
@@ -109,10 +131,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     for (const e of nombres) {
       const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
       const m = await almacen.resumenMetadatos(dir);
+      const listado = await almacen.listadoDe(dir);
+      const modulos = [...new Set(listado.map((d) => String(d.path).split('/')[0]))];
       espacios.push({
         espacio: e,
         direccion: `${dir}@${ajustes.dominio}`,
-        apps: agruparApps(m.apps),
+        apps: agruparApps(m.apps, modulos),
         categorias: m.categorias,
         usado: m.totalBytes,
       });
@@ -572,6 +596,34 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!espacioValido(nombre)) return redirigir(res, con('/panel?error=espacio'));
         await almacen.crearEspacio(cuenta.usuario, nombre);
         return redirigir(res, con('/panel'));
+      }
+
+      if (camino === '/panel/exportar') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, con('/entrar'));
+        const nombres = ['', ...(cuenta.espacios || [])];
+        const almacenes = [];
+        for (const e of nombres) {
+          const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+          const docs = (await almacen.todoDe(dir)).map((d) => {
+            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
+            const bytes = Buffer.from(d.contenido, 'base64');
+            return {
+              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
+              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
+            };
+          });
+          almacenes.push({ almacen: dir, documentos: docs });
+        }
+        const cuerpo = JSON.stringify({
+          usuario: cuenta.usuario, exportado: new Date().toISOString(), almacenes,
+        }, null, 2);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="remotemongo-${cuenta.usuario}-${new Date().toISOString().slice(0, 10)}.json"`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(cuerpo);
       }
 
       if (camino === '/panel/datos') {

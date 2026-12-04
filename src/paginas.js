@@ -342,7 +342,9 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
         <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 class="text-2xl font-semibold">Hola, {{ usuario }}</h1>
-            <p class="mt-1 text-sm text-tenue">Cada almacén es un espacio aparte: sus carpetas, sus apps y su copia.</p>
+            <p class="mt-1 text-sm text-tenue">Cada almacén es un espacio aparte. Los datos se miran y se editan app por app.</p>
+            <a class="boton-suave mt-3 inline-block text-xs" href="panel/exportar">
+              ⬇️ Descargar todos mis datos (JSON)</a>
           </div>
           <div class="min-w-[200px]">
             <div class="mb-1 text-xs uppercase tracking-wide text-tenue">Cuota de la cuenta</div>
@@ -387,12 +389,13 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           <ul class="mb-5 divide-y divide-borde">
             <li v-for="a in esp.apps" :key="a.app + a.scope" class="flex flex-wrap items-center justify-between gap-2 py-2">
               <div class="flex flex-wrap items-center gap-2">
-                <strong class="text-sm">{{ a.app }}</strong>
+                <strong class="text-sm" :title="a.app">{{ a.nombre }}</strong>
                 <span class="pastilla mono">{{ a.scope }}</span>
                 <span v-if="a.n > 1" class="pastilla">{{ a.n }} conexiones</span>
                 <span class="text-xs text-tenue">desde {{ fecha(a.creado) }}</span>
-                <a class="text-xs text-acento hover:underline"
-                   :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.app)">ver sus datos</a>
+                <a v-if="a.modulo" class="text-xs text-acento hover:underline"
+                   :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.modulo)">ver sus datos</a>
+                <span v-else class="text-xs text-tenue">todavía no ha escrito nada</span>
               </div>
               <form method="post" action="/panel/revocar" class="m-0" @submit="pedir(a, $event)">
                 <input type="hidden" name="ids" :value="a.ids.join(',')">
@@ -409,8 +412,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
             <span v-if="!esp.categorias.length" class="text-sm text-tenue">Sin datos guardados.</span>
           </div>
 
-          <a class="boton-principal mt-4 inline-block text-xs" :href="'panel/datos?espacio=' + esp.espacio">
-            Ver y editar los datos</a>
+
         </section>
 
         <section class="caja mt-4">

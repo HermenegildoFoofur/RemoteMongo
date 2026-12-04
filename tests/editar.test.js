@@ -102,6 +102,6 @@ test('sin copia completa: la ruta de respaldo ya no existe', async () => {
   assert.equal(r.status, 404);
   const panel = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
   assert.doesNotMatch(panel, /Descargar copia/);
-  assert.match(panel, /Ver y editar los datos/);
+  assert.match(panel, /ver sus datos|todavía no ha escrito nada/);
   await cerrar();
 });

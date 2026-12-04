@@ -35,7 +35,7 @@ test('panel: solo la dirección de la app, sin endpoints', async () => {
   assert.match(html, /esp\.direccion/);
   assert.doesNotMatch(html, /endpoint/i, 'ni oculto ni citado');
   assert.doesNotMatch(html, /Dirección técnica/);
-  assert.match(html, /Ver y editar los datos/);
+  assert.match(html, /ver sus datos/);
   assert.doesNotMatch(html, /Descargar copia/);
 
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
