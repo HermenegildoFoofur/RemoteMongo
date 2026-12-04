@@ -306,7 +306,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       /* --------------------------------------------------- permiso de una app */
       if (camino.startsWith('/oauth/') && camino !== '/oauth/token') {
-        const usuario = camino.split('/')[2];
+        let usuario = camino.split('/')[2] || '';
+        try { usuario = decodeURIComponent(usuario); } catch { /* se queda tal cual */ }
         const cuenta = usuario && await almacen.usuario(usuario);
         const { espacio: espacioPedido } = partirDireccion(usuario || '');
         const almacenes = cuenta ? await almacen.espaciosDe(usuario) : [];
@@ -369,6 +370,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             return redirigir(res, u.toString());
           }
           const token = nuevoToken();
+          await almacen.revocarPorApp(usuario, datos.app || 'app', datos.scope);
           await almacen.guardarToken({ token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null });
           const fragmento = `access_token=${encodeURIComponent(token)}`
             + `&token_type=bearer&scope=${encodeURIComponent(datos.scope)}`
@@ -379,22 +381,20 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       if (camino === '/oauth/token' && req.method === 'POST') {
         /* Traza temporal: qué llega al canje del código (sin el verificador). */
-        console.log('RM_LOG_CANJE', 'entra');
         const datos = form(await leerCuerpo(req));
         if (datos.grant_type !== 'authorization_code') return json(res, 400, { error: 'unsupported_grant_type' });
         const guardado = codigos.get(datos.code);
         if (!guardado || guardado.hasta < Date.now()) return json(res, 400, { error: 'invalid_grant' });
-        console.log('RM_LOG_CANJE', 'codigo', String(datos.code || '').slice(0, 8), '· cliente', datos.client_id || '-');
         if (!pkceCorrecto(datos.code_verifier, guardado.reto)) {
           return json(res, 400, { error: 'invalid_grant', error_description: 'PKCE no cuadra' });
         }
         codigos.delete(datos.code);
         const token = nuevoToken();
+        await almacen.revocarPorApp(guardado.usuario, datos.client_id || 'app', guardado.scope);
         await almacen.guardarToken({
           token, usuario: guardado.usuario, scope: guardado.scope,
           app: datos.client_id || 'app', caduca: null,
         });
-        console.log('RM_LOG_CANJE', 'permiso concedido');
         return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope });
       }
 

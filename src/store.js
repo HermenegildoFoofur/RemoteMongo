@@ -289,6 +289,14 @@ export class AlmacenMongo {
     return r.deletedCount > 0;
   }
 
+  /** Quita las conexiones anteriores de la misma app en el mismo almacén. */
+  async revocarPorApp(direccion, app, scope) {
+    const r = await this.tokens.deleteMany({
+      usuario: String(direccion).toLowerCase(), app: String(app || 'app'), scope: String(scope || ''),
+    });
+    return r.deletedCount;
+  }
+
   /* ----------------------------------------------------------------- tokens */
   async guardarToken({ token, usuario, scope, app, caduca }) {
     const usu = String(usuario).toLowerCase();
@@ -557,6 +565,18 @@ export class AlmacenMemoria {
     const c = this.credenciales.get(String(id));
     if (!c || c.usuario !== trocear(usuario).cuenta) return false;
     return this.credenciales.delete(String(id));
+  }
+
+  async revocarPorApp(direccion, app, scope) {
+    const usu = String(direccion).toLowerCase();
+    let fuera = 0;
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.usuario === usu && t.app === String(app || 'app') && t.scope === String(scope || '')) {
+        this.tokens.delete(k);
+        fuera += 1;
+      }
+    }
+    return fuera;
   }
 
   async guardarToken({ token, usuario, scope, app, caduca }) {
