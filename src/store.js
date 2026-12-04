@@ -264,6 +264,15 @@ export class AlmacenMongo {
     return r.matchedCount > 0;
   }
 
+  /** Pone o cambia el nombre de un dispositivo ya conectado. */
+  async renombrarToken(usuario, id, nombre) {
+    const r = await this.tokens.updateOne(
+      { id: String(id), usuario: String(usuario).toLowerCase() },
+      { $set: { dispositivo: String(nombre || '').trim().slice(0, 40) } },
+    );
+    return r.matchedCount > 0;
+  }
+
   /* --------------------------------------------------------------- passkeys */
   async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '', rpID = '' }) {
     await this.credenciales.updateOne(
@@ -550,6 +559,13 @@ export class AlmacenMemoria {
     const u = this.usuarios.get(trocear(usuario).cuenta);
     if (!u) return false;
     u.hash = hash; u.sal = sal;
+    return true;
+  }
+
+  async renombrarToken(usuario, id, nombre) {
+    const t = this.tokens.get(String(id));
+    if (!t || t.usuario !== String(usuario).toLowerCase()) return false;
+    t.dispositivo = String(nombre || '').trim().slice(0, 40);
     return true;
   }
 

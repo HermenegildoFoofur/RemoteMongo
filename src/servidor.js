@@ -815,6 +815,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return respuesta(res, 200, panelUsuario({ raiz: raizPeticion, rol: cuenta.rol || 'usuario' }));
       }
 
+      if (camino === '/panel/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        if (datos.id) await almacen.renombrarToken(cuenta.usuario, datos.id, datos.nombre);
+        return redirigir(res, ruta('/panel'));
+      }
+
       if (camino === '/panel/revocar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));

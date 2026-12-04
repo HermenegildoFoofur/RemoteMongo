@@ -399,17 +399,26 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                    :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.modulo)">ver sus datos</a>
                 <span v-else class="text-xs text-tenue">todavía no ha escrito nada</span>
               </div>
-              <button v-if="a.n === 1" type="button" class="boton-peligro px-3 py-1 text-xs"
-                      @click="desconectar(a.ids, a.nombre)">Desconectar</button>
+              <span v-if="a.n === 1" class="flex items-center gap-1">
+                <button type="button" class="boton-suave px-2 py-1 text-xs"
+                        @click="renombrar({ id: a.ids[0], dispositivo: a.conexiones[0] && a.conexiones[0].dispositivo })">
+                  Renombrar</button>
+                <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                        @click="desconectar(a.ids, a.nombre)">Desconectar</button>
+              </span>
               <details v-else class="w-full">
                 <summary class="cursor-pointer text-xs text-acento">{{ a.n }} conexiones (dispositivos)</summary>
                 <ul class="mt-2 divide-y divide-borde">
                   <li v-for="c in a.conexiones" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-1">
                     <span class="text-xs text-tenue"><strong class="text-texto">{{ c.dispositivo || 'dispositivo' }}</strong>
                       · desde el {{ fecha(c.creado) }}</span>
-                    <button type="button" class="boton-peligro px-2 py-0.5 text-xs"
-                            @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
-                      Desconectar esta</button>
+                    <span class="flex items-center gap-1">
+                      <button type="button" class="boton-suave px-2 py-0.5 text-xs"
+                              @click="renombrar(c)">Renombrar</button>
+                      <button type="button" class="boton-peligro px-2 py-0.5 text-xs"
+                              @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
+                        Desconectar esta</button>
+                    </span>
                   </li>
                 </ul>
                 <button type="button" class="boton-enlace mt-2 text-xs text-peligro"
@@ -455,6 +464,18 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
       },
       methods: {
         kb, fecha,
+        async renombrar(c) {
+          const nuevo = prompt('Nombre para este dispositivo', c.dispositivo || '');
+          if (nuevo === null) return;
+          const cuerpo = new URLSearchParams();
+          cuerpo.set('id', c.id);
+          cuerpo.set('nombre', nuevo);
+          const r = await fetch('panel/renombrar', {
+            method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: cuerpo,
+          });
+          if (r.ok || r.redirected) location.reload();
+          else alert('No se pudo renombrar.');
+        },
         async desconectar(ids, quien = 'la app') {
           if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
           const cuerpo = new URLSearchParams();
