@@ -148,3 +148,14 @@
   .tabla th { @apply border-b border-borde px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-tenue; }
   .tabla td { @apply border-b border-borde/60 px-2 py-2 align-top; }
 }
+
+
+/* ---------------------------------------------------------------- aire */
+/* Separación propia: si el CSS compilado se queda atrás, esto sigue valiendo. */
+.caja + .caja,
+section.caja + section.caja,
+article.caja + article.caja,
+details.caja + details.caja { margin-top: 1.15rem; }
+
+.pila > * + * { margin-top: 0.6rem; }
+.pila-ancha > * + * { margin-top: 1rem; }

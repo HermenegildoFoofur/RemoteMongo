@@ -60,7 +60,7 @@ function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null } = {}) {
 <meta name="color-scheme" content="light dark">
 <title>${esc(titulo)} · RemoteMongo</title>
 <base href="__BASE__">
-<link rel="stylesheet" href="tailwind.css">
+<link rel="stylesheet" href="tailwind.css${sufijoCss()}">
 ${SCRIPT_TEMA}
 </head>
 <body class="flex min-h-full flex-col bg-fondo text-texto">
@@ -187,7 +187,7 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
             <label class="etiqueta" for="admin">Usuario</label>
             <input class="campo font-mono sm:max-w-xs" id="admin" name="admin" required
                    pattern="[a-z0-9][a-z0-9._-]{1,31}" autocomplete="username"
-                   value="${esc(valores.admin || '')}" placeholder="adela">
+                   value="${esc(valores.admin || '')}" placeholder="herme">
           </div>
           <div>
             <label class="etiqueta" for="clave">Contraseña</label>
@@ -271,7 +271,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
           <div>
             <label class="etiqueta" for="usuario">Usuario</label>
             <input class="campo font-mono" id="usuario" name="usuario" required
-                   pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="adela" autocomplete="username">
+                   pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="herme" autocomplete="username">
             <p class="ayuda">Minúsculas, números, punto, guion y guion bajo.</p>
           </div>
           <div>
@@ -318,6 +318,10 @@ export function recuperar({ token = '', error = '', raiz = '' } = {}) {
 
 /** Vue 3 desde CDN; si no hay red, cae al fichero que sirve el propio servidor. */
 /** Vue se sirve desde el propio servidor: nada de terceros y funciona sin internet. */
+let versionCss = '';
+/** El servidor nos dice su versión para pedir el CSS sin caché vieja. */
+export function ponerVersionCss(v) { versionCss = v ? String(v) : ''; }
+const sufijoCss = () => (versionCss ? `?v=${encodeURIComponent(versionCss)}` : '');
 const VUE = '<script src="vue.global.prod.js"></script>';
 
 /** Lo que comparten las dos plantillas: tamaño legible y fecha corta. */
@@ -649,7 +653,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
             <div class="mt-4">
               <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
                 Apps y permisos ({{ u.apps.length }})</h3>
-              <ul v-if="u.apps.length" class="space-y-2">
+              <ul v-if="u.apps.length" class="pila">
                 <li v-for="a in u.apps" :key="a.app + a.scope"
                     class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
                   <div class="min-w-0">
@@ -1010,26 +1014,41 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, error = '' } = {}) {
+export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
   const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
   const modulo = moduloDe(ruta);
   const volver = `panel/app/datos?app=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`;
 
-  const esImagen = /^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon)/.test(tipo);
-  const esSvg = /^image\/svg/.test(tipo);
-  const esVideo = /^video\//.test(tipo);
-  const esAudio = /^audio\//.test(tipo);
-  const esPdf = tipo === 'application/pdf';
-  const media = esImagen || esSvg || esVideo || esAudio || esPdf;
+  /* El tipo real: si el cuerpo es un data: URI (una app que guarda la imagen dentro de
+     un JSON), manda lo que diga el propio data URI. */
+  const enData = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+);base64,/i.exec(dataUri);
+  const tipoReal = enData ? enData[1].toLowerCase() : tipo;
+
+  const esImagen = /^image\//.test(tipoReal);
+  const esVideo = /^video\//.test(tipoReal);
+  const esAudio = /^audio\//.test(tipoReal);
+  const esPdf = tipoReal === 'application/pdf';
+  const media = Boolean(enData) || esImagen || esVideo || esAudio || esPdf;
+  const fuente = enData ? dataUri : descargar;
 
   let valor = null;
   let esJson = false;
-  if (!binario && !cifrado) {
+  if (!binario && !cifrado && !media) {
     try { valor = JSON.parse(texto); esJson = true; } catch { esJson = false; }
   }
   const crudo = esJson ? JSON.stringify(valor, null, 2) : texto;
-  const editable = !cifrado && !media;
-  const etiqueta = esImagen || esSvg ? 'Imagen' : esVideo ? 'Vídeo' : esAudio ? 'Audio' : esPdf ? 'PDF' : 'Vista';
+
+  /* Cómo se llama la pestaña de datos: JSON solo si lo es; si es texto, su formato. */
+  const nombreDatos = esJson
+    ? 'JSON'
+    : /^text\/markdown/.test(tipoReal) ? 'Markdown'
+      : /^text\/csv/.test(tipoReal) ? 'CSV'
+        : /^text\/html/.test(tipoReal) ? 'HTML'
+          : /^text\/css/.test(tipoReal) ? 'CSS'
+            : /^application\/(javascript|ecmascript)/.test(tipoReal) ? 'JavaScript'
+              : /(json|xml|yaml)/.test(tipoReal) ? tipoReal.split('/')[0] === 'application' ? 'Datos' : 'Texto'
+                : 'Texto';
+  const editable = !cifrado && !binario && !media;
 
   const aviso = cifrado
     ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -1038,27 +1057,24 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
        </div>`
     : '';
 
-  const vistaMedia = esImagen || esSvg
-    ? `<img src="${descargar}" alt="${esc(ruta)}" class="mx-auto block max-h-[70vh] w-auto rounded-lg">`
-    : esVideo
-      ? `<video src="${descargar}" controls playsinline class="mx-auto block max-h-[70vh] w-full rounded-lg"></video>`
-      : esAudio
-        ? `<audio src="${descargar}" controls class="w-full"></audio>`
-        : esPdf
-          ? `<iframe src="${descargar}" title="${esc(ruta)}" class="h-[70vh] w-full rounded-lg border border-borde"></iframe>`
-          : '';
+  const vistaMedia = esVideo
+    ? `<video src="${fuente}" controls playsinline class="mx-auto block max-h-[70vh] w-full rounded-lg"></video>`
+    : esAudio
+      ? `<audio src="${fuente}" controls class="w-full"></audio>`
+      : esPdf
+        ? `<iframe src="${fuente}" title="${esc(ruta)}" class="h-[70vh] w-full rounded-lg border border-borde"></iframe>`
+        : `<img src="${fuente}" alt="${esc(ruta)}" class="mx-auto block max-h-[70vh] w-auto rounded-lg">`;
 
   const panelVista = media
     ? `<div id="panel-vista">
         ${vistaMedia}
-        <p class="mt-3 text-center text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(tamano || 0)}</p>
+        <p class="mt-3 text-center text-xs text-tenue">${esc(tipoReal || 'sin tipo')} · ${kb(tamano || 0)}</p>
       </div>`
     : esJson
       ? `<div id="panel-vista">${bonito(valor)}</div>`
-      : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña del texto.</p></div>`;
+      : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña de ${esc(nombreDatos)}.</p></div>`;
 
-  const botonesMedia = media
-    ? `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
+  const botonesSimples = `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
         <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
         <form method="post" action="panel/datos/borrar" class="m-0"
               onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
@@ -1066,13 +1082,10 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <button class="boton-peligro text-xs">Borrar documento</button>
         </form>
-      </div>`
-    : '';
+      </div>`;
 
-  const panelJson = media
-    ? ''
-    : editable
-      ? `<div id="panel-json" class="hidden">
+  const panelDatos = editable
+    ? `<div id="panel-datos" class="hidden">
         <form method="post" action="panel/datos/guardar" class="space-y-3">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
@@ -1089,21 +1102,22 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           <button class="boton-peligro text-xs">Borrar documento</button>
         </form>
       </div>`
-      : `<div id="panel-json" class="hidden">
-        <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed">${esc(crudo)}</pre>
-        <a class="boton-suave mt-3 inline-block text-xs" href="${descargar}">Descargar tal cual</a>
-      </div>`;
+    : '';
 
-  const pestanas = media ? '' : `<div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
+  /* Solo hay dos pestañas cuando hay algo que enseñar en la segunda. */
+  const pestanas = media || !editable
+    ? ''
+    : `<div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
       <button type="button" role="tab" data-panel="vista" aria-selected="true"
               class="pestana border-b-2 border-acento px-3 py-2 text-sm font-semibold text-acento">
-        ${etiqueta}</button>
-      <button type="button" role="tab" data-panel="json" aria-selected="false"
+        Vista</button>
+      <button type="button" role="tab" data-panel="datos" aria-selected="false"
               class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
-        ${editable ? 'JSON (editable)' : 'Texto'}</button>
+        ${esc(nombreDatos)} (editable)</button>
     </div>`;
 
-  const script = media ? '' : `<script>
+  const script = pestanas
+    ? `<script>
       (function () {
         var botones = document.querySelectorAll('.pestana');
         function abre(cual) {
@@ -1122,21 +1136,63 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           b.addEventListener('click', function () { abre(b.dataset.panel); });
         });
       })();
+    </script>`
+    : '';
+
+  const sustituir = `<details class="mt-4 rounded-lg border border-borde px-3 py-2">
+      <summary class="cursor-pointer text-sm text-acento">Sustituir el contenido por un archivo</summary>
+      <div class="mt-3 space-y-3">
+        <input class="campo" type="file" id="archivo-sustituir">
+        <p class="ayuda">Se reemplaza el contenido del documento; la ruta y el nombre no cambian.
+          Máximo 25 MB.</p>
+        <button type="button" class="boton-principal text-xs" id="boton-sustituir">Subir y sustituir</button>
+        <p id="aviso-sustituir" class="text-sm text-peligro"></p>
+      </div>
+    </details>
+    <script>
+      (function () {
+        var boton = document.getElementById('boton-sustituir');
+        var campo = document.getElementById('archivo-sustituir');
+        var aviso = document.getElementById('aviso-sustituir');
+        if (!boton) return;
+        boton.addEventListener('click', async function () {
+          aviso.textContent = '';
+          var f = campo.files && campo.files[0];
+          if (!f) { aviso.textContent = 'Elige un archivo primero.'; return; }
+          boton.disabled = true;
+          try {
+            var r = await fetch('panel/datos/sustituir?espacio=' + encodeURIComponent(espacio) + '&ruta=' + encodeURIComponent(ruta), {
+              method: 'POST',
+              headers: { 'Content-Type': f.type || 'application/octet-stream' },
+              body: f,
+            });
+            if (!r.ok) {
+              var d = await r.json().catch(function () { return {}; });
+              throw new Error(d.error || ('no se pudo subir (' + r.status + ')'));
+            }
+            location.reload();
+          } catch (e) {
+            aviso.textContent = 'No se pudo sustituir: ' + (e.message || e);
+            boton.disabled = false;
+          }
+        });
+      })();
     </script>`;
 
   return pagina(ruta.split('/').pop() || ruta, `
     <div class="mb-4">
       <a class="text-sm text-acento hover:underline" href="${volver}">← documentos de ${esc(modulo)}</a>
       <h1 class="mono mt-1 break-all text-base font-semibold">${esc(ruta)}</h1>
-      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(tamano || new TextEncoder().encode(texto).length)}</p>
+      <p class="mt-1 text-xs text-tenue">${esc(tipoReal || 'sin tipo')} · ${kb(tamano || new TextEncoder().encode(texto).length)}</p>
     </div>
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
     ${aviso}
     ${pestanas}
     <div class="caja">
       ${panelVista}
-      ${panelJson}
-      ${botonesMedia}
+      ${panelDatos}
+      ${sustituir}
+      ${media || !editable ? botonesSimples : ''}
     </div>
     ${script}`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
@@ -1205,7 +1261,7 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '' 
         <div class="mt-4 border-t border-borde pt-4">
           <label class="etiqueta" for="nombre-passkey">Nombre (para reconocerla)</label>
           <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <input class="campo" id="nombre-passkey" placeholder="Móvil de Adela" maxlength="40">
+            <input class="campo" id="nombre-passkey" placeholder="Mi móvil" maxlength="40">
             <button type="button" id="anadir-passkey" class="boton-principal whitespace-nowrap">➕ Añadir passkey</button>
           </div>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>

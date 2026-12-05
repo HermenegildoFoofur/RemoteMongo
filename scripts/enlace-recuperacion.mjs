@@ -12,7 +12,7 @@ import { crearCifrador } from '../src/cifrado.js';
 const usuario = String(process.argv[2] || '').trim().toLowerCase();
 const minutos = Number(process.argv[3] || 30);
 if (!usuario) {
-  console.error('Falta el usuario: node scripts/enlace-recuperacion.mjs adela [minutos]');
+  console.error('Falta el usuario: node scripts/enlace-recuperacion.mjs herme [minutos]');
   process.exit(1);
 }
 

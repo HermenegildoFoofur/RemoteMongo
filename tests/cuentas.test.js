@@ -50,10 +50,10 @@ test('sin instalar, todo lleva al asistente', async () => {
 
 test('alta + entrar: la sesión lleva al panel con su dirección', async () => {
   const { base, cerrar } = await arrancar();
-  const { r, cookie } = await crearCuenta(base, 'adela');
+  const { r, cookie } = await crearCuenta(base, 'herme');
   assert.equal(r.status, 200);
   const altaHtml = await r.text();
-  assert.match(altaHtml, /adela@datos\.test/);
+  assert.match(altaHtml, /herme@datos\.test/);
   assert.doesNotMatch(altaHtml, /storage/, "la página de alta no enseña endpoints");
 
   const panel = await fetch(`${base}/panel`, { headers: { cookie } });
@@ -62,11 +62,11 @@ test('alta + entrar: la sesión lleva al panel con su dirección', async () => {
   assert.match(html, /id="app"/, 'el panel es una app de Vue');
   assert.match(html, /vue\.global\.prod\.js/);
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
-  assert.equal(datos.usuario, 'adela');
+  assert.equal(datos.usuario, 'herme');
   assert.equal(datos.dominio, 'datos.test');
   assert.equal(datos.espacios.length, 1, 'de entrada solo el almacén por defecto');
   assert.equal(datos.espacios[0].espacio, '');
-  assert.equal(datos.espacios[0].direccion, 'adela@datos.test');
+  assert.equal(datos.espacios[0].direccion, 'herme@datos.test');
   assert.equal(datos.espacios[0].endpoint, undefined, 'el panel ya no publica endpoints');
   const sinSesionApi = await fetch(`${base}/api/panel`);
   assert.equal(sinSesionApi.status, 401);
@@ -78,8 +78,8 @@ test('alta + entrar: la sesión lleva al panel con su dirección', async () => {
 
 test('contraseña mala no entra', async () => {
   const { base, cerrar } = await arrancar();
-  await crearCuenta(base, 'adela');
-  const { r } = await entrar(base, 'adela', 'otra-cosa-larga');
+  await crearCuenta(base, 'herme');
+  const { r } = await entrar(base, 'herme', 'otra-cosa-larga');
   assert.equal(r.status, 401);
   await cerrar();
 });
@@ -88,14 +88,14 @@ test('el panel de admin ve apps y espacio, pero NO el contenido', async () => {
   const { base, almacen, cerrar } = await arrancar();
 
   // una cuenta normal (por la web) y un admin creado a mano
-  await crearCuenta(base, 'adela', 'contrasena-larga');
+  await crearCuenta(base, 'herme', 'contrasena-larga');
   const sal = crearSal();
   await almacen.crearUsuario({ usuario: 'jefa', hash: hashClave('clave-de-jefa', sal), sal, rol: 'admin' });
 
-  // adela guarda algo con un token de su app
+  // herme guarda algo con un token de su app
   const token = 'token-de-la-app';
-  await almacen.guardarToken({ token, usuario: 'adela', scope: 'quemo:rw', app: 'quemo' });
-  const puesto = await fetch(`${base}/storage/adela/quemo/recorrido.json`, {
+  await almacen.guardarToken({ token, usuario: 'herme', scope: 'quemo:rw', app: 'quemo' });
+  const puesto = await fetch(`${base}/storage/herme/quemo/recorrido.json`, {
     method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: 'SECRETO-QUE-NO-DEBE-VERSE',
   });
   assert.equal(puesto.status, 200);
@@ -107,16 +107,16 @@ test('el panel de admin ve apps y espacio, pero NO el contenido', async () => {
 
   // metadatos sí
   const { usuarios, config: ajustes } = await (await fetch(`${base}/api/admin`, { headers: { cookie } })).json();
-  const adela = usuarios.find((u) => u.usuario === 'adela');
-  assert.ok(adela, 'tiene que salir la cuenta');
-  assert.equal(adela.apps[0].app, 'quemo');
-  assert.ok(adela.totalBytes > 0, 'tiene que enseñar el espacio ocupado');
+  const herme = usuarios.find((u) => u.usuario === 'herme');
+  assert.ok(herme, 'tiene que salir la cuenta');
+  assert.equal(herme.apps[0].app, 'quemo');
+  assert.ok(herme.totalBytes > 0, 'tiene que enseñar el espacio ocupado');
   assert.ok(ajustes.cuotaBase > 0);
   // contenido no
   assert.doesNotMatch(JSON.stringify(usuarios), /SECRETO-QUE-NO-DEBE-VERSE/);
   assert.doesNotMatch(JSON.stringify(usuarios), /recorrido\.json/);
   // y no hay ruta para leer datos ajenos
-  const intento = await fetch(`${base}/storage/adela/quemo/recorrido.json`, { headers: { cookie } });
+  const intento = await fetch(`${base}/storage/herme/quemo/recorrido.json`, { headers: { cookie } });
   assert.equal(intento.status, 401, 'la sesión de la web no sirve para leer el almacén');
 
   await cerrar();
@@ -124,15 +124,15 @@ test('el panel de admin ve apps y espacio, pero NO el contenido', async () => {
 
 test('el admin puede desconectar una app de otra cuenta', async () => {
   const { base, almacen, cerrar } = await arrancar();
-  await crearCuenta(base, 'adela', 'contrasena-larga');
+  await crearCuenta(base, 'herme', 'contrasena-larga');
   const sal = crearSal();
   await almacen.crearUsuario({ usuario: 'jefa', hash: hashClave('clave-de-jefa', sal), sal, rol: 'admin' });
-  await almacen.guardarToken({ token: 'tok1', usuario: 'adela', scope: 'quemo:rw', app: 'quemo' });
-  const [{ id }] = await almacen.listarTokens('adela');
+  await almacen.guardarToken({ token: 'tok1', usuario: 'herme', scope: 'quemo:rw', app: 'quemo' });
+  const [{ id }] = await almacen.listarTokens('herme');
 
   const { cookie } = await entrar(base, 'jefa', 'clave-de-jefa');
   const r = await fetch(`${base}/admin/revocar`, {
-    ...formulario({ usuario: 'adela', id }),
+    ...formulario({ usuario: 'herme', id }),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie },
     redirect: 'manual',
   });
@@ -140,14 +140,14 @@ test('el admin puede desconectar una app de otra cuenta', async () => {
   assert.equal(await almacen.token('tok1'), null, 'el token tiene que quedar revocado');
 
   // y sin token, el almacén ya no responde
-  const lectura = await fetch(`${base}/storage/adela/quemo/x.json`, { headers: { Authorization: 'Bearer tok1' } });
+  const lectura = await fetch(`${base}/storage/herme/quemo/x.json`, { headers: { Authorization: 'Bearer tok1' } });
   assert.equal(lectura.status, 401);
   await cerrar();
 });
 
 test('un usuario normal no entra en /admin', async () => {
   const { base, cerrar } = await arrancar();
-  const { cookie } = await crearCuenta(base, 'adela');
+  const { cookie } = await crearCuenta(base, 'herme');
   const r = await fetch(`${base}/admin`, { headers: { cookie } });
   assert.equal(r.status, 403);
   await cerrar();

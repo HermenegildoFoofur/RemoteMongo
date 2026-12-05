@@ -14,7 +14,7 @@ const formulario = (campos) => ({
 async function arrancar(rutaBase) {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase },
@@ -25,7 +25,7 @@ async function arrancar(rutaBase) {
 
 test('salir: vuelve a la entrada con la ruta de instalación', async () => {
   const { base, cerrar } = await arrancar('/remotemongo');
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
 
   const salir = await fetch(`${base}/salir`, { headers: { cookie }, redirect: 'manual' });
@@ -37,7 +37,7 @@ test('salir: vuelve a la entrada con la ruta de instalación', async () => {
 
 test('salir: instalación en la raíz', async () => {
   const { base, cerrar } = await arrancar('');
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   const salir = await fetch(`${base}/salir`, { headers: { cookie }, redirect: 'manual' });
   assert.equal(salir.headers.get('location'), '/entrar');
@@ -46,7 +46,7 @@ test('salir: instalación en la raíz', async () => {
 
 test('entrar: el destino también lleva la ruta', async () => {
   const { base, cerrar } = await arrancar('/remotemongo');
-  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   assert.equal(r.headers.get('location'), '/remotemongo/admin');
   await cerrar();
 });

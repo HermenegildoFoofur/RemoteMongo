@@ -15,7 +15,7 @@ const UA_ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
@@ -25,7 +25,7 @@ async function arrancar() {
   return { base, almacen, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
-const permisoUrl = (base) => `${base}/oauth/adela?scope=notas:rw&client_id=https://app.test&redirect_uri=https://app.test/notas/`;
+const permisoUrl = (base) => `${base}/oauth/herme?scope=notas:rw&client_id=https://app.test&redirect_uri=https://app.test/notas/`;
 
 test('dispositivo: la pantalla de permiso pide un nombre y lo propone', async () => {
   const { base, cerrar } = await arrancar();
@@ -39,7 +39,7 @@ test('dispositivo: la pantalla de permiso pide un nombre y lo propone', async ()
 test('dispositivo: si ya hay un Android, propone Android 2', async () => {
   const { base, almacen, cerrar } = await arrancar();
   await almacen.guardarToken({
-    token: 't1', usuario: 'adela', scope: 'notas:rw', app: 'https://app.test', dispositivo: 'Android',
+    token: 't1', usuario: 'herme', scope: 'notas:rw', app: 'https://app.test', dispositivo: 'Android',
   });
   const html = await (await fetch(permisoUrl(base), { headers: { 'user-agent': UA_ANDROID } })).text();
   assert.match(html, /value="Android 2"/);
@@ -48,20 +48,20 @@ test('dispositivo: si ya hay un Android, propone Android 2', async () => {
 
 test('dispositivo: sin nombre no se concede el permiso', async () => {
   const { base, almacen, cerrar } = await arrancar();
-  const r = await fetch(`${base}/oauth/adela`, {
+  const r = await fetch(`${base}/oauth/herme`, {
     ...formulario({
       clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'https://app.test',
     }),
     redirect: 'manual',
   });
   assert.equal(r.status, 400);
-  assert.equal((await almacen.listarTokens('adela')).length, 0);
+  assert.equal((await almacen.listarTokens('herme')).length, 0);
   await cerrar();
 });
 
 test('dispositivo: con nombre se guarda y sale en el panel', async () => {
   const { base, almacen, cerrar } = await arrancar();
-  const r = await fetch(`${base}/oauth/adela`, {
+  const r = await fetch(`${base}/oauth/herme`, {
     ...formulario({
       clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'https://app.test',
       dispositivo: 'Móvil de casa',
@@ -69,10 +69,10 @@ test('dispositivo: con nombre se guarda y sale en el panel', async () => {
     redirect: 'manual',
   });
   assert.equal(r.status, 302);
-  const tokens = await almacen.listarTokens('adela');
+  const tokens = await almacen.listarTokens('herme');
   assert.equal(tokens[0].dispositivo, 'Móvil de casa');
 
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
 
   // el nombre viaja en los datos y la plantilla lo pinta
@@ -86,7 +86,7 @@ test('dispositivo: con nombre se guarda y sale en el panel', async () => {
 test('dispositivo: dos dispositivos de la misma app, cada uno con su nombre', async () => {
   const { base, almacen, cerrar } = await arrancar();
   for (const nombre of ['Móvil', 'Portátil']) {
-    await fetch(`${base}/oauth/adela`, {
+    await fetch(`${base}/oauth/herme`, {
       ...formulario({
         clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'https://app.test',
         dispositivo: nombre,
@@ -94,7 +94,7 @@ test('dispositivo: dos dispositivos de la misma app, cada uno con su nombre', as
       redirect: 'manual',
     });
   }
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
   const app = datos.espacios[0].apps[0];

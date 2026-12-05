@@ -14,7 +14,7 @@ const formulario = (campos) => ({
 async function arrancar(rutaBase = '') {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'usuario' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'usuario' });
   const servidor = crearServidor({
     almacen,
     config: {
@@ -34,14 +34,14 @@ const conBase = (html, ruta) => {
 
 test('permiso: estilos y formulario con la instalación en una subruta', async () => {
   const { base, cerrar } = await arrancar('/remotemongo');
-  const url = `${base}/remotemongo/oauth/adela?scope=quemo:rw&client_id=quemo`;
+  const url = `${base}/remotemongo/oauth/herme?scope=quemo:rw&client_id=quemo`;
   const html = await (await fetch(url)).text();
 
   assert.match(html, /<base href="\/remotemongo\/">/);
-  assert.match(html, /href="tailwind.css"/);
+  assert.match(html, /href="tailwind\.css(\?v=[^"]*)?"/);
 
   const accion = conBase(html, html.match(/action="([^"]+)"/)[1]);
-  assert.equal(accion, '/remotemongo/oauth/adela');
+  assert.equal(accion, '/remotemongo/oauth/herme');
   assert.equal(conBase(html, 'tailwind.css'), '/remotemongo/tailwind.css',
     'los estilos apuntan a la raíz de la instalación');
 
@@ -55,11 +55,11 @@ test('permiso: estilos y formulario con la instalación en una subruta', async (
 
 test('permiso: instalación en la raíz del host', async () => {
   const { base, cerrar } = await arrancar('');
-  const url = `${base}/oauth/adela?scope=quemo:rw&client_id=quemo`;
+  const url = `${base}/oauth/herme?scope=quemo:rw&client_id=quemo`;
   const html = await (await fetch(url)).text();
 
   assert.match(html, /<base href="\/">/);
-  assert.equal(conBase(html, html.match(/action="([^"]+)"/)[1]), '/oauth/adela');
+  assert.equal(conBase(html, html.match(/action="([^"]+)"/)[1]), '/oauth/herme');
   assert.equal(conBase(html, 'tailwind.css'), '/tailwind.css');
   await cerrar();
 });

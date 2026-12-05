@@ -16,8 +16,8 @@ const puntos = Array.from({ length: 40 }, (_, i) => ({ lat: 39.4 + i / 1000, lon
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'usuario' });
-  await almacen.crearEspacio('adela', 'trabajo');
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'usuario' });
+  await almacen.crearEspacio('herme', 'trabajo');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '/rm' },
@@ -25,13 +25,13 @@ async function arrancar() {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}/rm`;
 
-  await almacen.escribir('adela', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
-  await almacen.escribir('adela', 'quemo/actividad.json', JSON.stringify({ km: 3.25, minutos: 13, puntos }), 'application/json');
-  await almacen.escribir('adela', 'notas/idea.md', '# idea', 'text/markdown');
-  await almacen.escribir('adela', 'roto.bin', Buffer.from([0xff, 0xfe, 0x80, 0x81, 0x82, 0x83]), 'application/octet-stream');
-  await almacen.escribir('adela+trabajo', 'quemo/ruta.gpx', '<gpx/>', 'application/gpx+xml');
+  await almacen.escribir('herme', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
+  await almacen.escribir('herme', 'quemo/actividad.json', JSON.stringify({ km: 3.25, minutos: 13, puntos }), 'application/json');
+  await almacen.escribir('herme', 'notas/idea.md', '# idea', 'text/markdown');
+  await almacen.escribir('herme', 'roto.bin', Buffer.from([0xff, 0xfe, 0x80, 0x81, 0x82, 0x83]), 'application/octet-stream');
+  await almacen.escribir('herme+trabajo', 'quemo/ruta.gpx', '<gpx/>', 'application/gpx+xml');
 
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
@@ -97,7 +97,7 @@ test('documento: pestaña de vista y pestaña de JSON editable', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const html = await (await fetch(`${base}/panel/datos/ver?ruta=quemo%2Fajustes.json`, { headers: { cookie } })).text();
   assert.match(html, /data-panel="vista"/);
-  assert.match(html, /data-panel="json"/);
+  assert.match(html, /data-panel="datos"/);
   assert.match(html, /JSON \(editable\)/);
   assert.match(html, /name="texto"/);
   assert.match(html, /Guardar cambios/);

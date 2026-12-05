@@ -14,16 +14,16 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   await almacen.crearUsuario({ usuario: 'otra', hash: hashClave('otra-contrasena', sal), sal, rol: 'usuario' });
-  await almacen.guardarToken({ token: 'viejo', usuario: 'adela', scope: 'notas:rw', app: 'quemo-burbuja' });
+  await almacen.guardarToken({ token: 'viejo', usuario: 'herme', scope: 'notas:rw', app: 'quemo-burbuja' });
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
-  const entrar = async (usuario = 'adela', clave = 'contrasena-larga') => {
+  const entrar = async (usuario = 'herme', clave = 'contrasena-larga') => {
     const r = await fetch(`${base}/entrar`, { ...formulario({ usuario, clave }), redirect: 'manual' });
     return (r.headers.get('set-cookie') || '').split(';')[0];
   };
@@ -33,8 +33,8 @@ async function arrancar() {
 test('renombrar: una conexión antigua se puede nombrar', async () => {
   const { base, almacen, entrar, cerrar } = await arrancar();
   const cookie = await entrar();
-  const id = (await almacen.listarTokens('adela'))[0].id;
-  assert.equal((await almacen.listarTokens('adela'))[0].dispositivo, '');
+  const id = (await almacen.listarTokens('herme'))[0].id;
+  assert.equal((await almacen.listarTokens('herme'))[0].dispositivo, '');
 
   const r = await fetch(`${base}/panel/renombrar`, {
     ...formulario({ id, nombre: 'Móvil de casa' }),
@@ -42,7 +42,7 @@ test('renombrar: una conexión antigua se puede nombrar', async () => {
     redirect: 'manual',
   });
   assert.equal(r.status, 302);
-  assert.equal((await almacen.listarTokens('adela'))[0].dispositivo, 'Móvil de casa');
+  assert.equal((await almacen.listarTokens('herme'))[0].dispositivo, 'Móvil de casa');
 
   // y sale en los datos del panel
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
@@ -53,7 +53,7 @@ test('renombrar: una conexión antigua se puede nombrar', async () => {
 
 test('renombrar: no se toca la conexión de otra cuenta', async () => {
   const { base, almacen, entrar, cerrar } = await arrancar();
-  const id = (await almacen.listarTokens('adela'))[0].id;
+  const id = (await almacen.listarTokens('herme'))[0].id;
   const cookie = await entrar('otra', 'otra-contrasena');
 
   await fetch(`${base}/panel/renombrar`, {
@@ -61,7 +61,7 @@ test('renombrar: no se toca la conexión de otra cuenta', async () => {
     headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
     redirect: 'manual',
   });
-  assert.equal((await almacen.listarTokens('adela'))[0].dispositivo, '');
+  assert.equal((await almacen.listarTokens('herme'))[0].dispositivo, '');
   await cerrar();
 });
 

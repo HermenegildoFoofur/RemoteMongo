@@ -33,25 +33,25 @@ test('mezcla: si alguno no es JSON no se toca', () => {
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
-  await almacen.crearEspacio('adela', 'andando');
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearEspacio('herme', 'andando');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
 test('apps: la lista sale por app, con sus almacenes', async () => {
   const { base, almacen, cookie, cerrar } = await arrancar();
-  await almacen.escribir('adela', 'quemo/actividades/1.json', '{"km":3}', 'application/json');
-  await almacen.escribir('adela', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
-  await almacen.escribir('adela+andando', 'quemo/actividades/2.json', '{"km":5}', 'application/json');
-  await almacen.escribir('adela', 'notas/a.json', '{"n":1}', 'application/json');
+  await almacen.escribir('herme', 'quemo/actividades/1.json', '{"km":3}', 'application/json');
+  await almacen.escribir('herme', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
+  await almacen.escribir('herme+andando', 'quemo/actividades/2.json', '{"km":5}', 'application/json');
+  await almacen.escribir('herme', 'notas/a.json', '{"n":1}', 'application/json');
 
   const panel = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
   const quemo = panel.carpetas.find((c) => c.carpeta === 'quemo');
@@ -68,8 +68,8 @@ test('apps: la lista sale por app, con sus almacenes', async () => {
 
 test('apps: fusionar dos almacenes une los documentos', async () => {
   const { base, almacen, cookie, cerrar } = await arrancar();
-  await almacen.escribir('adela+andando', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
-  await almacen.escribir('adela', 'quemo/ajustes.json', '{"peso":80,"tema":"oscuro"}', 'application/json');
+  await almacen.escribir('herme+andando', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
+  await almacen.escribir('herme', 'quemo/ajustes.json', '{"peso":80,"tema":"oscuro"}', 'application/json');
 
   const r = await fetch(`${base}/panel/app/mover`, {
     ...formulario({ app: 'quemo', origen: 'andando', destino: '', modo: 'fusionar' }),
@@ -77,17 +77,17 @@ test('apps: fusionar dos almacenes une los documentos', async () => {
     redirect: 'manual',
   });
   assert.equal(r.status, 200);
-  const fusionado = JSON.parse((await almacen.leer('adela', 'quemo/ajustes.json')).cuerpo.toString());
+  const fusionado = JSON.parse((await almacen.leer('herme', 'quemo/ajustes.json')).cuerpo.toString());
   assert.equal(fusionado.peso, 80, 'manda el destino');
   assert.equal(fusionado.tema, 'oscuro');
-  assert.ok(await almacen.leer('adela+andando', 'quemo/ajustes.json'), 'fusionar no borra el origen');
+  assert.ok(await almacen.leer('herme+andando', 'quemo/ajustes.json'), 'fusionar no borra el origen');
   await cerrar();
 });
 
 test('apps: mover se lleva los documentos y vacía el origen', async () => {
   const { base, almacen, cookie, cerrar } = await arrancar();
-  await almacen.escribir('adela+andando', 'quemo/actividades/1.json', '{"km":3}', 'application/json');
-  await almacen.escribir('adela+andando', 'quemo/actividades/2.json', '{"km":5}', 'application/json');
+  await almacen.escribir('herme+andando', 'quemo/actividades/1.json', '{"km":3}', 'application/json');
+  await almacen.escribir('herme+andando', 'quemo/actividades/2.json', '{"km":5}', 'application/json');
 
   const r = await fetch(`${base}/panel/app/mover`, {
     ...formulario({ app: 'quemo', origen: 'andando', destino: '', modo: 'mover' }),
@@ -95,21 +95,21 @@ test('apps: mover se lleva los documentos y vacía el origen', async () => {
     redirect: 'manual',
   });
   assert.equal(r.status, 200);
-  assert.ok(await almacen.leer('adela', 'quemo/actividades/1.json'));
-  assert.ok(await almacen.leer('adela', 'quemo/actividades/2.json'));
-  assert.equal(await almacen.leer('adela+andando', 'quemo/actividades/1.json'), null);
+  assert.ok(await almacen.leer('herme', 'quemo/actividades/1.json'));
+  assert.ok(await almacen.leer('herme', 'quemo/actividades/2.json'));
+  assert.equal(await almacen.leer('herme+andando', 'quemo/actividades/1.json'), null);
   await cerrar();
 });
 
 test('apps: mismo origen y destino no hace nada', async () => {
   const { base, almacen, cookie, cerrar } = await arrancar();
-  await almacen.escribir('adela', 'quemo/a.json', '{"x":1}', 'application/json');
+  await almacen.escribir('herme', 'quemo/a.json', '{"x":1}', 'application/json');
   const r = await fetch(`${base}/panel/app/mover`, {
     ...formulario({ app: 'quemo', origen: '', destino: '', modo: 'mover' }),
     headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
     redirect: 'manual',
   });
   assert.equal(r.status, 302);
-  assert.ok(await almacen.leer('adela', 'quemo/a.json'));
+  assert.ok(await almacen.leer('herme', 'quemo/a.json'));
   await cerrar();
 });

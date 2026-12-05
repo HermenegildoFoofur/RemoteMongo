@@ -23,7 +23,7 @@ async function arrancar() {
   return { base, almacen, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
-async function cuenta(base, almacen, usuario = 'adela', clave = 'contrasena-larga') {
+async function cuenta(base, almacen, usuario = 'herme', clave = 'contrasena-larga') {
   await fetch(`${base}/alta`, formulario({ usuario, clave }));
   const sal = crearSal();
   await almacen.crearUsuario({ usuario, hash: hashClave(clave, sal), sal, rol: 'usuario' });
@@ -33,10 +33,10 @@ test('recuperación: el enlace cambia la contraseña y no sirve dos veces', asyn
   const { base, almacen, cerrar } = await arrancar();
   await cuenta(base, almacen, 'jefa');
   // se borra la cuenta anterior para que quede la de la prueba
-  await fetch(`${base}/alta`, formulario({ usuario: 'adela', clave: 'vieja-contraseña' }));
+  await fetch(`${base}/alta`, formulario({ usuario: 'herme', clave: 'vieja-contraseña' }));
 
   const token = 'enlace-de-prueba';
-  await almacen.guardarRecuperacion({ token, usuario: 'adela', caduca: new Date(Date.now() + 60000) });
+  await almacen.guardarRecuperacion({ token, usuario: 'herme', caduca: new Date(Date.now() + 60000) });
 
   // el formulario se sirve con el código
   const pantalla = await fetch(`${base}/recuperar?t=${token}`);
@@ -54,7 +54,7 @@ test('recuperación: el enlace cambia la contraseña y no sirve dos veces', asyn
   assert.equal(bien.status, 302);
   assert.match(bien.headers.get('location'), /entrar\?aviso=/);
 
-  const cuentaAhora = await almacen.usuario('adela');
+  const cuentaAhora = await almacen.usuario('herme');
   assert.equal(claveCorrecta('nueva-larga', cuentaAhora), true, 'la contraseña nueva entra');
   assert.equal(claveCorrecta('vieja-contraseña', cuentaAhora), false, 'la vieja ya no');
 
@@ -66,16 +66,16 @@ test('recuperación: el enlace cambia la contraseña y no sirve dos veces', asyn
 
 test('recuperación: un enlace caducado no cambia nada', async () => {
   const { base, almacen, cerrar } = await arrancar();
-  await fetch(`${base}/alta`, formulario({ usuario: 'adela', clave: 'contrasena-larga' }));
+  await fetch(`${base}/alta`, formulario({ usuario: 'herme', clave: 'contrasena-larga' }));
 
   await almacen.guardarRecuperacion({
-    token: 'caducado', usuario: 'adela', caduca: new Date(Date.now() - 1000),
+    token: 'caducado', usuario: 'herme', caduca: new Date(Date.now() - 1000),
   });
 
   const r = await fetch(`${base}/recuperar`, formulario({ t: 'caducado', clave: 'nueva-larga', clave2: 'nueva-larga' }));
   assert.equal(r.status, 400);
   assert.match(await r.text(), /caducado/i);
-  assert.equal(claveCorrecta('contrasena-larga', await almacen.usuario('adela')), true);
+  assert.equal(claveCorrecta('contrasena-larga', await almacen.usuario('herme')), true);
   await cerrar();
 });
 

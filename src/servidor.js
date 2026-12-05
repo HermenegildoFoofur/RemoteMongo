@@ -23,7 +23,8 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, appDatos, appDetalle, appDocumentos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar, grupos as paginaGrupos,
+  alta, appDatos, appDetalle, appDocumentos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
   passkeys as paginaPasskeys, permiso, recuperar, SCRIPT_PASSKEY,
@@ -35,6 +36,9 @@ const VERSION = (() => {
   try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
   catch { return 'desconocida'; }
 })();
+
+/* el CSS se pide con la versión, para no servir una hoja vieja desde la caché */
+ponerVersionCss(VERSION);
 
 const CABECERAS_CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -718,7 +722,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       /* --------------------------------------------------------------- almacén */
       if (camino.startsWith('/storage/')) {
-        /* Barra doble: `/storage/adela//quemo/…` es lo mismo que `/storage/adela/quemo/…`.
+        /* Barra doble: `/storage/herme//quemo/…` es lo mismo que `/storage/herme/quemo/…`.
            La biblioteca de remoteStorage une la dirección del almacén (que trae `/` final)
            con la ruta, y el cliente se quedaba con la ruta `/quemo/…` (con barra delante), así
            que el listado salía vacío aunque los ficheros estuvieran ahí. */
@@ -1389,11 +1393,38 @@ if (camino === '/panel/app') {
         const fallo = codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
+        /* Algunas apps guardan la imagen entera como data: URI dentro del documento. */
+        const dataUri = /^data:[a-z]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(texto.trim())
+          ? texto.trim() : '';
         return respuesta(res, 200, documento({
-          ruta: rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado,
-          binario: !esTexto && !cifrado, tamano: cuerpo.length, error: fallo,
+          ruta: rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado, dataUri,
+          binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
+      }
+
+      /* Sustituir el contenido por un archivo: el navegador manda los bytes tal cual. */
+      if (camino === '/panel/datos/sustituir' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const rutaDoc = String(url.searchParams.get('ruta') || '').trim().replace(/^\/+/, '');
+        if (!rutaDoc || rutaDoc.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(rutaDoc)) {
+          return json(res, 400, { error: 'ruta' });
+        }
+        const tipo = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
+        let cuerpo;
+        try {
+          cuerpo = await leerCuerpo(req, 25 * 1024 * 1024);
+        } catch {
+          return json(res, 413, { error: 'no cabe: máximo 25 MB por archivo' });
+        }
+        const r = await almacen.escribir(dir, rutaDoc, cuerpo, tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
+        if (r && r.conflicto === 'cuota') return json(res, 413, { error: 'cuota: pasarías del espacio de la cuenta' });
+        const ver = `/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}`;
+        return redirigir(res, ruta(ver));
       }
 
       if (camino === '/panel/datos/guardar' && req.method === 'POST') {

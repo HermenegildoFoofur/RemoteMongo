@@ -14,17 +14,17 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
-  await almacen.guardarToken({ token: 't1', usuario: 'adela', scope: 'quemo:rw', app: 'https://ejemplo.test' });
-  await almacen.guardarToken({ token: 't2', usuario: 'adela', scope: 'quemo:rw', app: 'https://ejemplo.test' });
-  await almacen.escribir('adela', 'quemo/a.json', '{"a":1}', 'application/json');
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.guardarToken({ token: 't1', usuario: 'herme', scope: 'quemo:rw', app: 'https://ejemplo.test' });
+  await almacen.guardarToken({ token: 't2', usuario: 'herme', scope: 'quemo:rw', app: 'https://ejemplo.test' });
+  await almacen.escribir('herme', 'quemo/a.json', '{"a":1}', 'application/json');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '/rm' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}/rm`;
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }

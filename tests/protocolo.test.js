@@ -16,7 +16,7 @@ async function arrancar() {
   return { servidor, almacen, base, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
-async function cuenta(base, almacen, usuario = 'adela') {
+async function cuenta(base, almacen, usuario = 'herme') {
   const r = await fetch(`${base}/alta`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -46,12 +46,12 @@ test('scopes: quemo:rw da lectura y escritura solo en quemo', () => {
 test('webfinger: dice dónde está el almacén de una cuenta', async () => {
   const { base, almacen, cerrar } = await arrancar();
   await cuenta(base, almacen);
-  const r = await fetch(`${base}/.well-known/webfinger?resource=acct:adela@${config.dominio}`);
+  const r = await fetch(`${base}/.well-known/webfinger?resource=acct:herme@${config.dominio}`);
   assert.equal(r.status, 200);
   const datos = await r.json();
   const enlace = datos.links.find((l) => l.rel === 'remoteStorage');
   assert.ok(enlace, 'tiene que haber un enlace remoteStorage');
-  assert.match(enlace.href, /\/storage\/adela\/$/);
+  assert.match(enlace.href, /\/storage\/herme\/$/);
   await cerrar();
 });
 
@@ -65,11 +65,11 @@ test('webfinger: 404 si la cuenta no existe', async () => {
 test('almacén: escribir, leer, listar, borrar y ETags', async () => {
   const { base, almacen, cerrar } = await arrancar();
   await cuenta(base, almacen);
-  const t = await token(almacen, 'adela', 'quemo:rw');
+  const t = await token(almacen, 'herme', 'quemo:rw');
   const cab = { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' };
 
   // PUT
-  let r = await fetch(`${base}/storage/adela/quemo/2026-11-19.json`, {
+  let r = await fetch(`${base}/storage/herme/quemo/2026-11-19.json`, {
     method: 'PUT', headers: cab, body: JSON.stringify({ km: 6.88 }),
   });
   assert.equal(r.status, 200);
@@ -77,28 +77,28 @@ test('almacén: escribir, leer, listar, borrar y ETags', async () => {
   assert.ok(etag, 'tiene que devolver ETag');
 
   // GET
-  r = await fetch(`${base}/storage/adela/quemo/2026-11-19.json`, { headers: cab });
+  r = await fetch(`${base}/storage/herme/quemo/2026-11-19.json`, { headers: cab });
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { km: 6.88 });
   assert.equal(r.headers.get('etag'), etag);
 
   // PUT con If-Match viejo → 412
-  r = await fetch(`${base}/storage/adela/quemo/2026-11-19.json`, {
+  r = await fetch(`${base}/storage/herme/quemo/2026-11-19.json`, {
     method: 'PUT', headers: { ...cab, 'If-Match': '"otro"' }, body: '{}',
   });
   assert.equal(r.status, 412);
 
   // listado de carpeta
-  r = await fetch(`${base}/storage/adela/quemo/`, { headers: cab });
+  r = await fetch(`${base}/storage/herme/quemo/`, { headers: cab });
   assert.equal(r.status, 200);
   const listado = await r.json();
   assert.deepEqual(Object.keys(listado.items), ['2026-11-19.json']);
   assert.equal(listado.items['2026-11-19.json'].ETag, etag);
 
   // DELETE
-  r = await fetch(`${base}/storage/adela/quemo/2026-11-19.json`, { method: 'DELETE', headers: cab });
+  r = await fetch(`${base}/storage/herme/quemo/2026-11-19.json`, { method: 'DELETE', headers: cab });
   assert.equal(r.status, 200);
-  r = await fetch(`${base}/storage/adela/quemo/2026-11-19.json`, { headers: cab });
+  r = await fetch(`${base}/storage/herme/quemo/2026-11-19.json`, { headers: cab });
   assert.equal(r.status, 404);
   await cerrar();
 });
@@ -106,13 +106,13 @@ test('almacén: escribir, leer, listar, borrar y ETags', async () => {
 test('permisos: el token de una app no sale de su carpeta', async () => {
   const { base, almacen, cerrar } = await arrancar();
   await cuenta(base, almacen);
-  const t = await token(almacen, 'adela', 'quemo:rw');
-  const r = await fetch(`${base}/storage/adela/secreto/x.json`, {
+  const t = await token(almacen, 'herme', 'quemo:rw');
+  const r = await fetch(`${base}/storage/herme/secreto/x.json`, {
     method: 'PUT', headers: { Authorization: `Bearer ${t}` }, body: 'hola',
   });
   assert.equal(r.status, 403);
   // y sin token, 401
-  const sin = await fetch(`${base}/storage/adela/quemo/x.json`);
+  const sin = await fetch(`${base}/storage/herme/quemo/x.json`);
   assert.equal(sin.status, 401);
   await cerrar();
 });
@@ -125,7 +125,7 @@ test('oauth PKCE: permiso → código → token que funciona', async () => {
   const reto = createHash('sha256').update(verifier).digest('base64url');
   const destino = 'https://app.test/callback';
 
-  const r = await fetch(`${base}/oauth/adela`, {
+  const r = await fetch(`${base}/oauth/herme`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -147,7 +147,7 @@ test('oauth PKCE: permiso → código → token que funciona', async () => {
   const { access_token: tokenFinal, scope } = await intercambio.json();
   assert.equal(scope, 'quemo:rw');
 
-  const uso = await fetch(`${base}/storage/adela/quemo/nota.txt`, {
+  const uso = await fetch(`${base}/storage/herme/quemo/nota.txt`, {
     method: 'PUT', headers: { Authorization: `Bearer ${tokenFinal}` }, body: 'con el token nuevo',
   });
   assert.equal(uso.status, 200);

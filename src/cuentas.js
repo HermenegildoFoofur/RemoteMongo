@@ -21,7 +21,7 @@ export function claveCorrecta(clave, usuario) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Una dirección puede llevar almacén: «adela+trabajo» → cuenta adela, almacén trabajo. */
+/** Una dirección puede llevar almacén: «herme+trabajo» → cuenta herme, almacén trabajo. */
 export function partirDireccion(direccion) {
   const limpio = String(direccion || '').toLowerCase();
   const i = limpio.indexOf('+');
@@ -39,7 +39,7 @@ export function espacioValido(nombre) {
   return /^[a-z0-9][a-z0-9._-]{0,31}$/.test(String(nombre || '').toLowerCase());
 }
 
-/** Valida una dirección completa: «adela» o «adela+trabajo». */
+/** Valida una dirección completa: «herme» o «herme+trabajo». */
 export function direccionValida(valor) {
   const { cuenta, espacio } = partirDireccion(valor);
   if (!usuarioValido(cuenta)) return false;

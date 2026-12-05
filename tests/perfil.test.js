@@ -14,9 +14,9 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   await almacen.crearUsuario({ usuario: 'otra', hash: hashClave('otra-contrasena', sal), sal, rol: 'usuario' });
-  await almacen.crearEspacio('adela', 'trabajo');
+  await almacen.crearEspacio('herme', 'trabajo');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '/rm' },
@@ -24,15 +24,15 @@ async function arrancar() {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}/rm`;
 
-  // adela tiene dos apps: una con nombre feo (URL) y otra normal
-  await almacen.guardarToken({ token: 't1', usuario: 'adela', scope: 'quemo:rw', app: 'https://hermenegildohome.tail0b719f.ts.net' });
-  await almacen.guardarToken({ token: 't2', usuario: 'adela', scope: 'notas:rw', app: 'notas' });
-  await almacen.escribir('adela', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
-  await almacen.escribir('adela', 'notas/idea.json', '{"nota":"hola"}', 'application/json');
-  await almacen.escribir('adela+trabajo', 'quemo/ruta.json', '{"km":1}', 'application/json');
+  // herme tiene dos apps: una con nombre feo (URL) y otra normal
+  await almacen.guardarToken({ token: 't1', usuario: 'herme', scope: 'quemo:rw', app: 'https://hermenegildohome.tail0b719f.ts.net' });
+  await almacen.guardarToken({ token: 't2', usuario: 'herme', scope: 'notas:rw', app: 'notas' });
+  await almacen.escribir('herme', 'quemo/ajustes.json', '{"peso":85}', 'application/json');
+  await almacen.escribir('herme', 'notas/idea.json', '{"nota":"hola"}', 'application/json');
+  await almacen.escribir('herme+trabajo', 'quemo/ruta.json', '{"km":1}', 'application/json');
   await almacen.escribir('otra', 'quemo/secreto.json', '{"mio":true}', 'application/json');
 
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
@@ -66,13 +66,13 @@ test('exportar: un JSON con todo lo mío y nada de los demás', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const r = await fetch(`${base}/panel/exportar`, { headers: { cookie } });
   assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-disposition'), /attachment; filename="remotemongo-adela-\d{4}-\d{2}-\d{2}\.json"/);
+  assert.match(r.headers.get('content-disposition'), /attachment; filename="remotemongo-herme-\d{4}-\d{2}-\d{2}\.json"/);
 
   const copia = await r.json();
-  assert.equal(copia.usuario, 'adela');
+  assert.equal(copia.usuario, 'herme');
   assert.equal(copia.almacenes.length, 2, 'por defecto y trabajo');
 
-  const porDefecto = copia.almacenes.find((a) => a.almacen === 'adela');
+  const porDefecto = copia.almacenes.find((a) => a.almacen === 'herme');
   const rutas = porDefecto.documentos.map((d) => d.ruta).sort();
   assert.deepEqual(rutas, ['notas/idea.json', 'quemo/ajustes.json']);
 

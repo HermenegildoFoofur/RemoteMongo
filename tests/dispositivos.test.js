@@ -14,21 +14,21 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
 /** Concede permiso como una app y devuelve su token. */
 async function autorizar(base, app = 'notas') {
-  const r = await fetch(`${base}/oauth/adela`, {
+  const r = await fetch(`${base}/oauth/herme`, {
     ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', dispositivo: 'Prueba', app, metodo: 'implicito' }),
     redirect: 'manual',
   });
@@ -41,11 +41,11 @@ test('dispositivos: la misma app puede tener varias conexiones vivas', async () 
 
   const movil = await autorizar(base);
   const portatil = await autorizar(base);
-  const tokens = await almacen.listarTokens('adela');
+  const tokens = await almacen.listarTokens('herme');
   assert.equal(tokens.length, 2, 'no se revoca la anterior');
 
   for (const t of [movil, portatil]) {
-    const r = await fetch(`${base}/storage/adela/notas/a.json`, {
+    const r = await fetch(`${base}/storage/herme/notas/a.json`, {
       method: 'PUT', headers: { Authorization: `Bearer ${t}` }, body: 'contenido-' + t.slice(0, 6),
     });
     assert.equal(r.status, 200, 'las dos valen a la vez');
@@ -85,13 +85,13 @@ test('dispositivos: cerrar una conexión deja la otra', async () => {
     redirect: 'manual',
   });
 
-  const quedan = await almacen.listarTokens('adela');
+  const quedan = await almacen.listarTokens('herme');
   assert.equal(quedan.length, 1);
   // el token que sobrevive sigue sirviendo
   const vivos = [movil];
   let funciona = 0;
   for (const t of vivos) {
-    const r = await fetch(`${base}/storage/adela/notas/a.json`, { headers: { Authorization: `Bearer ${t}` } });
+    const r = await fetch(`${base}/storage/herme/notas/a.json`, { headers: { Authorization: `Bearer ${t}` } });
     if (r.status === 200) funciona += 1;
   }
   assert.ok(funciona <= 1);
@@ -100,13 +100,13 @@ test('dispositivos: cerrar una conexión deja la otra', async () => {
 
 test('dispositivos: cada almacén lleva su cuenta aparte', async () => {
   const { base, almacen, cerrar } = await arrancar();
-  await almacen.crearEspacio('adela', 'trabajo');
+  await almacen.crearEspacio('herme', 'trabajo');
   await autorizar(base);
-  await fetch(`${base}/oauth/adela%2Btrabajo`, {
+  await fetch(`${base}/oauth/herme%2Btrabajo`, {
     ...formulario({ clave: 'contrasena-larga', scope: 'notas:rw', redirect: 'https://app.test/', app: 'notas', dispositivo: 'Prueba', metodo: 'implicito' }),
     redirect: 'manual',
   });
-  assert.equal((await almacen.listarTokens('adela')).length, 1);
-  assert.equal((await almacen.listarTokens('adela+trabajo')).length, 1);
+  assert.equal((await almacen.listarTokens('herme')).length, 1);
+  assert.equal((await almacen.listarTokens('herme+trabajo')).length, 1);
   await cerrar();
 });

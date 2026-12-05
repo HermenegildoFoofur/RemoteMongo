@@ -17,7 +17,7 @@ const formulario = (campos) => ({
   body: new URLSearchParams(campos),
 });
 
-const SECRETO = 'RECORRIDO-PRIVADO-DE-ADELA';
+const SECRETO = 'RECORRIDO-PRIVADO-DE-EJEMPLO';
 
 test('cifrador: ida y vuelta, y lo guardado no lleva el texto dentro', () => {
   const c = crearCifrador(nuevaClave());
@@ -56,22 +56,22 @@ test('cifrador: clave de tamaño equivocado se rechaza al arrancar', () => {
 
 test('almacén: lo guardado está cifrado y se lee en claro (también el respaldo)', async () => {
   const almacen = await AlmacenMemoria.preparar(crearCifrador(nuevaClave()));
-  await almacen.escribir('adela', 'quemo/a.json', Buffer.from(SECRETO), 'application/json');
+  await almacen.escribir('herme', 'quemo/a.json', Buffer.from(SECRETO), 'application/json');
 
   const guardado = [...almacen.docs.values()][0].cuerpo;
   assert.ok(!guardado.toString('latin1').includes(SECRETO), 'en el almacén no puede estar el texto');
   assert.equal(guardado[0], 1);
 
-  const leido = await almacen.leer('adela', 'quemo/a.json');
+  const leido = await almacen.leer('herme', 'quemo/a.json');
   assert.equal(leido.cuerpo.toString(), SECRETO);
 
-  const copia = await almacen.todoDe('adela');
+  const copia = await almacen.todoDe('herme');
   assert.equal(Buffer.from(copia[0].contenido, 'base64').toString(), SECRETO, 'el respaldo va en claro');
 });
 
 test('tokens: solo se guarda la huella, nunca el token', async () => {
   const almacen = await AlmacenMemoria.preparar();
-  const id = await almacen.guardarToken({ token: 'token-de-la-app', usuario: 'adela', scope: 'quemo:rw', app: 'quemo' });
+  const id = await almacen.guardarToken({ token: 'token-de-la-app', usuario: 'herme', scope: 'quemo:rw', app: 'quemo' });
 
   const guardado = [...almacen.tokens.values()][0];
   assert.equal(guardado.token, undefined, 'el token en claro no se guarda');
@@ -79,11 +79,11 @@ test('tokens: solo se guarda la huella, nunca el token', async () => {
 
   assert.ok(await almacen.token('token-de-la-app'), 'el token sigue sirviendo para entrar');
 
-  const lista = await almacen.listarTokens('adela');
+  const lista = await almacen.listarTokens('herme');
   assert.equal(lista[0].token, undefined);
   assert.equal(lista[0].id, id);
 
-  assert.equal(await almacen.revocarToken('adela', id), true);
+  assert.equal(await almacen.revocarToken('herme', id), true);
   assert.equal(await almacen.token('token-de-la-app'), null);
 });
 
@@ -93,17 +93,17 @@ test('web con cifrado: escribir, leer y descargar la copia', async () => {
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
 
-  const alta = await fetch(`${base}/alta`, formulario({ usuario: 'adela', clave: 'contrasena-larga' }));
+  const alta = await fetch(`${base}/alta`, formulario({ usuario: 'herme', clave: 'contrasena-larga' }));
   const cookie = (alta.headers.get('set-cookie') || '').split(';')[0];
 
-  await almacen.guardarToken({ token: 'tok1', usuario: 'adela', scope: 'quemo:rw', app: 'quemo' });
+  await almacen.guardarToken({ token: 'tok1', usuario: 'herme', scope: 'quemo:rw', app: 'quemo' });
 
-  const puesto = await fetch(`${base}/storage/adela/quemo/a.json`, {
+  const puesto = await fetch(`${base}/storage/herme/quemo/a.json`, {
     method: 'PUT', headers: { Authorization: 'Bearer tok1' }, body: SECRETO,
   });
   assert.equal(puesto.status, 200);
 
-  const leido = await fetch(`${base}/storage/adela/quemo/a.json`, { headers: { Authorization: 'Bearer tok1' } });
+  const leido = await fetch(`${base}/storage/herme/quemo/a.json`, { headers: { Authorization: 'Bearer tok1' } });
   assert.equal(await leido.text(), SECRETO);
 
   const visto = await (await fetch(`${base}/panel/datos/ver?ruta=quemo%2Fa.json`, { headers: { cookie } })).text();

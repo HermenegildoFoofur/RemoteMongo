@@ -14,7 +14,7 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   await almacen.crearUsuario({ usuario: 'hermano', hash: hashClave('otra-contrasena', sal), sal, rol: 'usuario' });
   await almacen.crearUsuario({ usuario: 'prima', hash: hashClave('tercera-clave', sal), sal, rol: 'usuario' });
   const servidor = crearServidor({
@@ -37,33 +37,33 @@ async function arrancar() {
 
 async function conGrupo() {
   const ctx = await arrancar();
-  const cookieAdela = await ctx.entrar('adela', 'contrasena-larga');
+  const cookieJefa = await ctx.entrar('herme', 'contrasena-larga');
   const cookieHermano = await ctx.entrar('hermano', 'otra-contrasena');
-  await ctx.post('/panel/grupo', cookieAdela, { grupo: 'familia' });
-  await ctx.post('/panel/grupo/miembro', cookieAdela, { grupo: 'familia', miembro: 'hermano', accion: 'dentro' });
-  return { ...ctx, cookieAdela, cookieHermano };
+  await ctx.post('/panel/grupo', cookieJefa, { grupo: 'familia' });
+  await ctx.post('/panel/grupo/miembro', cookieJefa, { grupo: 'familia', miembro: 'hermano', accion: 'dentro' });
+  return { ...ctx, cookieJefa, cookieHermano };
 }
 
 test('grupos: el nombre no puede ser el de una cuenta', async () => {
   const { post, almacen, entrar, cerrar } = await arrancar();
-  const cookie = await entrar('adela', 'contrasena-larga');
+  const cookie = await entrar('herme', 'contrasena-larga');
   assert.match((await post('/panel/grupo', cookie, { grupo: 'hermano' })).headers.get('location'), /aviso=ocupado/);
   assert.match((await post('/panel/grupo', cookie, { grupo: 'familia' })).headers.get('location'), /aviso=creado/);
-  assert.equal((await almacen.grupo('familia')).creador, 'adela');
+  assert.equal((await almacen.grupo('familia')).creador, 'herme');
   await cerrar();
 });
 
 test('grupos: los miembros solo los toca el creador', async () => {
   const { post, almacen, entrar, cerrar } = await arrancar();
-  const cookieAdela = await entrar('adela', 'contrasena-larga');
+  const cookieJefa = await entrar('herme', 'contrasena-larga');
   const cookieHermano = await entrar('hermano', 'otra-contrasena');
-  await post('/panel/grupo', cookieAdela, { grupo: 'familia' });
+  await post('/panel/grupo', cookieJefa, { grupo: 'familia' });
 
   await post('/panel/grupo/miembro', cookieHermano, { grupo: 'familia', miembro: 'hermano', accion: 'dentro' });
   assert.equal((await almacen.grupo('familia')).miembros.length, 1, 'quien no lo creó no se mete solo');
 
-  await post('/panel/grupo/miembro', cookieAdela, { grupo: 'familia', miembro: 'hermano', accion: 'dentro' });
-  assert.deepEqual((await almacen.grupo('familia')).miembros, ['adela', 'hermano']);
+  await post('/panel/grupo/miembro', cookieJefa, { grupo: 'familia', miembro: 'hermano', accion: 'dentro' });
+  assert.deepEqual((await almacen.grupo('familia')).miembros, ['herme', 'hermano']);
   await cerrar();
 });
 
@@ -75,28 +75,28 @@ test('grupos: cualquier miembro crea almacenes y todos pueden leer', async () =>
   const grupo = await almacen.grupo('familia');
   assert.equal(grupo.almacenes.viajes.creador, 'hermano');
   assert.deepEqual(grupo.almacenes.viajes.escritura, ['hermano']);
-  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'adela'), 'r', 'los demás leen');
+  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'herme'), 'r', 'los demás leen');
   assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'hermano'), 'rw');
   await cerrar();
 });
 
 test('grupos: el creador del almacén reparte la escritura', async () => {
-  const { post, almacen, cookieAdela, cookieHermano, cerrar } = await conGrupo();
+  const { post, almacen, cookieJefa, cookieHermano, cerrar } = await conGrupo();
   await post('/panel/grupo/espacio', cookieHermano, { grupo: 'familia', espacio: 'viajes' });
 
-  await post('/panel/grupo/escritura', cookieAdela, { grupo: 'familia', espacio: 'viajes', miembro: 'adela', si: '1' });
-  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'adela'), 'r', 'no es su almacén');
+  await post('/panel/grupo/escritura', cookieJefa, { grupo: 'familia', espacio: 'viajes', miembro: 'herme', si: '1' });
+  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'herme'), 'r', 'no es su almacén');
 
-  await post('/panel/grupo/escritura', cookieHermano, { grupo: 'familia', espacio: 'viajes', miembro: 'adela', si: '1' });
-  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'adela'), 'rw');
+  await post('/panel/grupo/escritura', cookieHermano, { grupo: 'familia', espacio: 'viajes', miembro: 'herme', si: '1' });
+  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'herme'), 'rw');
 
-  await post('/panel/grupo/escritura', cookieHermano, { grupo: 'familia', espacio: 'viajes', miembro: 'adela', si: '0' });
-  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'adela'), 'r');
+  await post('/panel/grupo/escritura', cookieHermano, { grupo: 'familia', espacio: 'viajes', miembro: 'herme', si: '0' });
+  assert.equal(await almacen.permisoEnAlmacen('familia', 'viajes', 'herme'), 'r');
   await cerrar();
 });
 
 test('grupos: permiso a una app según lo que puedas escribir en ese almacén', async () => {
-  const { base, almacen, post, cookieAdela, cookieHermano, cerrar } = await conGrupo();
+  const { base, almacen, post, cookieJefa, cookieHermano, cerrar } = await conGrupo();
   await post('/panel/grupo/espacio', cookieHermano, { grupo: 'familia', espacio: 'viajes' });
 
   const pedir = (cookie, scope, direccion) => fetch(`${base}/oauth/${direccion}`, {
@@ -105,8 +105,8 @@ test('grupos: permiso a una app según lo que puedas escribir en ese almacén', 
     redirect: 'manual',
   });
 
-  assert.equal((await pedir(cookieAdela, 'notas:rw', 'familia+viajes')).status, 403, 'lee pero no escribe');
-  assert.equal((await pedir(cookieAdela, 'notas:r', 'familia+viajes')).status, 302);
+  assert.equal((await pedir(cookieJefa, 'notas:rw', 'familia+viajes')).status, 403, 'lee pero no escribe');
+  assert.equal((await pedir(cookieJefa, 'notas:r', 'familia+viajes')).status, 302);
   assert.equal((await pedir(cookieHermano, 'notas:rw', 'familia+viajes')).status, 302);
   assert.equal((await almacen.listarTokens('familia+viajes')).length, 2);
   await cerrar();
@@ -128,29 +128,29 @@ test('grupos: sin ser miembro no se entra ni se ve', async () => {
 });
 
 test('grupos: los datos de cada almacén van aparte y se borran con el almacén', async () => {
-  const { post, almacen, cookieAdela, cookieHermano, cerrar } = await conGrupo();
+  const { post, almacen, cookieJefa, cookieHermano, cerrar } = await conGrupo();
   await post('/panel/grupo/espacio', cookieHermano, { grupo: 'familia', espacio: 'viajes' });
   await almacen.escribir('familia+viajes', 'notas/a.json', '{"x":1}', 'application/json');
-  await almacen.escribir('adela', 'notas/a.json', '{"y":2}', 'application/json');
+  await almacen.escribir('herme', 'notas/a.json', '{"y":2}', 'application/json');
 
   assert.ok(await almacen.leer('familia+viajes', 'notas/a.json'));
-  assert.equal(String((await almacen.leer('adela', 'notas/a.json')).cuerpo), '{"y":2}');
+  assert.equal(String((await almacen.leer('herme', 'notas/a.json')).cuerpo), '{"y":2}');
 
-  await post('/panel/grupo/almacen/borrar', cookieAdela, { grupo: 'familia', espacio: 'viajes' });
-  assert.ok((await almacen.grupo('familia')).almacenes.viajes, 'adela no lo creó');
+  await post('/panel/grupo/almacen/borrar', cookieJefa, { grupo: 'familia', espacio: 'viajes' });
+  assert.ok((await almacen.grupo('familia')).almacenes.viajes, 'herme no lo creó');
 
   await post('/panel/grupo/almacen/borrar', cookieHermano, { grupo: 'familia', espacio: 'viajes' });
   assert.equal((await almacen.grupo('familia')).almacenes.viajes, undefined);
   assert.equal(await almacen.leer('familia+viajes', 'notas/a.json'), null);
-  assert.ok(await almacen.leer('adela', 'notas/a.json'), 'la cuenta de adela sigue igual');
+  assert.ok(await almacen.leer('herme', 'notas/a.json'), 'la cuenta de herme sigue igual');
   await cerrar();
 });
 
 test('grupos: se ve en el panel con sus almacenes y su creador', async () => {
-  const { base, post, cookieAdela, cookieHermano, cerrar } = await conGrupo();
+  const { base, post, cookieJefa, cookieHermano, cerrar } = await conGrupo();
   await post('/panel/grupo/espacio', cookieHermano, { grupo: 'familia', espacio: 'viajes' });
 
-  const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieAdela } })).text();
+  const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
   assert.match(html, /familia\+viajes@datos\.test/);
   assert.match(html, /creado por hermano/);
   assert.match(html, /Quién puede escribir aquí/);

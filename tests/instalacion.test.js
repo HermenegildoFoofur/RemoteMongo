@@ -117,7 +117,7 @@ test('ruta de instalación: la web y la API viven donde diga el asistente', asyn
   assert.match(html, /href="salir"/);
   assert.match(html, /action="admin\/cuota"/);
   assert.match(html, /fetch\('api\/admin'/);
-  assert.match(html, /href="tailwind.css"/);
+  assert.match(html, /href="tailwind\.css(\?v=[^"]*)?"/);
 
   // la base es la raíz de la instalación y todo lo demás cuelga de ahí
   const baseDoc = new URL(html.match(/<base href="([^"]*)"/)[1], base).pathname;

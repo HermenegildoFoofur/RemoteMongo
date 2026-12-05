@@ -24,11 +24,11 @@ const config = {
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
   const servidor = crearServidor({ almacen, config: { ...config } });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}/rm`;
-  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const entrada = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (entrada.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
@@ -58,7 +58,7 @@ test('passkeys: una respuesta inventada no entra', async () => {
   const cookie = 'rm_reto=' + opciones.length; // reto inexistente
   const r = await enviarJson(`${base}/entrar/passkeys`, { respuesta: { id: 'inventada' } }, cookie);
   assert.ok([400, 401].includes(r.status));
-  assert.equal((await almacen.credencialesDe('adela')).length, 0);
+  assert.equal((await almacen.credencialesDe('herme')).length, 0);
   await cerrar();
 });
 
@@ -103,9 +103,9 @@ test('passkeys: la página vive en el panel y pide sesión', async () => {
 test('passkeys: la credencial se guarda, se usa y se borra', async () => {
   const { almacen, cerrar } = await arrancar();
   await almacen.guardarCredencial({
-    id: 'cred-1', usuario: 'adela', clavePublica: 'AAAA', contador: 0, transportes: ['internal'], nombre: 'Móvil',
+    id: 'cred-1', usuario: 'herme', clavePublica: 'AAAA', contador: 0, transportes: ['internal'], nombre: 'Móvil',
   });
-  const suyas = await almacen.credencialesDe('adela');
+  const suyas = await almacen.credencialesDe('herme');
   assert.equal(suyas.length, 1);
   assert.equal(suyas[0].nombre, 'Móvil');
 
@@ -115,7 +115,7 @@ test('passkeys: la credencial se guarda, se usa y se borra', async () => {
 
   // no se puede borrar la de otra cuenta
   assert.equal(await almacen.borrarCredencial('otra', 'cred-1'), false);
-  assert.equal(await almacen.borrarCredencial('adela', 'cred-1'), true);
-  assert.equal((await almacen.credencialesDe('adela')).length, 0);
+  assert.equal(await almacen.borrarCredencial('herme', 'cred-1'), true);
+  assert.equal((await almacen.credencialesDe('herme')).length, 0);
   await cerrar();
 });

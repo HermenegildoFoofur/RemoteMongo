@@ -14,17 +14,22 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
-  await almacen.escribir('adela', 'fotos/uno.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'image/svg+xml');
-  await almacen.escribir('adela', 'videos/clip.mp4', Buffer.from([0, 0, 0, 24]), 'video/mp4');
-  await almacen.escribir('adela', 'notas/a.json', '{"n":1}', 'application/json');
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.escribir('herme', 'fotos/uno.svg', '<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'image/svg+xml');
+  await almacen.escribir('herme', 'videos/clip.mp4', Buffer.from([0, 0, 0, 24]), 'video/mp4');
+  await almacen.escribir('herme', 'notas/a.json', '{"n":1}', 'application/json');
+  await almacen.escribir('herme', 'notas/lee.md', '# hola', 'text/markdown');
+  await almacen.escribir('herme', 'datos/raro.bin', Buffer.from([0xff, 0x00, 0x01]), 'application/octet-stream');
+  await almacen.escribir('herme', 'fotos/pegada.png',
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+    'image/png');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
-  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
   return { base, cookie, cerrar: () => new Promise((x) => servidor.close(x)) };
 }
@@ -62,5 +67,61 @@ test('visor: un JSON conserva su ruta y su pestaña editable', async () => {
   assert.match(html, /notas\/a\.json/, 'la ruta llega al visor');
   assert.match(html, /JSON \(editable\)/);
   assert.match(html, /<textarea[^>]*name="texto"/);
+  await cerrar();
+});
+
+test('visor: el texto que no es JSON lleva su propio nombre de pestaña y se edita', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await ver(base, cookie, 'notas/lee.md');
+  assert.match(html, /Markdown \(editable\)/);
+  assert.doesNotMatch(html, /JSON \(editable\)/, 'no se ofrece pestaña de JSON');
+  assert.match(html, /<textarea[^>]*name="texto"/);
+  await cerrar();
+});
+
+test('visor: un binario no tiene pestaña de datos', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await ver(base, cookie, 'datos/raro.bin');
+  assert.doesNotMatch(html, /pestana/, 'sin pestañas');
+  assert.match(html, /Descargar/);
+  assert.match(html, /Borrar documento/);
+  await cerrar();
+});
+
+test('visor: una imagen guardada como data: URI se pinta con ese origen', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await ver(base, cookie, 'fotos/pegada.png');
+  assert.match(html, /<img src="data:image\/png;base64,/);
+  await cerrar();
+});
+
+test('visor: sustituir el contenido por un archivo subido', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const bytes = Buffer.from('PNG-NUEVO', 'utf8');
+  const r = await fetch(
+    `${base}/panel/datos/sustituir?espacio=&ruta=${encodeURIComponent('notas/lee.md')}`,
+    { method: 'POST', headers: { cookie, 'Content-Type': 'image/png' }, body: bytes, redirect: 'manual' },
+  );
+  assert.equal(r.status, 302);
+  assert.match(r.headers.get('location'), /panel\/datos\/ver\?.*ruta=notas%2Flee\.md/);
+
+  const despues = await fetch(
+    `${base}/panel/datos/ver?espacio=&ruta=${encodeURIComponent('notas/lee.md')}`,
+    { headers: { cookie } },
+  );
+  const html = await despues.text();
+  assert.match(html, /image\/png/, 'el tipo se actualiza al del archivo');
+  assert.match(html, /<img src="panel\/datos\/ver\?[^"]*descargar=1"/, 'ahora se previsualiza');
+  await cerrar();
+});
+
+test('visor: sustituir exige sesión', async () => {
+  const { base, cerrar } = await arrancar();
+  const r = await fetch(
+    `${base}/panel/datos/sustituir?espacio=&ruta=notas%2Flee.md`,
+    { method: 'POST', headers: { 'Content-Type': 'image/png' }, body: Buffer.from('x'), redirect: 'manual' },
+  );
+  assert.equal(r.status, 302);
+  assert.match(r.headers.get('location'), /entrar/);
   await cerrar();
 });

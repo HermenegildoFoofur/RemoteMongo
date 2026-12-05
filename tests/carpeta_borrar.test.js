@@ -14,19 +14,19 @@ const formulario = (campos) => ({
 async function arrancar() {
   const almacen = await AlmacenMemoria.preparar();
   const sal = crearSal();
-  await almacen.crearUsuario({ usuario: 'adela', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
-  await almacen.crearEspacio('adela', 'andando');
-  await almacen.escribir('adela', 'quemo/a.json', '{"x":1}', 'application/json');
-  await almacen.escribir('adela', 'otra/b.json', '{"y":2}', 'application/json');
-  await almacen.escribir('adela+andando', 'quemo/c.json', '{"z":3}', 'application/json');
-  await almacen.escribir('adela+andando', 'otra/d.json', '{"w":4}', 'application/json');
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearEspacio('herme', 'andando');
+  await almacen.escribir('herme', 'quemo/a.json', '{"x":1}', 'application/json');
+  await almacen.escribir('herme', 'otra/b.json', '{"y":2}', 'application/json');
+  await almacen.escribir('herme+andando', 'quemo/c.json', '{"z":3}', 'application/json');
+  await almacen.escribir('herme+andando', 'otra/d.json', '{"w":4}', 'application/json');
   const servidor = crearServidor({
     almacen,
     config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${servidor.address().port}`;
-  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'adela', clave: 'contrasena-larga' }), redirect: 'manual' });
+  const r = await fetch(`${base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga' }), redirect: 'manual' });
   const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
   return { base, almacen, cookie, cerrar: () => new Promise((x) => servidor.close(x)) };
 }
@@ -41,10 +41,10 @@ test('carpeta: borrarla en un almacén no toca el otro ni el resto de carpetas',
   });
   assert.equal(r.status, 302);
 
-  assert.equal(await almacen.leer('adela+andando', 'quemo/c.json'), null, 'fuera en andando');
-  assert.ok(await almacen.leer('adela+andando', 'otra/d.json'), 'el resto de andando sigue');
-  assert.ok(await almacen.leer('adela', 'quemo/a.json'), 'el almacén por defecto no se toca');
-  assert.ok(await almacen.leer('adela', 'otra/b.json'));
+  assert.equal(await almacen.leer('herme+andando', 'quemo/c.json'), null, 'fuera en andando');
+  assert.ok(await almacen.leer('herme+andando', 'otra/d.json'), 'el resto de andando sigue');
+  assert.ok(await almacen.leer('herme', 'quemo/a.json'), 'el almacén por defecto no se toca');
+  assert.ok(await almacen.leer('herme', 'otra/b.json'));
   await cerrar();
 });
 
@@ -55,8 +55,8 @@ test('carpeta: sin almacén se borra en todos', async () => {
     headers: { cookie, 'Content-Type': 'application/x-www-form-urlencoded' },
     redirect: 'manual',
   });
-  assert.equal(await almacen.leer('adela+andando', 'quemo/c.json'), null);
-  assert.equal(await almacen.leer('adela', 'quemo/a.json'), null);
-  assert.ok(await almacen.leer('adela', 'otra/b.json'));
+  assert.equal(await almacen.leer('herme+andando', 'quemo/c.json'), null);
+  assert.equal(await almacen.leer('herme', 'quemo/a.json'), null);
+  assert.ok(await almacen.leer('herme', 'otra/b.json'));
   await cerrar();
 });

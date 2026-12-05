@@ -5,7 +5,7 @@
  *  de almacén de claves con un índice único por (usuario, almacén, path), y de ahí salen
  *  también los listados de carpeta.
  *
- *  Una cuenta puede tener varios almacenes: «adela» (el de por defecto) y «adela+trabajo».
+ *  Una cuenta puede tener varios almacenes: «herme» (el de por defecto) y «herme+trabajo».
  *  Son mundos separados —mismo nombre de carpeta, documentos distintos, tokens distintos— y
  *  la cuota se cuenta por cuenta, sumando todos sus almacenes.
  */
@@ -25,7 +25,7 @@ export const etagDe = (cuerpo) => `"${createHash('sha256').update(cuerpo).digest
 const huellaToken = (valor) => createHash('sha256').update(String(valor)).digest('hex');
 const idToken = () => randomBytes(12).toString('hex');
 
-/** «adela+trabajo» → { usuario: 'adela', espacio: 'trabajo' } */
+/** «herme+trabajo» → { usuario: 'herme', espacio: 'trabajo' } */
 const trocear = (direccion) => partirDireccion(direccion);
 
 /** Grupos antiguos: miembros con permiso global y espacios como lista. */
