@@ -1697,6 +1697,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       </form>
 
       <h3 class="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros</h3>
+      <p class="mb-2 text-xs text-tenue">Quien entra en el grupo <strong>lee todos sus almacenes</strong>.
+        Para que además escriba, hay que darle escritura en cada almacén, en la tarjeta del almacén.</p>
       <div class="flex flex-wrap gap-1">
         ${g.miembros.map((m) => `<span class="pastilla mono">${esc(m)}${m === g.creador ? ' · creador' : ''}${
           soyCreador && m !== g.creador ? `<form method="post" action="panel/grupo/miembro" class="m-0 inline">
@@ -1705,7 +1707,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             <button class="boton-peligro ml-1 px-1 py-0 text-[10px]">quitar</button></form>` : ''}</span>`).join('')}
       </div>
 
-      ${soyCreador && otros.length ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+      ${soyCreador && otros.length ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
         <input type="hidden" name="grupo" value="${esc(g.nombre)}">
         <input type="hidden" name="accion" value="dentro">
         <div class="sm:max-w-[12rem]">
@@ -1714,8 +1716,12 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             ${otros.map((u) => `<option value="${esc(u)}">${esc(u)}</option>`).join('')}
           </select>
         </div>
-        <button class="boton-suave">Añadir</button>
+        <button class="boton-suave">Añadir al grupo</button>
       </form>` : ''}
+      ${soyCreador && !otros.length ? `<p class="mt-3 rounded-lg border border-borde px-3 py-2 text-sm text-tenue">
+        No hay otras cuentas en el servidor todavía. Crea una en
+        <a class="text-acento hover:underline" href="admin">Administración</a> y aquí podrás añadirla.
+      </p>` : ''}
       ${soyCreador ? '' : '<p class="mt-2 text-xs text-tenue">Solo quien creó el grupo añade o quita miembros.</p>'}
     </section>`;
   };
