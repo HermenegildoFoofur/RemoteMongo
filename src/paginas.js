@@ -496,8 +496,9 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               Hay datos en esta carpeta, pero ninguna app con permiso vivo ahora mismo.</div>
             <div v-for="a in c.apps" :key="a.app + a.nombre" class="mt-4 border-t border-borde pt-3">
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <div>
+                <div class="min-w-0">
                   <div class="text-sm font-medium" :title="a.app">{{ a.nombre }}</div>
+                  <div v-if="a.ruta" class="mono mt-0.5 break-all text-xs text-acento">{{ a.ruta }}</div>
                   <div class="mt-1 text-xs text-tenue">
                     {{ a.dispositivos.length }} {{ a.dispositivos.length === 1 ? 'dispositivo' : 'dispositivos' }}
                     · desde el {{ fecha(a.creado) }}

@@ -206,6 +206,15 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     } catch { return texto; }
   }
 
+  /** Ruta de la app dentro de su dominio: dos apps del mismo host se distinguen por aquí. */
+  function rutaDeApp(app) {
+    try {
+      const u = new URL(String(app || ''));
+      const ruta = u.pathname.replace(/\/$/, '');
+      return ruta === '' ? '' : ruta;
+    } catch { return ''; }
+  }
+
   function agruparApps(apps, modulos = []) {
     const mapa = new Map();
     for (const a of apps || []) {
@@ -333,7 +342,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         const clave = String(t.app || t.etiqueta || 'app');
         const app = c.apps.get(clave) || {
-          app: t.app, nombre: t.etiqueta || nombreDeApp(t.app), dispositivos: [], creado: t.creado,
+          app: t.app, nombre: t.etiqueta || nombreDeApp(t.app),
+          ruta: rutaDeApp(t.app), dispositivos: [], creado: t.creado,
         };
         app.dispositivos.push({
           id: t.id, dispositivo: t.dispositivo || '', creado: t.creado,
