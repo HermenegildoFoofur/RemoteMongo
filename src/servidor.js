@@ -365,12 +365,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       const m = await almacen.resumenMetadatos(dir);
       const listado = await almacen.listadoDe(dir);
       const modulos = [...new Set(listado.map((d) => String(d.path).split('/')[0]))];
+      const bytesListado = listado.reduce((t, d) => t + (d.tamano || 0), 0);
       espacios.push({
         espacio: e,
         direccion: `${dir}@${ajustes.dominio}`,
         apps: agruparApps(m.apps, modulos),
         categorias: m.categorias,
-        usado: m.totalBytes,
+        documentos: listado.length,
+        usado: Math.max(Number(m.totalBytes) || 0, bytesListado),
       });
     }
     const carpetas = await carpetasDelPanel(cuenta);
@@ -384,7 +386,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       carpetas,
       almacenes: espacios.map((e) => ({
         espacio: e.espacio, etiqueta: e.espacio || 'por defecto',
-        direccion: e.direccion, documentos: e.apps.length, bytes: e.usado,
+        direccion: e.direccion, documentos: e.documentos || 0, bytes: e.usado || 0,
       })),
     };
   }
