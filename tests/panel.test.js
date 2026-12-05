@@ -31,11 +31,11 @@ test('panel: solo la dirección de la app, sin endpoints', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const html = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
 
-  assert.match(html, /Dirección que le das a la app/);
-  assert.match(html, /esp\.direccion/);
+  assert.match(html, /Almacenes de tu cuenta/);
+  assert.match(html, /al\.direccion/);
   assert.doesNotMatch(html, /endpoint/i, 'ni oculto ni citado');
   assert.doesNotMatch(html, /Dirección técnica/);
-  assert.match(html, /ver sus datos/);
+  assert.match(html, /Ver datos/);
   assert.doesNotMatch(html, /Descargar copia/);
 
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();

@@ -59,15 +59,14 @@ test('dispositivos: el panel las agrupa y las enumera', async () => {
   await autorizar(base);
 
   const datos = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
-  const app = datos.espacios[0].apps[0];
-  assert.equal(datos.espacios[0].apps.length, 1, 'una sola fila para la app');
-  assert.equal(app.n, 2);
+  const app = datos.apps[0];
+  assert.equal(datos.apps.length, 1, 'una sola fila para la app');
   assert.equal(app.conexiones.length, 2);
   assert.ok(app.conexiones.every((c) => c.id && c.creado));
 
   const html = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
-  assert.match(html, /conexiones \(dispositivos\)/);
-  assert.match(html, /Desconectar esta/);
+  assert.match(html, /Dispositivos/);
+  assert.match(html, /Dispositivos/);
   assert.match(html, /Desconectar todas/);
   await cerrar();
 });

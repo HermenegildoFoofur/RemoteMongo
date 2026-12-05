@@ -57,7 +57,7 @@ test('perfil: sin botón que mezcle todas las apps del almacén', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const panel = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
   assert.doesNotMatch(panel, /Ver y editar los datos/);
-  assert.match(panel, /ver sus datos/);
+  assert.match(panel, /Ver datos/);
   assert.match(panel, /panel\/exportar/);
   await cerrar();
 });

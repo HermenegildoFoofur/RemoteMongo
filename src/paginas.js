@@ -331,7 +331,7 @@ const kb = (bytes) => {
 const fecha = (s) => String(s || '').slice(0, 10);
 `;
 
-/** Panel de cada persona. Los datos llegan de api/panel; las acciones son formularios. */
+/** Panel de cada persona: primero las apps, luego los almacenes. */
 export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
   const nav = `${rol === 'admin' ? '<a class="text-acento" href="/admin">Administración</a>' : ''}
     <a class="text-acento" href="/panel/passkeys">Passkeys</a>
@@ -341,125 +341,146 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
     <div id="app">
       <p v-if="!listo" class="text-sm text-tenue">Cargando…</p>
       <template v-else>
-        <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div class="mb-6 flex flex-wrap items-start justify-between gap-6">
           <div>
             <h1 class="text-2xl font-semibold">Hola, {{ usuario }}</h1>
-            <p class="mt-1 text-sm text-tenue">Cada almacén es un espacio aparte. Los datos se miran y se editan app por app.</p>
-            <a class="boton-principal mt-3 inline-block text-xs" href="panel/apps">📦 Tus apps</a>
-            <a class="boton-suave mt-3 inline-block text-xs" href="panel/grupos">👥 Compartidos</a>
-            <a class="boton-suave mt-3 inline-block text-xs" href="panel/exportar">
-              ⬇️ Descargar todos mis datos (JSON)</a>
-          </div>
-          <div class="min-w-[200px]">
-            <div class="mb-1 text-xs uppercase tracking-wide text-tenue">Cuota de la cuenta</div>
-            <div class="text-sm"><strong>{{ kb(usado) }}</strong> de <strong>{{ kb(cuota) }}</strong>
-              <span class="text-tenue">({{ pct }} %)</span></div>
-            <div class="barra mt-1"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
+            <p class="mt-1 text-sm text-tenue">
+              {{ apps.length }} {{ apps.length === 1 ? 'app conectada' : 'apps conectadas' }} ·
+              {{ almacenes.length }} {{ almacenes.length === 1 ? 'almacén' : 'almacenes' }} ·
+              {{ kb(usado) }} de {{ kb(cuota) }} ({{ pct }} %)
+            </p>
+            <div class="barra mt-2 max-w-sm"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
+            <div class="mt-4 flex flex-wrap gap-3">
+              <a class="boton-principal text-xs" href="panel/apps">📦 Datos por app</a>
+              <a class="boton-suave text-xs" href="panel/grupos">👥 Compartidos</a>
+              <a class="boton-suave text-xs" href="panel/exportar">⬇️ Descargar todos mis datos (JSON)</a>
+            </div>
           </div>
         </div>
 
-        <section v-for="esp in espacios" :key="esp.espacio" class="caja mt-4">
-          <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <span class="text-xl" aria-hidden="true">{{ esp.espacio ? '📁' : '🏠' }}</span>
-              <div>
-                <h2 class="font-semibold">{{ esp.espacio ? 'Almacén «' + esp.espacio + '»' : 'Almacén por defecto' }}</h2>
-                <div class="text-sm text-tenue">Mismos permisos, datos distintos de los del almacén por defecto.</div>
-              </div>
+        <div v-if="!apps.length" class="caja text-center">
+          <p class="text-sm text-tenue">Todavía no hay ninguna app conectada. Conecta una con tu dirección
+            <span class="mono">{{ usuario }}@{{ dominio }}</span> y aparecerá aquí.</p>
+        </div>
+
+        <section v-for="a in apps" :key="a.app || a.nombre" class="caja mt-6">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
+                {{ a.nombre }}
+                <span v-for="s in a.scopes" :key="s.scope" class="pastilla mono">{{ s.scope }}</span>
+                <span v-if="a.sinConexion" class="pastilla">datos sin conexión activa</span>
+              </h2>
+              <p class="mt-1 text-xs text-tenue">
+                {{ a.conexiones.length }} {{ a.conexiones.length === 1 ? 'conexión' : 'conexiones' }}
+                <template v-if="a.ultimo"> · desde el {{ fecha(a.ultimo) }}</template>
+                · {{ a.documentos }} documentos · {{ kb(a.bytes) }}
+              </p>
             </div>
-            <div class="flex items-center gap-2">
-              <span class="pastilla">{{ kb(esp.usado) }}</span>
-              <form v-if="esp.espacio" method="post" action="/panel/espacio" class="m-0"
-                    onsubmit="return confirm('Se borrará este almacén y todo lo que tenga dentro. ¿Seguro?')">
-                <input type="hidden" name="accion" value="borrar">
-                <input type="hidden" name="espacio" :value="esp.espacio">
-                <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
-              </form>
-            </div>
+            <a v-if="a.almacenes.length" class="boton-suave text-xs"
+               :href="'panel/app/exportar?app=' + encodeURIComponent(a.app || a.nombre) + '&modulos=' + encodeURIComponent((a.modulos || []).join(','))">
+              ⬇️ Descargar esta app</a>
           </div>
 
-          <p class="etiqueta">Dirección que le das a la app</p>
-          <div class="mb-3 flex flex-col gap-2 sm:flex-row sm:items-stretch">
-            <div class="dato flex-1">{{ esp.direccion }}</div>
-            <button type="button" class="boton-suave px-3 py-1 text-xs sm:py-0"
-                    @click="copiar(esp.direccion, 'dir2-' + esp.espacio)">
-              {{ copiado['dir2-' + esp.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
+          <div v-if="a.conexiones.length" class="mt-4">
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Dispositivos</h3>
+            <ul class="divide-y divide-borde">
+              <li v-for="c in a.conexiones" :key="c.id"
+                  class="flex flex-wrap items-center justify-between gap-4 py-3">
+                <div class="min-w-[220px]">
+                  <div class="text-sm font-medium">{{ c.dispositivo || 'dispositivo sin nombre' }}</div>
+                  <div class="mt-1 text-xs text-tenue">
+                    <span class="mono">{{ c.scope }}</span> · desde el {{ fecha(c.creado) }}
+                    <template v-if="c.etiqueta && c.etiqueta !== 'por defecto'">
+                      · almacén <span class="mono">{{ c.etiqueta }}</span></template>
+                  </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <button type="button" class="boton-suave px-3 py-1 text-xs"
+                          @click="renombrar(c)">Renombrar</button>
+                  <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                          @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
+                    Desconectar</button>
+                </div>
+              </li>
+            </ul>
+            <button v-if="a.conexiones.length > 1" type="button"
+                    class="boton-enlace mt-3 text-xs text-peligro"
+                    @click="desconectar(a.conexiones.map((c) => c.id), a.nombre + ' en todos sus dispositivos')">
+              Desconectar todas las de esta app</button>
           </div>
 
-
-          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
-            Aplicaciones conectadas ({{ esp.apps.length }})</h3>
-          <p v-if="!esp.apps.length" class="mb-4 text-sm text-tenue">Ninguna app conectada a este almacén.</p>
-          <ul class="mb-5 divide-y divide-borde">
-            <li v-for="a in esp.apps" :key="a.app + a.scope" class="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <strong class="text-sm" :title="a.app">{{ a.nombre }}</strong>
-                <span class="pastilla mono">{{ a.scope }}</span>
-                <span v-if="a.n > 1" class="pastilla">{{ a.n }} conexiones</span>
-                <span class="text-xs text-tenue">desde {{ fecha(a.creado) }}</span>
-                <a v-if="a.modulo" class="text-xs text-acento hover:underline"
-                   :href="'panel/app?espacio=' + esp.espacio + '&modulo=' + encodeURIComponent(a.modulo)">ver sus datos</a>
-                <span v-else class="text-xs text-tenue">todavía no ha escrito nada</span>
-              </div>
-              <span v-if="a.n === 1" class="flex items-center gap-1">
-                <button type="button" class="boton-suave px-2 py-1 text-xs"
-                        @click="renombrar({ id: a.ids[0], dispositivo: a.conexiones[0] && a.conexiones[0].dispositivo })">
-                  Renombrar</button>
-                <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                        @click="desconectar(a.ids, a.nombre)">Desconectar</button>
-              </span>
-              <details v-else class="w-full">
-                <summary class="cursor-pointer text-xs text-acento">{{ a.n }} conexiones (dispositivos)</summary>
-                <ul class="mt-2 divide-y divide-borde">
-                  <li v-for="c in a.conexiones" :key="c.id" class="flex flex-wrap items-center justify-between gap-2 py-1">
-                    <span class="text-xs text-tenue"><strong class="text-texto">{{ c.dispositivo || 'dispositivo' }}</strong>
-                      · desde el {{ fecha(c.creado) }}</span>
-                    <span class="flex items-center gap-1">
-                      <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                              @click="renombrar(c)">Renombrar</button>
-                      <button type="button" class="boton-peligro px-2 py-0.5 text-xs"
-                              @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
-                        Desconectar esta</button>
-                    </span>
-                  </li>
-                </ul>
-                <button type="button" class="boton-enlace mt-2 text-xs text-peligro"
-                        @click="desconectar(a.ids, a.nombre + ' (todas sus conexiones)')">Desconectar todas</button>
-              </details>
-            </li>
-          </ul>
-
-          <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Lo que ocupa</h3>
-          <div class="flex flex-wrap gap-2">
-            <span v-for="c in esp.categorias" :key="c.categoria" class="pastilla mono">
-              {{ c.categoria }} · {{ c.documentos }} doc · {{ kb(c.bytes) }}</span>
-            <span v-if="!esp.categorias.length" class="text-sm text-tenue">Sin datos guardados.</span>
+          <div class="mt-5">
+            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
+              Dónde tiene datos</h3>
+            <p v-if="!a.almacenes.length" class="text-sm text-tenue">
+              Todavía no ha escrito nada: en cuanto guarde algo aparecerá aquí.</p>
+            <ul class="space-y-2">
+              <li v-for="al in a.almacenes" :key="al.direccion + al.modulo"
+                  class="rounded-lg border border-borde px-3 py-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="min-w-[220px]">
+                    <div class="mono text-sm">{{ al.direccion }}</div>
+                    <div class="mt-1 text-xs text-tenue">
+                      {{ al.documentos }} documentos · {{ kb(al.bytes) }}
+                      <template v-if="al.documentos"> · módulo <span class="mono">{{ al.modulo }}</span></template>
+                    </div>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-3">
+                    <a v-if="al.documentos && al.modulo" class="boton-suave px-3 py-1 text-xs"
+                       :href="'panel/app/datos?app=' + encodeURIComponent(al.modulo) + '&espacio=' + encodeURIComponent(al.espacio)">
+                      Ver datos</a>
+                    <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
+                       :href="'panel/app/exportar?app=' + encodeURIComponent(al.modulo || '') + '&modulos=' + encodeURIComponent(al.modulo || '') + '&espacio=' + encodeURIComponent(al.espacio)">
+                      ⬇️ Descargar</a>
+                    <span v-if="!al.documentos" class="text-xs text-tenue">vacío</span>
+                  </div>
+                </div>
+              </li>
+            </ul>
           </div>
-
-
         </section>
 
-        <section class="caja mt-4">
-          <h2 class="font-semibold">Crear otro almacén</h2>
-          <p class="mt-1 text-sm text-tenue">Para separar, por ejemplo, el quemo de casa del del trabajo: mismos
-            permisos, datos distintos. Su dirección sería
-            <span class="mono">{{ usuario }}+nombre@{{ dominio }}</span>.</p>
-          <form method="post" action="/panel/espacio" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <details class="caja mt-6">
+          <summary class="cursor-pointer font-semibold">Almacenes de tu cuenta</summary>
+          <p class="mt-2 text-sm text-tenue">Mismos permisos, datos distintos. La dirección que le das a una app
+            es <span class="mono">{{ usuario }}@{{ dominio }}</span> o <span class="mono">{{ usuario }}+nombre@{{ dominio }}</span>.</p>
+          <ul class="mt-4 divide-y divide-borde">
+            <li v-for="al in almacenes" :key="al.espacio"
+                class="flex flex-wrap items-center justify-between gap-4 py-3">
+              <div>
+                <div class="mono text-sm">{{ al.direccion }}</div>
+                <div class="mt-1 text-xs text-tenue">{{ al.documentos }} documentos · {{ kb(al.bytes) }}</div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                <button type="button" class="boton-suave px-3 py-1 text-xs"
+                        @click="copiar(al.direccion, 'dir-' + al.espacio)">
+                  {{ copiado['dir-' + al.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
+                <form v-if="al.espacio" method="post" action="panel/espacio" class="m-0"
+                      onsubmit="return confirm('Se borrará este almacén y todo lo que tenga dentro. ¿Seguro?')">
+                  <input type="hidden" name="accion" value="borrar">
+                  <input type="hidden" name="espacio" :value="al.espacio">
+                  <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
+                </form>
+              </div>
+            </li>
+          </ul>
+          <form method="post" action="panel/espacio" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="sm:max-w-xs">
-              <label class="etiqueta" for="espacio">Nombre del almacén</label>
+              <label class="etiqueta" for="espacio">Crear otro almacén</label>
               <input class="campo font-mono" id="espacio" name="espacio" required
                      pattern="[a-z0-9][a-z0-9._-]{0,31}" placeholder="trabajo">
             </div>
             <button class="boton-principal">Crear almacén</button>
           </form>
-        </section>
+        </details>
       </template>
     </div>
     <script>
     ${AYUDAS}
     Vue.createApp({
       data: () => ({ listo: false, usuario: '', rol: 'usuario', dominio: '',
-        espacios: [], usado: 0, cuota: 0, copiado: {} }),
+        apps: [], almacenes: [], usado: 0, cuota: 0, copiado: {} }),
       computed: {
         pct() { return this.cuota > 0 ? Math.min(100, Math.round((this.usado / this.cuota) * 100)) : 0; },
         clase() { return this.pct >= 100 ? 'llena' : this.pct >= 90 ? 'apurado' : ''; },
@@ -492,7 +513,6 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           try {
             await navigator.clipboard.writeText(texto);
           } catch (e) {
-            // sin permiso de portapapeles (o sin HTTPS): se copia con un campo temporal
             const campo = document.createElement('textarea');
             campo.value = texto; campo.style.position = 'fixed'; campo.style.opacity = '0';
             document.body.appendChild(campo); campo.select();

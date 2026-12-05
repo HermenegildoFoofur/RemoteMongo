@@ -282,6 +282,92 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     return [...porApp.values()].sort((a, b) => b.documentos - a.documentos);
   }
 
+
+  /** Apps de la cuenta con sus conexiones y el desglose por almacén. */
+  async function appsDelPanel(cuenta) {
+    const nombres = ['', ...(cuenta.espacios || [])];
+    const apps = new Map();
+    const almacenes = [];
+    const sinToken = [];
+
+    for (const e of nombres) {
+      const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+      const etiqueta = e || 'por defecto';
+      const direccion = `${dir}@${ajustes.dominio}`;
+      const listado = await almacen.listadoDe(dir);
+      const tokens = await almacen.listarTokens(dir);
+
+      const modulos = new Map();
+      for (const d of listado) {
+        const modulo = String(d.path).split('/')[0];
+        const fila = modulos.get(modulo) || { documentos: 0, bytes: 0 };
+        fila.documentos += 1;
+        fila.bytes += d.tamano || 0;
+        modulos.set(modulo, fila);
+      }
+
+      almacenes.push({
+        espacio: e, etiqueta, direccion,
+        documentos: listado.length,
+        bytes: [...modulos.values()].reduce((s, x) => s + x.bytes, 0),
+      });
+
+      const usados = new Set();
+      for (const fila of agruparApps(tokens, [...modulos.keys()])) {
+        const clave = String(fila.app || fila.nombre || 'app');
+        const app = apps.get(clave) || {
+          app: fila.app, nombre: fila.etiqueta || nombreDeApp(fila.app),
+          scopes: [], conexiones: [], almacenes: [], documentos: 0, bytes: 0,
+        };
+        if (!app.scopes.some((s) => s.scope === fila.scope)) {
+          app.scopes.push({ scope: fila.scope, n: fila.n });
+        }
+        for (const c of fila.conexiones) {
+          app.conexiones.push({
+            id: c.id, dispositivo: c.dispositivo || '', creado: c.creado,
+            scope: fila.scope, espacio: e, etiqueta,
+          });
+        }
+        const datos = (fila.modulo && modulos.get(fila.modulo)) || { documentos: 0, bytes: 0 };
+        if (fila.modulo) usados.add(fila.modulo);
+        app.almacenes.push({
+          espacio: e, etiqueta, direccion,
+          documentos: datos.documentos, bytes: datos.bytes, modulo: fila.modulo || '',
+        });
+        app.documentos += datos.documentos;
+        app.bytes += datos.bytes;
+        apps.set(clave, app);
+      }
+
+      // módulos con datos pero sin app conocida: se enseñan igual, aunque no haya token
+      for (const [modulo, datos] of modulos) {
+        if (usados.has(modulo)) continue;
+        const clave = `sin-token:${modulo}`;
+        const app = apps.get(clave) || {
+          app: '', nombre: modulo, scopes: [], conexiones: [], almacenes: [],
+          documentos: 0, bytes: 0, sinConexion: true,
+        };
+        app.almacenes.push({
+          espacio: e, etiqueta, direccion,
+          documentos: datos.documentos, bytes: datos.bytes, modulo,
+        });
+        app.documentos += datos.documentos;
+        app.bytes += datos.bytes;
+        apps.set(clave, app);
+      }
+    }
+
+    // cada almacén, en todas las apps que lo usan, para el selector de descarga
+    for (const app of apps.values()) {
+      app.conexiones.sort((x, y) => String(y.creado || '').localeCompare(String(x.creado || '')));
+      app.almacenes.sort((x, y) => x.etiqueta.localeCompare(y.etiqueta, 'es'));
+      app.ultimo = app.conexiones.reduce((m, c) => (c.creado > m ? c.creado : m), '');
+    }
+
+    const lista = [...apps.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    return { apps: lista, almacenes, sinToken };
+  }
+
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
   async function panelDeCuenta(cuenta) {
     const nombres = ['', ...(cuenta.espacios || [])];
@@ -299,6 +385,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         usado: m.totalBytes,
       });
     }
+    const porApp = await appsDelPanel(cuenta);
+    const apps = porApp.apps.map((a) => ({
+      ...a,
+      modulos: [...new Set(a.almacenes.map((x) => x.modulo).filter(Boolean))],
+    }));
     return {
       usuario: cuenta.usuario,
       rol: cuenta.rol || 'usuario',
@@ -306,6 +397,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       cuota: cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase,
       usado: espacios.reduce((s, e) => s + e.usado, 0),
       espacios,
+      apps,
+      almacenes: porApp.almacenes,
     };
   }
 
@@ -960,6 +1053,41 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!espacioValido(nombre)) return redirigir(res, ruta('/panel?error=espacio'));
         await almacen.crearEspacio(cuenta.usuario, nombre);
         return redirigir(res, ruta('/panel'));
+      }
+
+      if (camino === '/panel/app/exportar') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const pedida = String(url.searchParams.get('app') || '');
+        const modulos = String(url.searchParams.get('modulos') || '').split(',').filter(Boolean);
+        const soloEspacio = url.searchParams.get('espacio');
+        const nombres = soloEspacio === null ? ['', ...(cuenta.espacios || [])] : [String(soloEspacio)];
+        const almacenes = [];
+        for (const e of nombres) {
+          const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+          const documentos = [];
+          for (const d of await almacen.todoDe(dir)) {
+            const modulo = String(d.path).split('/')[0];
+            if (modulos.length && !modulos.includes(modulo)) continue;
+            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
+            const bytes = Buffer.from(d.contenido, 'base64');
+            documentos.push({
+              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
+              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
+            });
+          }
+          if (documentos.length) almacenes.push({ almacen: dir, documentos });
+        }
+        const nombre = (pedida || 'todo').replace(/[^a-z0-9._-]+/gi, '-').toLowerCase();
+        const cuerpo = JSON.stringify({
+          usuario: cuenta.usuario, app: pedida || '', exportado: new Date().toISOString(), almacenes,
+        }, null, 2);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="remotemongo-${cuenta.usuario}-${nombre}-${new Date().toISOString().slice(0, 10)}.json"`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(cuerpo);
       }
 
       if (camino === '/panel/exportar') {
