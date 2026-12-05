@@ -133,3 +133,14 @@ test('visor: una imagen no lleva el aviso de cifrado', async () => {
   assert.match(html, /<img src="data:image\/png/, 'y se pinta');
   await cerrar();
 });
+
+test('visor: descargar, borrar y sustituir están siempre a la vista', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  for (const doc of ['notas/a.json', 'fotos/pegada.png']) {
+    const html = await ver(base, cookie, doc);
+    assert.match(html, /Borrar documento/, doc + ': se puede borrar sin abrir pestañas');
+    assert.match(html, /Sustituir el contenido por un archivo/, doc + ': se puede sustituir');
+    assert.match(html, />Descargar</, doc + ': se puede descargar');
+  }
+  await cerrar();
+});

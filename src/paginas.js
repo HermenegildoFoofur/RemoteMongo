@@ -1074,16 +1074,6 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
       ? `<div id="panel-vista">${bonito(valor)}</div>`
       : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña de ${esc(nombreDatos)}.</p></div>`;
 
-  const botonesSimples = `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
-        <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
-        <form method="post" action="panel/datos/borrar" class="m-0"
-              onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
-          <input type="hidden" name="espacio" value="${esc(espacio)}">
-          <input type="hidden" name="ruta" value="${esc(ruta)}">
-          <button class="boton-peligro text-xs">Borrar documento</button>
-        </form>
-      </div>`;
-
   const panelDatos = editable
     ? `<div id="panel-datos" class="hidden">
         <form method="post" action="panel/datos/guardar" class="space-y-3">
@@ -1095,14 +1085,19 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
             <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
           </div>
         </form>
-        <form method="post" action="panel/datos/borrar" class="mt-4 border-t border-borde pt-3"
+      </div>`
+    : '';
+
+  /* Descargar y borrar, siempre a la vista: da igual la pestaña que estés mirando. */
+  const acciones = `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-4">
+        <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
+        <form method="post" action="panel/datos/borrar" class="m-0"
               onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <button class="boton-peligro text-xs">Borrar documento</button>
         </form>
-      </div>`
-    : '';
+      </div>`;
 
   /* Solo hay dos pestañas cuando hay algo que enseñar en la segunda. */
   const pestanas = media || !editable
@@ -1139,7 +1134,8 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
     </script>`
     : '';
 
-  const sustituir = `<details class="mt-4 rounded-lg border border-borde px-3 py-2">
+  /* Sustituir el archivo: siempre disponible, fuera de las pestañas. */
+  const sustituir = `<details class="caja mt-4 px-3 py-2">
       <summary class="cursor-pointer text-sm text-acento">Sustituir el contenido por un archivo</summary>
       <div class="mt-3 space-y-3">
         <input class="campo" type="file" id="archivo-sustituir">
@@ -1161,7 +1157,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           if (!f) { aviso.textContent = 'Elige un archivo primero.'; return; }
           boton.disabled = true;
           try {
-            var r = await fetch('panel/datos/sustituir?espacio=' + encodeURIComponent(espacio) + '&ruta=' + encodeURIComponent(ruta), {
+            var r = await fetch('panel/datos/sustituir?espacio=' + encodeURIComponent(ESPACIO) + '&ruta=' + encodeURIComponent(RUTA), {
               method: 'POST',
               headers: { 'Content-Type': f.type || 'application/octet-stream' },
               body: f,
@@ -1177,7 +1173,9 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           }
         });
       })();
-    </script>`;
+    </script>`
+      .replace("ESPACIO", JSON.stringify(espacio))
+      .replace("RUTA", JSON.stringify(ruta));
 
   return pagina(ruta.split('/').pop() || ruta, `
     <div class="mb-4">
@@ -1191,9 +1189,9 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
     <div class="caja">
       ${panelVista}
       ${panelDatos}
-      ${sustituir}
-      ${media || !editable ? botonesSimples : ''}
+      ${acciones}
     </div>
+    ${sustituir}
     ${script}`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
 
