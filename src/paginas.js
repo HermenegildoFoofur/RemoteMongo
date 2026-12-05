@@ -760,8 +760,9 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
           <div>
             <label class="etiqueta" for="dispositivo">Nombre de este dispositivo</label>
             <input class="campo" id="dispositivo" name="dispositivo" required maxlength="40"
-                   value="${esc(dispositivo)}" placeholder="Android">
-            <p class="ayuda">Es para reconocerlo después en tu panel y poder desconectarlo.</p>
+                   value="${esc(dispositivo)}" placeholder="Android" autocomplete="off">
+            <p class="ayuda">Es para reconocerlo después en tu panel y poder desconectarlo.
+              Se recuerda en este navegador para la próxima vez.</p>
           </div>
 ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">
             Ya has entrado como <strong>${esc(conSesion)}</strong>. Solo falta decir que sí.
@@ -775,6 +776,7 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
             <a class="boton-suave" href="/">Cancelar</a>
           </div>
         </form>
+        ${SCRIPT_DISPOSITIVO}
         ${conSesion ? '' : `<div class="mt-4 border-t border-borde pt-4">
           <button type="button" id="permiso-passkey" class="boton-suave w-full">🔑 Aprobar con passkey</button>
           <p id="aviso-permiso" class="mt-2 text-sm text-peligro"></p>
@@ -1271,6 +1273,28 @@ export const SCRIPT_PASSKEY = `
       })();
     </script>`;
 
+
+/** Recuerda el nombre del dispositivo en este navegador (localStorage). */
+const SCRIPT_DISPOSITIVO = `<script>
+  (function () {
+    var campo = document.getElementById('dispositivo');
+    if (!campo) return;
+    var CLAVE = 'remotemongo:dispositivo';
+    try {
+      var guardado = localStorage.getItem(CLAVE);
+      if (guardado) campo.value = guardado;
+    } catch (e) { /* sin localStorage se queda lo que sugiera el servidor */ }
+    function recuerda() {
+      var valor = String(campo.value || '').trim();
+      if (!valor) return;
+      try { localStorage.setItem(CLAVE, valor); } catch (e) { /* nada */ }
+    }
+    campo.addEventListener('input', recuerda);
+    campo.addEventListener('blur', recuerda);
+    var form = campo.closest('form');
+    if (form) form.addEventListener('submit', recuerda);
+  })();
+</script>`;
 
 const SCRIPT_PERMISO_PASSKEY = `
     <script>
