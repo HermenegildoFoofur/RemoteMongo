@@ -422,7 +422,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <form method="post" action="panel/carpeta/borrar" class="m-0"
                     onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ', sus documentos y los permisos de las apps que la usan. ¿Seguro?')">
                 <input type="hidden" name="carpeta" :value="c.carpeta">
-                <button class="boton-peligro px-3 py-1 text-xs">Borrar carpeta</button>
+                <button class="boton-peligro px-3 py-1 text-xs">Borrar en todos</button>
               </form>
             </div>
           </div>
@@ -442,6 +442,12 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                 <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
                   ⬇️ Descargar este almacén</a>
+                <form v-if="al.documentos" method="post" action="panel/carpeta/borrar" class="m-0"
+                      onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ' solo en el almacén ' + al.etiqueta + '. El resto de almacenes no se toca. ¿Seguro?')">
+                  <input type="hidden" name="carpeta" :value="c.carpeta">
+                  <input type="hidden" name="espacio" :value="al.espacio">
+                  <button class="boton-peligro px-3 py-1 text-xs">Borrar aquí</button>
+                </form>
                 <span v-if="!al.documentos" class="text-xs text-tenue">vacío</span>
               </div>
             </li>

@@ -1208,8 +1208,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const carpeta = String(datos.carpeta || '').trim();
+        const solo = datos.espacio === undefined || datos.espacio === null ? null : String(datos.espacio).toLowerCase();
         if (carpeta) {
-          for (const e of ['', ...(cuenta.espacios || [])]) {
+          const almacenes = solo === null ? ['', ...(cuenta.espacios || [])] : [solo];
+          for (const e of almacenes) {
             const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
             const suyos = (await almacen.listadoDe(dir))
               .filter((d) => String(d.path).startsWith(`${carpeta}/`));
