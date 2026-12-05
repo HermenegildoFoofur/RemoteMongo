@@ -125,3 +125,11 @@ test('visor: sustituir exige sesión', async () => {
   assert.match(r.headers.get('location'), /entrar/);
   await cerrar();
 });
+
+test('visor: una imagen no lleva el aviso de cifrado', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const html = await ver(base, cookie, 'fotos/pegada.png');
+  assert.doesNotMatch(html, /llega cifrado/, 'no es un texto cifrado');
+  assert.match(html, /<img src="data:image\/png/, 'y se pinta');
+  await cerrar();
+});

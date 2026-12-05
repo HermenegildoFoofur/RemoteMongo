@@ -1387,15 +1387,16 @@ if (camino === '/panel/app') {
         }
         const texto = cuerpo.toString('utf8');
         // Un texto con muchos caracteres inválidos es un cuerpo cifrado, no un JSON raro.
+        /* Algunas apps guardan la imagen entera como data: URI dentro del documento. */
+        const dataUri = /^data:[a-z]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(texto.trim())
+          ? texto.trim() : '';
         const rotos = (texto.match(/\uFFFD/g) || []).length;
-        const cifrado = rotos > 0 && rotos / Math.max(1, texto.length) > 0.05;
+        const esBinarioDeclarado = /^(image|video|audio)\//.test(tipo) || tipo === 'application/pdf';
+        const cifrado = !dataUri && !esBinarioDeclarado && rotos > 0 && rotos / Math.max(1, texto.length) > 0.05;
         const codigo = url.searchParams.get('error');
         const fallo = codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
-        /* Algunas apps guardan la imagen entera como data: URI dentro del documento. */
-        const dataUri = /^data:[a-z]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+$/i.test(texto.trim())
-          ? texto.trim() : '';
         return respuesta(res, 200, documento({
           ruta: rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado, dataUri,
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
