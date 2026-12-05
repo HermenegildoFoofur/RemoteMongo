@@ -440,6 +440,9 @@ export class AlmacenMongo {
     await this.tokens.insertOne({
       id, huella: huellaToken(token), usuario: usu, scope, app: nombreApp,
       creado: new Date().toISOString(), caduca: caduca || null,
+      /* el nombre del dispositivo que se pidió al autorizar y la etiqueta de la app:
+         sin estos dos campos el panel no podía enseñar ni renombrar nada */
+      etiqueta: etiqueta || '', dispositivo: String(dispositivo || '').trim(),
     });
     return id;
   }
