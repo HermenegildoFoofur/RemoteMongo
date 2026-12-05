@@ -98,9 +98,10 @@ test('almacenes: misma ruta, documentos distintos y tokens que no se cruzan', as
   assert.deepEqual(Object.keys(lista.items), ['a.json']);
 
   // y el visor de cada almacén enseña solo lo suyo
-  const vista = await (await fetch(`${base}/panel/datos?espacio=trabajo`, { headers: { cookie } })).text();
-  assert.match(vista, /modulo=quemo/);
-  assert.match(vista, /adela\+trabajo/);
+  const api = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
+  const quemo = api.carpetas.find((c) => c.carpeta === 'quemo');
+  assert.ok(quemo, 'la carpeta quemo está');
+  assert.ok(quemo.almacenes.some((a) => a.direccion.includes('adela+trabajo')), 'con su almacén');
   await cerrar();
 });
 

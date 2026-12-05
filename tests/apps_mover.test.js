@@ -53,11 +53,11 @@ test('apps: la lista sale por app, con sus almacenes', async () => {
   await almacen.escribir('adela+andando', 'quemo/actividades/2.json', '{"km":5}', 'application/json');
   await almacen.escribir('adela', 'notas/a.json', '{"n":1}', 'application/json');
 
-  const html = await (await fetch(`${base}/panel/apps`, { headers: { cookie } })).text();
-  assert.match(html, /quemo/);
-  assert.match(html, /notas/);
-  assert.match(html, /por defecto · 2/, 'cuenta los del almacén por defecto');
-  assert.match(html, /andando · 1/);
+  const panel = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
+  const quemo = panel.carpetas.find((c) => c.carpeta === 'quemo');
+  assert.ok(quemo, 'la carpeta quemo sale en el panel');
+  assert.equal(quemo.documentos, 3);
+  assert.deepEqual(quemo.almacenes.map((x) => x.etiqueta).sort(), ['andando', 'por defecto']);
 
   const detalle = await (await fetch(`${base}/panel/app?app=quemo`, { headers: { cookie } })).text();
   assert.match(detalle, /Fusionar/);

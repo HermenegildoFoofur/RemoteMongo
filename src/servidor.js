@@ -283,12 +283,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   }
 
 
-  /** Apps de la cuenta con sus conexiones y el desglose por almacén. */
-  async function appsDelPanel(cuenta) {
+  /** Una carpeta es el scope que pide la app (quemo:rw): eso es lo que se concede. */
+  async function carpetasDelPanel(cuenta) {
     const nombres = ['', ...(cuenta.espacios || [])];
-    const apps = new Map();
-    const almacenes = [];
-    const sinToken = [];
+    const carpetas = new Map();
+    const asegura = (modulo) => {
+      const clave = String(modulo || '');
+      let c = carpetas.get(clave);
+      if (!c) {
+        c = { carpeta: clave, permisos: [], apps: new Map(), almacenes: [], documentos: 0, bytes: 0, ultimo: '' };
+        carpetas.set(clave, c);
+      }
+      return c;
+    };
 
     for (const e of nombres) {
       const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
@@ -306,66 +313,47 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         modulos.set(modulo, fila);
       }
 
-      almacenes.push({
-        espacio: e, etiqueta, direccion,
-        documentos: listado.length,
-        bytes: [...modulos.values()].reduce((s, x) => s + x.bytes, 0),
-      });
-
-      const usados = new Set();
-      for (const fila of agruparApps(tokens, [...modulos.keys()])) {
-        const clave = String(fila.app || fila.nombre || 'app');
-        const app = apps.get(clave) || {
-          app: fila.app, nombre: fila.etiqueta || nombreDeApp(fila.app),
-          scopes: [], conexiones: [], almacenes: [], documentos: 0, bytes: 0,
-        };
-        if (!app.scopes.some((s) => s.scope === fila.scope)) {
-          app.scopes.push({ scope: fila.scope, n: fila.n });
-        }
-        for (const c of fila.conexiones) {
-          app.conexiones.push({
-            id: c.id, dispositivo: c.dispositivo || '', creado: c.creado,
-            scope: fila.scope, espacio: e, etiqueta,
-          });
-        }
-        const datos = (fila.modulo && modulos.get(fila.modulo)) || { documentos: 0, bytes: 0 };
-        if (fila.modulo) usados.add(fila.modulo);
-        app.almacenes.push({
-          espacio: e, etiqueta, direccion,
-          documentos: datos.documentos, bytes: datos.bytes, modulo: fila.modulo || '',
-        });
-        app.documentos += datos.documentos;
-        app.bytes += datos.bytes;
-        apps.set(clave, app);
-      }
-
-      // módulos con datos pero sin app conocida: se enseñan igual, aunque no haya token
       for (const [modulo, datos] of modulos) {
-        if (usados.has(modulo)) continue;
-        const clave = `sin-token:${modulo}`;
-        const app = apps.get(clave) || {
-          app: '', nombre: modulo, scopes: [], conexiones: [], almacenes: [],
-          documentos: 0, bytes: 0, sinConexion: true,
-        };
-        app.almacenes.push({
+        const c = asegura(modulo);
+        c.almacenes.push({
           espacio: e, etiqueta, direccion,
-          documentos: datos.documentos, bytes: datos.bytes, modulo,
+          documentos: datos.documentos, bytes: datos.bytes,
         });
-        app.documentos += datos.documentos;
-        app.bytes += datos.bytes;
-        apps.set(clave, app);
+        c.documentos += datos.documentos;
+        c.bytes += datos.bytes;
+      }
+
+      for (const t of tokens) {
+        const [carpeta, permiso] = String(t.scope || '').split(':');
+        if (!carpeta) continue;
+        const c = asegura(carpeta === '*' ? 'todo' : carpeta);
+        if (permiso && !c.permisos.includes(permiso)) c.permisos.push(permiso);
+        if (!c.almacenes.some((a) => a.espacio === e)) {
+          c.almacenes.push({ espacio: e, etiqueta, direccion, documentos: 0, bytes: 0 });
+        }
+        const clave = String(t.app || t.etiqueta || 'app');
+        const app = c.apps.get(clave) || {
+          app: t.app, nombre: t.etiqueta || nombreDeApp(t.app), dispositivos: [], creado: t.creado,
+        };
+        app.dispositivos.push({
+          id: t.id, dispositivo: t.dispositivo || '', creado: t.creado,
+          scope: t.scope, etiqueta, espacio: e,
+        });
+        if (t.creado && (!app.creado || t.creado < app.creado)) app.creado = t.creado;
+        if (t.creado && (!c.ultimo || t.creado > c.ultimo)) c.ultimo = t.creado;
+        c.apps.set(clave, app);
       }
     }
 
-    // cada almacén, en todas las apps que lo usan, para el selector de descarga
-    for (const app of apps.values()) {
-      app.conexiones.sort((x, y) => String(y.creado || '').localeCompare(String(x.creado || '')));
-      app.almacenes.sort((x, y) => x.etiqueta.localeCompare(y.etiqueta, 'es'));
-      app.ultimo = app.conexiones.reduce((m, c) => (c.creado > m ? c.creado : m), '');
-    }
-
-    const lista = [...apps.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
-    return { apps: lista, almacenes, sinToken };
+    const lista = [...carpetas.values()].map((c) => ({
+      ...c,
+      apps: [...c.apps.values()].map((a) => ({
+        ...a,
+        dispositivos: a.dispositivos.sort((x, y) => String(y.creado || '').localeCompare(String(x.creado || ''))),
+      })).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')),
+      almacenes: c.almacenes.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')),
+    }));
+    return lista.sort((a, b) => String(a.carpeta).localeCompare(String(b.carpeta), 'es'));
   }
 
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
@@ -385,11 +373,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         usado: m.totalBytes,
       });
     }
-    const porApp = await appsDelPanel(cuenta);
-    const apps = porApp.apps.map((a) => ({
-      ...a,
-      modulos: [...new Set(a.almacenes.map((x) => x.modulo).filter(Boolean))],
-    }));
+    const carpetas = await carpetasDelPanel(cuenta);
     return {
       usuario: cuenta.usuario,
       rol: cuenta.rol || 'usuario',
@@ -397,8 +381,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       cuota: cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase,
       usado: espacios.reduce((s, e) => s + e.usado, 0),
       espacios,
-      apps,
-      almacenes: porApp.almacenes,
+      carpetas,
+      almacenes: espacios.map((e) => ({
+        espacio: e.espacio, etiqueta: e.espacio || 'por defecto',
+        direccion: e.direccion, documentos: e.apps.length, bytes: e.usado,
+      })),
     };
   }
 
@@ -1215,25 +1202,25 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return redirigir(res, ruta('/panel/grupos'));
       }
 
-      /* ------------------------------------------------------- apps primero */
+      /* ------------------------------------------------- vistas por carpeta */
+      if (camino === '/panel/datos') return redirigir(res, ruta('/panel'));
+
       if (camino === '/panel/apps') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const pedido = String(url.searchParams.get('grupo') || '').toLowerCase();
-        if (pedido) {
-          const miembro = await almacen.esMiembro(pedido, cuenta.usuario);
-          const grupo = miembro ? await almacen.grupo(pedido) : null;
-          if (!grupo) {
-            return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
-              texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel', boton: 'Mi panel' }));
-          }
-          const apps = await appsDeCuenta({ usuario: grupo.nombre, espacios: grupo.espacios || [] });
-          return respuesta(res, 200, misApps({
-            usuario: `${grupo.nombre}@${ajustes.dominio} (grupo)`, apps, raiz: raizPeticion,
-          }));
+        if (!pedido) return redirigir(res, ruta('/panel'));
+        const miembro = await almacen.esMiembro(pedido, cuenta.usuario);
+        const grupo = miembro ? await almacen.grupo(pedido) : null;
+        if (!grupo) {
+          return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
+            texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel', boton: 'Mi panel' }));
         }
-        const apps = await appsDeCuenta(cuenta);
-        return respuesta(res, 200, misApps({ usuario: cuenta.usuario, apps, raiz: raizPeticion }));
+        const espacios = Object.keys(grupo.almacenes || {}).filter(Boolean);
+        const apps = await appsDeCuenta({ usuario: grupo.nombre, espacios });
+        return respuesta(res, 200, misApps({
+          usuario: `${grupo.nombre}@${ajustes.dominio} (grupo)`, apps, raiz: raizPeticion,
+        }));
       }
 
       if (camino === '/panel/app' && req.method === 'GET') {
@@ -1322,25 +1309,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }));
       }
 
-      if (camino === '/panel/datos') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        if (esp && !(cuenta.espacios || []).includes(esp)) {
-          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'Almacén desconocido',
-            texto: 'Ese almacén no pertenece a tu cuenta.', enlace: '/panel', boton: 'Mi panel' }));
-        }
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        const codigo = url.searchParams.get('error');
-        return respuesta(res, 200, datos({
-          usuario: cuenta.usuario, espacio: esp, raiz: raizPeticion, docs: await almacen.listadoDe(dir),
-          error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
-            : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
-              : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
-        }));
-      }
-
-      if (camino === '/panel/app') {
+if (camino === '/panel/app') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();

@@ -36,17 +36,23 @@ async function arrancar() {
   return { base, almacen, cookie, cerrar: () => new Promise((r) => servidor.close(r)) };
 }
 
-test('apps: la portada del almacén lista apps, no documentos sueltos', async () => {
+test('apps: el panel lista carpetas y los documentos viven dentro', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const html = await (await fetch(`${base}/panel/datos`, { headers: { cookie } })).text();
 
-  assert.match(html, /quemo/);
-  assert.match(html, /notas/);
-  assert.match(html, /panel\/app\?espacio=&amp;modulo=quemo|panel\/app\?espacio=&modulo=quemo/);
-  assert.equal((html.match(/panel\/datos\/ver/g) || []).length, 0, 'aquí no se enlazan documentos');
-  assert.doesNotMatch(html, /quemo\/ajustes\.json/, 'los documentos viven dentro de cada app');
+  // el panel: carpetas, no documentos
+  const api = await (await fetch(`${base}/api/panel`, { headers: { cookie } })).json();
+  const nombres = api.carpetas.map((c) => c.carpeta);
+  assert.ok(nombres.includes('quemo') && nombres.includes('notas'), 'las carpetas con datos salen');
+  assert.equal(api.carpetas.some((c) => c.documentos === undefined), false, 'cada carpeta cuenta sus documentos');
+
+  // dentro de una carpeta, sus documentos (sin los de las demás)
+  const html = await (await fetch(`${base}/panel/app/datos?app=quemo`, { headers: { cookie } })).text();
+  assert.match(html, /ajustes\.json/);
+  assert.match(html, /panel\/datos\/ver/);
+  assert.doesNotMatch(html, /idea\.md/, 'los de otra carpeta no salen');
   await cerrar();
 });
+
 
 test('apps: cada app enseña solo lo suyo', async () => {
   const { base, cookie, cerrar } = await arrancar();
@@ -122,6 +128,6 @@ test('documento: un cuerpo ilegible avisa de cifrado', async () => {
 test('visor: sin sesión no se ve nada', async () => {
   const { base, cerrar } = await arrancar();
   assert.equal((await fetch(`${base}/panel/datos`, { redirect: 'manual' })).status, 302);
-  assert.equal((await fetch(`${base}/panel/app?modulo=quemo`, { redirect: 'manual' })).status, 302);
+  assert.equal((await fetch(`${base}/panel/app/datos?app=quemo`, { redirect: 'manual' })).status, 302);
   await cerrar();
 });

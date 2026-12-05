@@ -331,7 +331,7 @@ const kb = (bytes) => {
 const fecha = (s) => String(s || '').slice(0, 10);
 `;
 
-/** Panel de cada persona: primero las apps, luego los almacenes. */
+/** Panel: carpetas (lo que pide cada app), y dentro las apps y sus dispositivos. */
 export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
   const nav = `${rol === 'admin' ? '<a class="text-acento" href="/admin">Administración</a>' : ''}
     <a class="text-acento" href="/panel/passkeys">Passkeys</a>
@@ -345,106 +345,99 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           <div>
             <h1 class="text-2xl font-semibold">Hola, {{ usuario }}</h1>
             <p class="mt-1 text-sm text-tenue">
-              {{ apps.length }} {{ apps.length === 1 ? 'app conectada' : 'apps conectadas' }} ·
-              {{ almacenes.length }} {{ almacenes.length === 1 ? 'almacén' : 'almacenes' }} ·
+              {{ carpetas.length }} {{ carpetas.length === 1 ? 'carpeta' : 'carpetas' }} ·
+              {{ totalApps }} {{ totalApps === 1 ? 'app' : 'apps' }} ·
+              {{ totalDispositivos }} {{ totalDispositivos === 1 ? 'dispositivo' : 'dispositivos' }} ·
               {{ kb(usado) }} de {{ kb(cuota) }} ({{ pct }} %)
             </p>
             <div class="barra mt-2 max-w-sm"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
             <div class="mt-4 flex flex-wrap gap-3">
-              <a class="boton-principal text-xs" href="panel/apps">📦 Datos por app</a>
               <a class="boton-suave text-xs" href="panel/grupos">👥 Compartidos</a>
               <a class="boton-suave text-xs" href="panel/exportar">⬇️ Descargar todos mis datos (JSON)</a>
             </div>
           </div>
         </div>
 
-        <div v-if="!apps.length" class="caja text-center">
-          <p class="text-sm text-tenue">Todavía no hay ninguna app conectada. Conecta una con tu dirección
-            <span class="mono">{{ usuario }}@{{ dominio }}</span> y aparecerá aquí.</p>
+        <p class="mb-4 text-sm text-tenue">Cada tarjeta es una <strong>carpeta</strong>: lo que una app pide al
+          conectar (<span class="mono">carpeta:permiso</span>). Dentro están las apps que la usan y, en cada app,
+          sus dispositivos.</p>
+
+        <div v-if="!carpetas.length" class="caja text-center">
+          <p class="text-sm text-tenue">Todavía no hay ninguna carpeta. Conecta una app con tu dirección
+            <span class="mono">{{ usuario }}@{{ dominio }}</span> y aquí aparecerá lo que pida.</p>
         </div>
 
-        <section v-for="a in apps" :key="a.app || a.nombre" class="caja mt-6">
+        <section v-for="c in carpetas" :key="c.carpeta" class="caja mt-6">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
-                {{ a.nombre }}
-                <span v-for="s in a.scopes" :key="s.scope" class="pastilla mono">{{ s.scope }}</span>
-                <span v-if="a.sinConexion" class="pastilla">datos sin conexión activa</span>
+                <span class="mono text-lg">{{ c.carpeta }}</span>
+                <span v-for="p in c.permisos" :key="p" class="pastilla mono">:{{ p }}</span>
+                <span v-for="a in c.almacenes" :key="a.direccion" class="pastilla mono">{{ a.direccion }}</span>
               </h2>
               <p class="mt-1 text-xs text-tenue">
-                {{ a.conexiones.length }} {{ a.conexiones.length === 1 ? 'conexión' : 'conexiones' }}
-                <template v-if="a.ultimo"> · desde el {{ fecha(a.ultimo) }}</template>
-                · {{ a.documentos }} documentos · {{ kb(a.bytes) }}
+                {{ c.documentos }} documentos · {{ kb(c.bytes) }}
+                · {{ c.apps.length }} {{ c.apps.length === 1 ? 'app' : 'apps' }}
+                <template v-if="c.ultimo"> · desde el {{ fecha(c.ultimo) }}</template>
               </p>
             </div>
-            <a v-if="a.almacenes.length" class="boton-suave text-xs"
-               :href="'panel/app/exportar?app=' + encodeURIComponent(a.app || a.nombre) + '&modulos=' + encodeURIComponent((a.modulos || []).join(','))">
-              ⬇️ Descargar esta app</a>
+            <div class="flex flex-wrap items-center gap-3">
+              <a v-if="c.documentos" class="boton-suave px-3 py-1 text-xs"
+                 :href="'panel/app/datos?app=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(c.almacenes[0].espacio)">
+                Ver datos</a>
+              <a v-if="c.documentos" class="boton-suave px-3 py-1 text-xs"
+                 :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta)">
+                ⬇️ Descargar carpeta</a>
+            </div>
           </div>
 
-          <div v-if="a.conexiones.length" class="mt-4">
-            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Dispositivos</h3>
-            <ul class="divide-y divide-borde">
-              <li v-for="c in a.conexiones" :key="c.id"
-                  class="flex flex-wrap items-center justify-between gap-4 py-3">
+          <div v-if="!c.apps.length" class="mt-4 rounded-lg border border-borde px-3 py-3 text-sm text-tenue">
+            Hay datos en esta carpeta, pero ninguna app con permiso vivo ahora mismo.</div>
+
+          <div v-for="a in c.apps" :key="a.app + a.nombre" class="mt-5 border-t border-borde pt-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-sm font-medium" :title="a.app">{{ a.nombre }}</div>
+                <div class="mt-1 text-xs text-tenue">
+                  {{ a.dispositivos.length }} {{ a.dispositivos.length === 1 ? 'dispositivo' : 'dispositivos' }}
+                  · desde el {{ fecha(a.creado) }}
+                </div>
+              </div>
+              <a v-if="c.documentos" class="boton-suave px-3 py-1 text-xs"
+                 :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(a.dispositivos[0].espacio)">
+                ⬇️ Solo lo de este almacén</a>
+            </div>
+
+            <ul class="mt-3 space-y-2">
+              <li v-for="d in a.dispositivos" :key="d.id"
+                  class="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-borde px-3 py-3">
                 <div class="min-w-[220px]">
-                  <div class="text-sm font-medium">{{ c.dispositivo || 'dispositivo sin nombre' }}</div>
+                  <div class="text-sm">{{ d.dispositivo || 'dispositivo sin nombre' }}</div>
                   <div class="mt-1 text-xs text-tenue">
-                    <span class="mono">{{ c.scope }}</span> · desde el {{ fecha(c.creado) }}
-                    <template v-if="c.etiqueta && c.etiqueta !== 'por defecto'">
-                      · almacén <span class="mono">{{ c.etiqueta }}</span></template>
+                    <span class="mono">{{ d.scope }}</span> · desde el {{ fecha(d.creado) }}
+                    · almacén <span class="mono">{{ d.etiqueta }}</span>
                   </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
                   <button type="button" class="boton-suave px-3 py-1 text-xs"
-                          @click="renombrar(c)">Renombrar</button>
+                          @click="renombrar(d)">Renombrar</button>
                   <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                          @click="desconectar([c.id], (c.dispositivo || 'este dispositivo'), a.nombre)">
+                          @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre)">
                     Desconectar</button>
                 </div>
               </li>
             </ul>
-            <button v-if="a.conexiones.length > 1" type="button"
+            <button v-if="a.dispositivos.length > 1" type="button"
                     class="boton-enlace mt-3 text-xs text-peligro"
-                    @click="desconectar(a.conexiones.map((c) => c.id), a.nombre + ' en todos sus dispositivos')">
+                    @click="desconectar(a.dispositivos.map((d) => d.id), a.nombre + ' en todos sus dispositivos')">
               Desconectar todas las de esta app</button>
-          </div>
-
-          <div class="mt-5">
-            <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
-              Dónde tiene datos</h3>
-            <p v-if="!a.almacenes.length" class="text-sm text-tenue">
-              Todavía no ha escrito nada: en cuanto guarde algo aparecerá aquí.</p>
-            <ul class="space-y-2">
-              <li v-for="al in a.almacenes" :key="al.direccion + al.modulo"
-                  class="rounded-lg border border-borde px-3 py-3">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                  <div class="min-w-[220px]">
-                    <div class="mono text-sm">{{ al.direccion }}</div>
-                    <div class="mt-1 text-xs text-tenue">
-                      {{ al.documentos }} documentos · {{ kb(al.bytes) }}
-                      <template v-if="al.documentos"> · módulo <span class="mono">{{ al.modulo }}</span></template>
-                    </div>
-                  </div>
-                  <div class="flex flex-wrap items-center gap-3">
-                    <a v-if="al.documentos && al.modulo" class="boton-suave px-3 py-1 text-xs"
-                       :href="'panel/app/datos?app=' + encodeURIComponent(al.modulo) + '&espacio=' + encodeURIComponent(al.espacio)">
-                      Ver datos</a>
-                    <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
-                       :href="'panel/app/exportar?app=' + encodeURIComponent(al.modulo || '') + '&modulos=' + encodeURIComponent(al.modulo || '') + '&espacio=' + encodeURIComponent(al.espacio)">
-                      ⬇️ Descargar</a>
-                    <span v-if="!al.documentos" class="text-xs text-tenue">vacío</span>
-                  </div>
-                </div>
-              </li>
-            </ul>
           </div>
         </section>
 
         <details class="caja mt-6">
           <summary class="cursor-pointer font-semibold">Almacenes de tu cuenta</summary>
-          <p class="mt-2 text-sm text-tenue">Mismos permisos, datos distintos. La dirección que le das a una app
-            es <span class="mono">{{ usuario }}@{{ dominio }}</span> o <span class="mono">{{ usuario }}+nombre@{{ dominio }}</span>.</p>
+          <p class="mt-2 text-sm text-tenue">La carpeta que pide la app se guarda en el almacén por defecto, salvo
+            que la app conecte con <span class="mono">{{ usuario }}+nombre@{{ dominio }}</span>.</p>
           <ul class="mt-4 divide-y divide-borde">
             <li v-for="al in almacenes" :key="al.espacio"
                 class="flex flex-wrap items-center justify-between gap-4 py-3">
@@ -480,10 +473,14 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
     ${AYUDAS}
     Vue.createApp({
       data: () => ({ listo: false, usuario: '', rol: 'usuario', dominio: '',
-        apps: [], almacenes: [], usado: 0, cuota: 0, copiado: {} }),
+        carpetas: [], almacenes: [], usado: 0, cuota: 0, copiado: {} }),
       computed: {
         pct() { return this.cuota > 0 ? Math.min(100, Math.round((this.usado / this.cuota) * 100)) : 0; },
         clase() { return this.pct >= 100 ? 'llena' : this.pct >= 90 ? 'apurado' : ''; },
+        totalApps() { return this.carpetas.reduce((n, c) => n + c.apps.length, 0); },
+        totalDispositivos() {
+          return this.carpetas.reduce((n, c) => n + c.apps.reduce((m, a) => m + a.dispositivos.length, 0), 0);
+        },
       },
       methods: {
         kb, fecha,
