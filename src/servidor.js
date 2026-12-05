@@ -1203,6 +1203,22 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       /* ------------------------------------------------- vistas por carpeta */
+      if (camino === '/panel/carpeta/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const carpeta = String(datos.carpeta || '').trim();
+        if (carpeta) {
+          for (const e of ['', ...(cuenta.espacios || [])]) {
+            const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+            const suyos = (await almacen.listadoDe(dir))
+              .filter((d) => String(d.path).startsWith(`${carpeta}/`));
+            for (const d of suyos) await almacen.borrar(dir, d.path);
+          }
+        }
+        return redirigir(res, ruta('/panel'));
+      }
+
       if (camino === '/panel/datos') return redirigir(res, ruta('/panel'));
 
       if (camino === '/panel/apps') {
@@ -1224,19 +1240,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/panel/app' && req.method === 'GET') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const modulo = String(url.searchParams.get('app') || '').trim();
-        const detalle = (await appsDeCuenta(cuenta)).find((a) => a.modulo === modulo);
-        if (!detalle) {
-          return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'Esa app no tiene datos',
-            texto: 'No hay documentos de esa app en ninguna de tus almacenes.', enlace: '/panel/apps', boton: 'Tus apps' }));
-        }
-        return respuesta(res, 200, appDetalle({
-          usuario: cuenta.usuario, app: detalle, almacenes: detalle.almacenes, raiz: raizPeticion,
-          error: url.searchParams.get('error') === 'mismo'
-            ? 'El origen y el destino son el mismo almacén.' : '',
-        }));
+        return redirigir(res, ruta('/panel'));
       }
 
       if (camino === '/panel/app/datos') {

@@ -59,7 +59,7 @@ test('apps: la lista sale por app, con sus almacenes', async () => {
   assert.equal(quemo.documentos, 3);
   assert.deepEqual(quemo.almacenes.map((x) => x.etiqueta).sort(), ['andando', 'por defecto']);
 
-  const detalle = await (await fetch(`${base}/panel/app?app=quemo`, { headers: { cookie } })).text();
+  const detalle = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
   assert.match(detalle, /Fusionar/);
   assert.match(detalle, /Pasar los datos/);
   assert.doesNotMatch(detalle, /notas/, 'no mezcla apps');

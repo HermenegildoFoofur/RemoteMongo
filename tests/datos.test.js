@@ -73,11 +73,11 @@ test('apps: el almacén con nombre tiene sus propias apps', async () => {
   await cerrar();
 });
 
-test('apps: una app sin datos da 404 claro', async () => {
+test('apps: una carpeta sin datos se enseña vacía, sin romper', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const r = await fetch(`${base}/panel/app?modulo=nada`, { headers: { cookie } });
-  assert.equal(r.status, 404);
-  assert.match(await r.text(), /no tiene datos/i);
+  const r = await fetch(`${base}/panel/app/datos?app=nada`, { headers: { cookie } });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /0 documentos/);
   await cerrar();
 });
 
