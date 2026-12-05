@@ -611,71 +611,80 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
         <div v-if="error" class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
           {{ error }}</div>
 
-        <section class="caja overflow-x-auto">
-          <table class="tabla">
-            <thead>
-              <tr><th>Usuario</th><th>Estado</th><th class="text-right">Apps</th>
-                <th class="text-right">Ocupa / cuota</th><th></th></tr>
-            </thead>
-            <tbody>
-              <template v-for="u in usuarios" :key="u.usuario">
-                <tr>
-                  <td class="font-mono">
-                    {{ u.usuario }}
-                    <span v-if="u.rol === 'admin'" class="pastilla ml-1">admin</span>
-                  </td>
-                  <td>
-                    <span class="pastilla" :class="u.activo === false ? 'pastilla-mal' : 'pastilla-bien'">
-                      {{ u.activo === false ? 'desactivada' : 'activa' }}</span>
-                  </td>
-                  <td class="text-right">{{ u.apps.length }}</td>
-                  <td class="text-right">
-                    <div class="font-mono text-xs">{{ kb(u.totalBytes) }} de {{ kb(u.cuota) }}</div>
-                    <form method="post" action="/admin/cuota" class="mt-1 flex items-center justify-end gap-1">
-                      <input type="hidden" name="usuario" :value="u.usuario">
-                      <input class="campo w-20 px-2 py-1 text-right text-xs" name="mb" inputmode="decimal" min="1" step="any"
-                             :placeholder="u.cuotaPropia ? 'base' : Math.round(u.cuota / 1048576)"
-                             title="Cuota en MB (mínimo 1). Vacío o «base» = la cuota del servidor">
-                      <button class="boton-suave px-2 py-1 text-xs">MB</button>
-                    </form>
-                    <div class="mt-1 text-[0.7rem] text-tenue">
-                      {{ u.cuotaPropia ? 'cuota propia' : 'cuota del servidor' }}</div>
-                  </td>
-                  <td class="text-right">
-                    <form method="post" action="/admin/estado" class="m-0">
-                      <input type="hidden" name="usuario" :value="u.usuario">
-                      <input type="hidden" name="activo" :value="u.activo === false ? '1' : '0'">
-                      <button class="boton-suave px-2 py-1 text-xs">
-                        {{ u.activo === false ? 'Activar' : 'Desactivar' }}</button>
-                    </form>
-                  </td>
-                </tr>
-                <tr>
-                  <td colspan="5" class="border-t-0 pt-0">
-                    <div class="mb-1 text-xs text-tenue">Almacenes:
-                      <span v-for="e in u.espacios" :key="e.espacio" class="pastilla mono">
-                        {{ e.espacio || '(por defecto)' }} · {{ kb(e.usado) }} · {{ e.apps }} app(s)</span>
+        <section class="space-y-4">
+          <p v-if="!usuarios.length" class="caja text-tenue">Sin cuentas.</p>
+
+          <article v-for="u in usuarios" :key="u.usuario" class="caja">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="flex flex-wrap items-center gap-2 font-semibold">
+                  <span class="mono break-all">{{ u.usuario }}</span>
+                  <span v-if="u.rol === 'admin'" class="pastilla">admin</span>
+                  <span class="pastilla" :class="u.activo === false ? 'pastilla-mal' : 'pastilla-bien'">
+                    {{ u.activo === false ? 'desactivada' : 'activa' }}</span>
+                </h2>
+                <p class="mt-1 text-xs text-tenue">
+                  {{ u.apps.length }} {{ u.apps.length === 1 ? 'app' : 'apps' }} ·
+                  {{ kb(u.totalBytes) }} de {{ kb(u.cuota) }}
+                  ({{ u.cuotaPropia ? 'cuota propia' : 'cuota del servidor' }})
+                </p>
+              </div>
+              <form method="post" action="admin/estado" class="m-0">
+                <input type="hidden" name="usuario" :value="u.usuario">
+                <input type="hidden" name="activo" :value="u.activo === false ? '1' : '0'">
+                <button class="boton-suave px-3 py-1 text-xs">
+                  {{ u.activo === false ? 'Activar' : 'Desactivar' }}</button>
+              </form>
+            </div>
+
+            <div class="mt-4">
+              <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes</h3>
+              <div class="flex flex-wrap gap-2">
+                <span v-for="e in u.espacios" :key="e.espacio" class="pastilla mono max-w-full break-all">
+                  {{ e.espacio || '(por defecto)' }} · {{ kb(e.usado) }} · {{ e.apps }} app(s)</span>
+                <span v-if="!u.espacios.length" class="text-xs text-tenue">Ninguno.</span>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
+                Apps y permisos ({{ u.apps.length }})</h3>
+              <ul v-if="u.apps.length" class="space-y-2">
+                <li v-for="a in u.apps" :key="a.app + a.scope"
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
+                  <div class="min-w-0">
+                    <div class="mono break-all text-xs">{{ a.app }}</div>
+                    <div class="mt-1 text-xs text-tenue">
+                      <span class="mono">{{ a.scope }}</span>
+                      <template v-if="a.n > 1"> · {{ a.n }} conexiones</template>
                     </div>
-                    <div v-if="u.apps.length" class="text-xs text-tenue">Apps:
-                      <span v-for="a in u.apps" :key="a.app + a.scope" class="pastilla">
-                        {{ a.app }} · {{ a.scope }}<template v-if="a.n > 1"> · {{ a.n }}×</template>
-                        <button type="button" class="boton-enlace text-peligro"
-                                @click="desconectarAdmin(u.usuario, a.ids, a.nombre)">desconectar</button>
-                      </span>
-                    </div>
-                  </td>
-                </tr>
-              </template>
-              <tr v-if="!usuarios.length"><td colspan="5" class="text-tenue">Sin cuentas</td></tr>
-            </tbody>
-          </table>
+                  </div>
+                  <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                          @click="desconectarAdmin(u.usuario, a.ids, a.nombre)">Desconectar</button>
+                </li>
+              </ul>
+              <p v-else class="text-xs text-tenue">Ninguna app conectada.</p>
+            </div>
+
+            <form method="post" action="admin/cuota" class="mt-4 flex flex-wrap items-end gap-3 border-t border-borde pt-4">
+              <div class="w-28">
+                <label class="etiqueta" :for="'mb-' + u.usuario">Cuota (MB)</label>
+                <input class="campo font-mono" :id="'mb-' + u.usuario" name="mb" inputmode="decimal" min="1" step="any"
+                       :placeholder="u.cuotaPropia ? 'base' : Math.round(u.cuota / 1048576)"
+                       title="Cuota en MB (mínimo 1). Vacío o «base» = la cuota del servidor">
+              </div>
+              <input type="hidden" name="usuario" :value="u.usuario">
+              <button class="boton-suave px-3 py-1 text-xs">Guardar cuota</button>
+              <span class="text-xs text-tenue">vacío o «base» = la del servidor</span>
+            </form>
+          </article>
         </section>
 
         <section class="caja mt-4">
           <h2 class="font-semibold">Cuota de espacio por defecto</h2>
           <p class="mt-1 text-sm text-tenue">Lo que puede ocupar cada cuenta que no tenga una cuota propia.
             Ahora mismo: <strong>{{ kb(config.cuotaBase) }}</strong>.</p>
-          <form method="post" action="/admin/cuota-base" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          <form method="post" action="admin/cuota-base" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
             <div class="sm:max-w-[10rem]">
               <label class="etiqueta" for="mb">MB por cuenta</label>
               <input class="campo font-mono" id="mb" name="mb" inputmode="decimal" min="1" step="any"
@@ -707,7 +716,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           <h2 class="font-semibold">Registro</h2>
           <p class="mt-1 text-sm text-tenue">Ahora mismo:
             <strong>{{ config.registroAbierto ? 'abierto' : 'cerrado' }}</strong></p>
-          <form method="post" action="/admin/registro" class="mt-4">
+          <form method="post" action="admin/registro" class="mt-4">
             <input type="hidden" name="abierto" :value="config.registroAbierto ? '0' : '1'">
             <button class="boton-suave">
               {{ config.registroAbierto ? 'Cerrar el registro' : 'Abrir el registro' }}</button>

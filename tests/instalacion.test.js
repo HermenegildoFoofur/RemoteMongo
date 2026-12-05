@@ -126,7 +126,11 @@ test('ruta de instalación: la web y la API viven donde diga el asistente', asyn
   assert.equal(resolver('tailwind.css'), '/almacen/tailwind.css');
   assert.equal(resolver('panel'), '/almacen/panel');
   assert.equal(resolver('admin/cuota'), '/almacen/admin/cuota');
-  assert.equal(resolver(html.match(/action="([^"]+)"/)[1]), '/almacen/admin/cuota');
+  const acciones = [...html.matchAll(/action="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(acciones.includes('admin/cuota'), 'la cuota se guarda por formulario');
+  assert.ok(acciones.includes('admin/estado'), 'y el estado de la cuenta también');
+  assert.ok(acciones.every((a) => resolver(a).startsWith('/almacen/admin/')),
+    'todas las acciones viven bajo la ruta de instalación');
 
   // API y endpoints anunciados
   const api = await fetch(`${base}/almacen/api/admin`, { headers: { cookie } });
