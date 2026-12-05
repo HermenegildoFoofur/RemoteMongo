@@ -1001,10 +1001,17 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, error = '' } = {}) {
+export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, error = '' } = {}) {
   const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
   const modulo = moduloDe(ruta);
-  const volver = `panel/app?espacio=${encodeURIComponent(espacio)}&modulo=${encodeURIComponent(modulo)}`;
+  const volver = `panel/app/datos?app=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`;
+
+  const esImagen = /^image\/(png|jpe?g|gif|webp|avif|bmp|x-icon)/.test(tipo);
+  const esSvg = /^image\/svg/.test(tipo);
+  const esVideo = /^video\//.test(tipo);
+  const esAudio = /^audio\//.test(tipo);
+  const esPdf = tipo === 'application/pdf';
+  const media = esImagen || esSvg || esVideo || esAudio || esPdf;
 
   let valor = null;
   let esJson = false;
@@ -1012,30 +1019,56 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
     try { valor = JSON.parse(texto); esJson = true; } catch { esJson = false; }
   }
   const crudo = esJson ? JSON.stringify(valor, null, 2) : texto;
-  const editable = !cifrado;
+  const editable = !cifrado && !media;
+  const etiqueta = esImagen || esSvg ? 'Imagen' : esVideo ? 'Vídeo' : esAudio ? 'Audio' : esPdf ? 'PDF' : 'Vista';
 
   const aviso = cifrado
     ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
          Este documento llega cifrado y no se puede leer: o lo cifró la app antes de subirlo,
          o la clave de cifrado del servidor no es la misma con la que se guardó.
        </div>`
-    : binario
-      ? `<div class="mb-4 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm text-tenue">
-           Es un documento binario (${esc(tipo || 'sin tipo')}); descárgalo para verlo.
-         </div>`
-      : '';
+    : '';
 
-  const panelVista = esJson
-    ? `<div id="panel-vista">${bonito(valor)}</div>`
-    : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña del texto.</p></div>`;
+  const vistaMedia = esImagen || esSvg
+    ? `<img src="${descargar}" alt="${esc(ruta)}" class="mx-auto block max-h-[70vh] w-auto rounded-lg">`
+    : esVideo
+      ? `<video src="${descargar}" controls playsinline class="mx-auto block max-h-[70vh] w-full rounded-lg"></video>`
+      : esAudio
+        ? `<audio src="${descargar}" controls class="w-full"></audio>`
+        : esPdf
+          ? `<iframe src="${descargar}" title="${esc(ruta)}" class="h-[70vh] w-full rounded-lg border border-borde"></iframe>`
+          : '';
 
-  const panelJson = editable
-    ? `<div id="panel-json" class="hidden">
+  const panelVista = media
+    ? `<div id="panel-vista">
+        ${vistaMedia}
+        <p class="mt-3 text-center text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(tamano || 0)}</p>
+      </div>`
+    : esJson
+      ? `<div id="panel-vista">${bonito(valor)}</div>`
+      : `<div id="panel-vista"><p class="text-sm text-tenue">No es JSON: usa la pestaña del texto.</p></div>`;
+
+  const botonesMedia = media
+    ? `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
+        <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
+        <form method="post" action="panel/datos/borrar" class="m-0"
+              onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="ruta" value="${esc(ruta)}">
+          <button class="boton-peligro text-xs">Borrar documento</button>
+        </form>
+      </div>`
+    : '';
+
+  const panelJson = media
+    ? ''
+    : editable
+      ? `<div id="panel-json" class="hidden">
         <form method="post" action="panel/datos/guardar" class="space-y-3">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <textarea class="campo font-mono text-xs" name="texto" rows="16" spellcheck="false">${esc(crudo)}</textarea>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-3">
             <button class="boton-principal text-xs">Guardar cambios</button>
             <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
           </div>
@@ -1047,32 +1080,21 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           <button class="boton-peligro text-xs">Borrar documento</button>
         </form>
       </div>`
-    : `<div id="panel-json" class="hidden">
+      : `<div id="panel-json" class="hidden">
         <pre class="overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-superficie-2 p-3 text-xs leading-relaxed">${esc(crudo)}</pre>
         <a class="boton-suave mt-3 inline-block text-xs" href="${descargar}">Descargar tal cual</a>
       </div>`;
 
-  return pagina(ruta.split('/').pop() || ruta, `
-    <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="${volver}">← ${esc(modulo)}</a>
-      <h1 class="mono mt-1 break-all text-base font-semibold">${esc(ruta)}</h1>
-      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(new TextEncoder().encode(texto).length)}</p>
-    </div>
-    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
-    ${aviso}
-    <div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
+  const pestanas = media ? '' : `<div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
       <button type="button" role="tab" data-panel="vista" aria-selected="true"
               class="pestana border-b-2 border-acento px-3 py-2 text-sm font-semibold text-acento">
-        Vista</button>
+        ${etiqueta}</button>
       <button type="button" role="tab" data-panel="json" aria-selected="false"
               class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
-        ${editable ? 'JSON (editable)' : 'JSON'}</button>
-    </div>
-    <div class="caja">
-      ${panelVista}
-      ${panelJson}
-    </div>
-    <script>
+        ${editable ? 'JSON (editable)' : 'Texto'}</button>
+    </div>`;
+
+  const script = media ? '' : `<script>
       (function () {
         var botones = document.querySelectorAll('.pestana');
         function abre(cual) {
@@ -1091,8 +1113,25 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
           b.addEventListener('click', function () { abre(b.dataset.panel); });
         });
       })();
-    </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
+    </script>`;
+
+  return pagina(ruta.split('/').pop() || ruta, `
+    <div class="mb-4">
+      <a class="text-sm text-acento hover:underline" href="${volver}">← documentos de ${esc(modulo)}</a>
+      <h1 class="mono mt-1 break-all text-base font-semibold">${esc(ruta)}</h1>
+      <p class="mt-1 text-xs text-tenue">${esc(tipo || 'sin tipo')} · ${kb(tamano || new TextEncoder().encode(texto).length)}</p>
+    </div>
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+    ${aviso}
+    ${pestanas}
+    <div class="caja">
+      ${panelVista}
+      ${panelJson}
+      ${botonesMedia}
+    </div>
+    ${script}`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
+
 
 /* ------------------------------------------------------------- passkeys */
 /** Conversión base64url ↔ ArrayBuffer y llamadas de WebAuthn, compartido por las páginas. */

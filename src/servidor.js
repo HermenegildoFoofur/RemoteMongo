@@ -557,19 +557,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           // y por el proxy público
           subject: `acct:${usuario}@${base(req).replace(/^https?:\/\//, '')}`,
           links: [
-            {
-              rel: 'remotestorage',
-              href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
-              properties: {
-                'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22',
-                /* la librería estándar busca aquí la URL de autorización; sin esto no
-                   salta la pantalla de permisos (no da error, simplemente no hace nada) */
-                'http://tools.ietf.org/html/rfc6749#section-4.2':
-                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
-                'auth-endpoint':
-                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
-              },
-            },
             /* Alias con mayúsculas: lo usaban clientes antiguos y no molesta a los nuevos. */
             {
               rel: 'remoteStorage',
@@ -1403,7 +1390,8 @@ if (camino === '/panel/app') {
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado, binario: !esTexto && !cifrado, error: fallo,
+          ruta: rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado,
+          binario: !esTexto && !cifrado, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
       }
