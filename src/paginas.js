@@ -419,8 +419,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <a v-if="c.documentos" class="boton-suave px-3 py-1 text-xs"
                  :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta)">
                 ⬇️ Descargar carpeta</a>
-              <form v-if="c.documentos" method="post" action="panel/carpeta/borrar" class="m-0"
-                    onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ' en todos tus almacenes, con sus documentos. ¿Seguro?')">
+              <form method="post" action="panel/carpeta/borrar" class="m-0"
+                    onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ', sus documentos y los permisos de las apps que la usan. ¿Seguro?')">
                 <input type="hidden" name="carpeta" :value="c.carpeta">
                 <button class="boton-peligro px-3 py-1 text-xs">Borrar carpeta</button>
               </form>

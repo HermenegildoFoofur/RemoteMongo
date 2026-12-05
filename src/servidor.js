@@ -1214,6 +1214,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             const suyos = (await almacen.listadoDe(dir))
               .filter((d) => String(d.path).startsWith(`${carpeta}/`));
             for (const d of suyos) await almacen.borrar(dir, d.path);
+            // y los permisos de las apps que pedían esa carpeta
+            for (const token of await almacen.listarTokens(dir)) {
+              if (String(token.scope || '').split(':')[0] === carpeta) {
+                await almacen.revocarPorApp(dir, token.app, token.scope);
+              }
+            }
           }
         }
         return redirigir(res, ruta('/panel'));
