@@ -548,13 +548,29 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             {
               rel: 'remotestorage',
               href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
-              properties: { 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22' },
+              properties: {
+                'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22',
+                /* la librería estándar busca aquí la URL de autorización; sin esto no
+                   salta la pantalla de permisos (no da error, simplemente no hace nada) */
+                'http://tools.ietf.org/html/rfc6749#section-4.2':
+                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+                'auth-endpoint':
+                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+              },
             },
             /* Alias con mayúsculas: lo usaban clientes antiguos y no molesta a los nuevos. */
             {
               rel: 'remoteStorage',
               href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
-              properties: { 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22' },
+              properties: {
+                'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22',
+                /* la librería estándar busca aquí la URL de autorización; sin esto no
+                   salta la pantalla de permisos (no da error, simplemente no hace nada) */
+                'http://tools.ietf.org/html/rfc6749#section-4.2':
+                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+                'auth-endpoint':
+                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+              },
             },
             { rel: 'http://tools.ietf.org/id/draft-dejong-remotestorage', href: `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`, properties: {} },
           ],
