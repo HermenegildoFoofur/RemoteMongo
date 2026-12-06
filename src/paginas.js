@@ -483,10 +483,14 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
                 <span class="mono text-lg">{{ c.carpeta }}</span>
                 <span v-for="p in c.permisos" :key="p" class="pastilla mono">:{{ p }}</span>
-                <span v-if="c.apps.length > 1" class="pastilla pastilla-mal"
-                      title="Varias apps piden esta misma carpeta. remoteStorage no dice qué formato hay dentro: si esperan cosas distintas, se pisan los datos.">
-                  ⚠ {{ c.apps.length }} apps la comparten</span>
+                <span v-if="c.apps.length > 1" class="pastilla pastilla-mal">⚠ compartida</span>
               </h2>
+              <p v-if="c.apps.length > 1" class="mt-2 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-xs text-peligro">
+                Esta carpeta la piden <strong>{{ c.apps.length }} apps</strong>
+                (<span v-for="(a, i) in c.apps" :key="a.app">{{ a.nombre }}<template v-if="i < c.apps.length - 1">, </template></span>).
+                remoteStorage no guarda qué formato espera cada una: si no coinciden, se pisan los datos.
+                Para separarlas, conecta una de ellas a un almacén propio.
+              </p>
               <p class="mt-1 text-xs text-tenue">
                 {{ c.documentos }} documentos · {{ kb(c.bytes) }} ·
                 en {{ c.almacenes.length }} {{ c.almacenes.length === 1 ? 'almacén' : 'almacenes' }}
