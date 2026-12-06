@@ -426,7 +426,7 @@ export class AlmacenMongo {
   }
 
   /* ----------------------------------------------------------------- tokens */
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente }) {
     const usu = String(usuario).toLowerCase();
     const nombreApp = app || 'app';
     /* Cada autorización estrena token y el anterior SIGUE VALIENDO: si se renovaba en el mismo
@@ -434,6 +434,15 @@ export class AlmacenMongo {
        tenía guardado el primero moría y todas sus lecturas daban 401 — el historial salía a
        cero aunque la sesión dijera «conectado». Los hermanos de la misma app se limpian solos
        cuando pasan 7 días. */
+    /* El mismo navegador reconectando la misma app no debe dejar tres (ni treinta)
+       conexiones: se reemplaza la anterior de ese cliente. Otro dispositivo tiene otro
+       id de cliente, así que sus conexiones se conservan. */
+    const quien = String(cliente || '').trim();
+    if (quien) {
+      await this.tokens.deleteMany({ usuario: usu, app: nombreApp, scope, cliente: quien });
+    } else if (dispositivo) {
+      await this.tokens.deleteMany({ usuario: usu, app: nombreApp, scope, dispositivo: String(dispositivo).trim() });
+    }
     const hace7dias = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
     await this.tokens.deleteMany({ usuario: usu, app: nombreApp, scope, creado: { $lt: hace7dias } });
     const id = idToken();
@@ -443,6 +452,7 @@ export class AlmacenMongo {
       /* el nombre del dispositivo que se pidió al autorizar y la etiqueta de la app:
          sin estos dos campos el panel no podía enseñar ni renombrar nada */
       etiqueta: etiqueta || '', dispositivo: String(dispositivo || '').trim(),
+      cliente: String(cliente || '').trim(),
     });
     return id;
   }
@@ -819,11 +829,17 @@ export class AlmacenMemoria {
     this.grupos.delete(n);
   }
 
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente }) {
+    /* El mismo navegador reconectando la misma app reemplaza su conexión anterior. */
+    const quien = String(cliente || '').trim();
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.usuario !== String(usuario).toLowerCase() || t.app !== (app || 'app') || t.scope !== scope) continue;
+      if (quien ? t.cliente === quien : (dispositivo && t.dispositivo === dispositivo)) this.tokens.delete(k);
+    }
     const id = idToken();
     this.tokens.set(id, {
       id, huella: huellaToken(token), usuario: String(usuario).toLowerCase(), scope, app: app || 'app',
-      etiqueta: etiqueta || '', dispositivo: dispositivo || '',
+      etiqueta: etiqueta || '', dispositivo: dispositivo || '', cliente: String(cliente || '').trim(),
       creado: new Date().toISOString(), caduca: caduca || null,
     });
     return id;

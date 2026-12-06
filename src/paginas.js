@@ -1460,6 +1460,21 @@ const SCRIPT_DISPOSITIVO = `<script>
     var campo = document.getElementById('dispositivo');
     if (!campo) return;
     var CLAVE = 'remotemongo:dispositivo';
+    var CLAVE_CLIENTE = 'remotemongo:cliente';
+    var cliente = '';
+    try {
+      cliente = localStorage.getItem(CLAVE_CLIENTE) || '';
+      if (!cliente) {
+        cliente = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+          : 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem(CLAVE_CLIENTE, cliente);
+      }
+    } catch (e) { cliente = ''; }
+    var oculto = document.createElement('input');
+    oculto.type = 'hidden';
+    oculto.name = 'cliente';
+    oculto.value = cliente;
+    campo.closest('form').appendChild(oculto);
     try {
       var guardado = localStorage.getItem(CLAVE);
       if (guardado) campo.value = guardado;

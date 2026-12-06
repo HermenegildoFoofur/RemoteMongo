@@ -753,7 +753,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             const codigo = nuevoToken();
             codigos.set(codigo, {
               usuario, scope: datos.scope, reto: datos.reto, redirect: datos.redirect,
-              dispositivo, hasta: Date.now() + 5 * 60 * 1000,
+              dispositivo, cliente: String(datos.cliente || '').slice(0, 64), hasta: Date.now() + 5 * 60 * 1000,
             });
             const u = new URL(destino);
             u.searchParams.set('code', codigo);
@@ -764,6 +764,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           await almacen.guardarToken({
             token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null,
             etiqueta: etiquetaDeApp(datos.app, datos.redirect), dispositivo,
+            cliente: String(datos.cliente || '').slice(0, 64),
           });
           const fragmento = `access_token=${encodeURIComponent(token)}`
             + `&token_type=bearer&scope=${encodeURIComponent(datos.scope)}`
@@ -788,6 +789,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           app: datos.client_id || 'app', caduca: null,
           etiqueta: etiquetaDeApp(datos.client_id, guardado.redirect),
           dispositivo: guardado.dispositivo || '',
+          cliente: guardado.cliente || '',
         });
         return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope });
       }
