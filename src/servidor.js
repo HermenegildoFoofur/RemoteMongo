@@ -296,16 +296,26 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   }
 
 
-  /** Una carpeta es el scope que pide la app (quemo:rw): eso es lo que se concede. */
+  /** Un token puede traer varios scopes: «recipes:rw groceries:rw». */
+  function scopesDeToken(token) {
+    const crudo = String(token.scope || '').trim();
+    if (!crudo) return [];
+    return crudo.split(/\s+/).map((trozo) => {
+      const i = trozo.lastIndexOf(':');
+      if (i <= 0) return { carpeta: trozo, permiso: 'r' };
+      return { carpeta: trozo.slice(0, i) || '*', permiso: trozo.slice(i + 1) || 'r' };
+    }).filter((x) => x.carpeta);
+  }
+
+  /** Por carpeta: cada scope es una carpeta, y dentro las apps que la piden. */
   async function carpetasDelPanel(cuenta) {
     const nombres = ['', ...(cuenta.espacios || [])];
     const carpetas = new Map();
-    const asegura = (modulo) => {
-      const clave = String(modulo || '');
-      let c = carpetas.get(clave);
+    const asegura = (nombre) => {
+      let c = carpetas.get(nombre);
       if (!c) {
-        c = { carpeta: clave, permisos: [], apps: new Map(), almacenes: [], documentos: 0, bytes: 0, ultimo: '' };
-        carpetas.set(clave, c);
+        c = { carpeta: nombre, permisos: [], apps: new Map(), almacenes: [], documentos: 0, bytes: 0, ultimo: '' };
+        carpetas.set(nombre, c);
       }
       return c;
     };
@@ -328,46 +338,106 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       for (const [modulo, datos] of modulos) {
         const c = asegura(modulo);
-        c.almacenes.push({
-          espacio: e, etiqueta, direccion,
-          documentos: datos.documentos, bytes: datos.bytes,
-        });
+        c.almacenes.push({ espacio: e, etiqueta, direccion, documentos: datos.documentos, bytes: datos.bytes });
         c.documentos += datos.documentos;
         c.bytes += datos.bytes;
       }
 
       for (const t of tokens) {
-        const [carpeta, permiso] = String(t.scope || '').split(':');
-        if (!carpeta) continue;
-        const c = asegura(carpeta === '*' ? 'todo' : carpeta);
-        if (permiso && !c.permisos.includes(permiso)) c.permisos.push(permiso);
-        if (!c.almacenes.some((a) => a.espacio === e)) {
-          c.almacenes.push({ espacio: e, etiqueta, direccion, documentos: 0, bytes: 0 });
+        for (const { carpeta, permiso } of scopesDeToken(t)) {
+          const c = asegura(carpeta === '*' ? 'todo' : carpeta);
+          if (permiso && !c.permisos.includes(permiso)) c.permisos.push(permiso);
+          if (!c.almacenes.some((a) => a.espacio === e)) {
+            c.almacenes.push({ espacio: e, etiqueta, direccion, documentos: 0, bytes: 0 });
+          }
+          const clave = String(t.app || t.etiqueta || 'app');
+          const app = c.apps.get(clave) || {
+            app: t.app, nombre: t.etiqueta || nombreDeApp(t.app), ruta: rutaDeApp(t.app),
+            permiso: '', dispositivos: [], creado: t.creado,
+          };
+          if (permiso === 'rw') app.permiso = 'rw';
+          else if (!app.permiso) app.permiso = permiso;
+          app.dispositivos.push({
+            id: t.id, dispositivo: t.dispositivo || '', creado: t.creado,
+            scope: `${carpeta}:${permiso}`, etiqueta, espacio: e,
+          });
+          if (t.creado && (!app.creado || t.creado < app.creado)) app.creado = t.creado;
+          if (t.creado && (!c.ultimo || t.creado > c.ultimo)) c.ultimo = t.creado;
+          c.apps.set(clave, app);
         }
-        const clave = String(t.app || t.etiqueta || 'app');
-        const app = c.apps.get(clave) || {
-          app: t.app, nombre: t.etiqueta || nombreDeApp(t.app),
-          ruta: rutaDeApp(t.app), dispositivos: [], creado: t.creado,
-        };
-        app.dispositivos.push({
-          id: t.id, dispositivo: t.dispositivo || '', creado: t.creado,
-          scope: t.scope, etiqueta, espacio: e,
-        });
-        if (t.creado && (!app.creado || t.creado < app.creado)) app.creado = t.creado;
-        if (t.creado && (!c.ultimo || t.creado > c.ultimo)) c.ultimo = t.creado;
-        c.apps.set(clave, app);
       }
     }
 
-    const lista = [...carpetas.values()].map((c) => ({
+    return [...carpetas.values()].map((c) => ({
       ...c,
-      apps: [...c.apps.values()].map((a) => ({
-        ...a,
-        dispositivos: a.dispositivos.sort((x, y) => String(y.creado || '').localeCompare(String(x.creado || ''))),
-      })).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')),
+      apps: [...c.apps.values()].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')),
       almacenes: c.almacenes.sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')),
-    }));
-    return lista.sort((a, b) => String(a.carpeta).localeCompare(String(b.carpeta), 'es'));
+    })).sort((a, b) => String(a.carpeta).localeCompare(String(b.carpeta), 'es'));
+  }
+
+  /** Por app: qué carpetas pide, con qué permiso, y en qué almacenes tiene datos. */
+  async function appsDelPanel(cuenta) {
+    const nombres = ['', ...(cuenta.espacios || [])];
+    const apps = new Map();
+
+    for (const e of nombres) {
+      const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+      const etiqueta = e || 'por defecto';
+      const direccion = `${dir}@${ajustes.dominio}`;
+      const listado = await almacen.listadoDe(dir);
+      const tokens = await almacen.listarTokens(dir);
+
+      const modulos = new Map();
+      for (const d of listado) {
+        const modulo = String(d.path).split('/')[0];
+        const fila = modulos.get(modulo) || { documentos: 0, bytes: 0 };
+        fila.documentos += 1;
+        fila.bytes += d.tamano || 0;
+        modulos.set(modulo, fila);
+      }
+
+      for (const t of tokens) {
+        const clave = String(t.app || t.etiqueta || 'app');
+        const app = apps.get(clave) || {
+          app: t.app, nombre: t.etiqueta || nombreDeApp(t.app), ruta: rutaDeApp(t.app),
+          carpetas: [], almacenes: [], dispositivos: [], documentos: 0, bytes: 0, ultimo: '',
+        };
+        for (const { carpeta, permiso } of scopesDeToken(t)) {
+          const nombre = carpeta === '*' ? 'todo' : carpeta;
+          const fila = app.carpetas.find((x) => x.carpeta === nombre);
+          if (fila) {
+            if (permiso === 'rw') fila.permiso = 'rw';
+          } else {
+            app.carpetas.push({ carpeta: nombre, permiso });
+          }
+        }
+        if (!app.almacenes.some((a) => a.espacio === e)) {
+          app.almacenes.push({ espacio: e, etiqueta, direccion, documentos: 0, bytes: 0 });
+        }
+        app.dispositivos.push({
+          id: t.id, dispositivo: t.dispositivo || '', creado: t.creado,
+          scope: String(t.scope || ''), etiqueta, espacio: e,
+        });
+        if (t.creado && (!app.ultimo || t.creado > app.ultimo)) app.ultimo = t.creado;
+        apps.set(clave, app);
+      }
+
+      for (const [modulo, datos] of modulos) {
+        const fila = [...apps.values()].find((a) => a.carpetas.some((c) => c.carpeta === modulo));
+        if (!fila) continue;
+        const alm = fila.almacenes.find((a) => a.espacio === e);
+        if (alm) { alm.documentos = datos.documentos; alm.bytes = datos.bytes; }
+        fila.documentos += datos.documentos;
+        fila.bytes += datos.bytes;
+      }
+    }
+
+    return [...apps.values()].map((a) => ({
+      ...a,
+      carpetas: a.carpetas.sort((x, y) => x.carpeta.localeCompare(y.carpeta, 'es')),
+      almacenes: a.almacenes.sort((x, y) => x.etiqueta.localeCompare(y.etiqueta, 'es')),
+      dispositivos: a.dispositivos.sort((x, y) => String(y.creado || '').localeCompare(String(x.creado || ''))),
+    })).sort((x, y) => String(x.nombre).localeCompare(String(y.nombre), 'es'));
   }
 
   /** Datos del panel: la cuenta con todos sus almacenes y lo que ocupa cada uno. */
@@ -390,6 +460,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       });
     }
     const carpetas = await carpetasDelPanel(cuenta);
+    const apps = await appsDelPanel(cuenta);
     return {
       usuario: cuenta.usuario,
       rol: cuenta.rol || 'usuario',
@@ -398,6 +469,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       usado: espacios.reduce((s, e) => s + e.usado, 0),
       espacios,
       carpetas,
+      apps,
       almacenes: espacios.map((e) => ({
         espacio: e.espacio, etiqueta: e.espacio || 'por defecto',
         direccion: e.direccion, documentos: e.documentos || 0, bytes: e.usado || 0,

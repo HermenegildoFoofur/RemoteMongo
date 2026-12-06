@@ -397,16 +397,87 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           </form>
         </details>
 
-        <p class="mb-4 mt-6 text-sm text-tenue">Cada tarjeta es una <strong>carpeta</strong>: lo que piden las apps
-          al conectar (<span class="mono">carpeta:permiso</span>). Aquí ves dónde está guardada y qué puedes hacer
-          con ella.</p>
+        <div class="mt-6 flex flex-wrap gap-2" role="tablist">
+          <button type="button" role="tab"
+                  :class="vista === 'carpeta' ? 'boton-principal text-xs' : 'boton-suave text-xs'"
+                  @click="vista = 'carpeta'">📁 Por carpeta</button>
+          <button type="button" role="tab"
+                  :class="vista === 'app' ? 'boton-principal text-xs' : 'boton-suave text-xs'"
+                  @click="vista = 'app'">📱 Por app</button>
+        </div>
+
+        <p v-if="vista === 'carpeta'" class="mb-4 mt-4 text-sm text-tenue">Cada tarjeta es una <strong>carpeta</strong>:
+          lo que piden las apps al conectar (<span class="mono">carpeta:permiso</span>). Aquí ves dónde está guardada
+          y qué puedes hacer con ella.</p>
+        <p v-else class="mb-4 mt-4 text-sm text-tenue">Cada tarjeta es una <strong>app</strong>: las carpetas a las
+          que tiene permiso (con su permiso) y los almacenes donde tiene datos.</p>
+
+        <template v-if="vista === 'app'">
+          <div v-if="!apps.length" class="caja text-center">
+            <p class="text-sm text-tenue">Ninguna app conectada todavía.</p>
+          </div>
+          <section v-for="a in apps" :key="a.app || a.nombre" class="caja mt-6">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="min-w-0">
+                <h2 class="text-base font-semibold" :title="a.app">{{ a.nombre }}</h2>
+                <div v-if="a.ruta" class="mono mt-1 break-all text-xs text-acento">{{ a.ruta }}</div>
+                <p class="mt-1 text-xs text-tenue">
+                  {{ a.dispositivos.length }} {{ a.dispositivos.length === 1 ? 'dispositivo' : 'dispositivos' }}
+                  · {{ a.documentos }} documentos · {{ kb(a.bytes) }}
+                </p>
+              </div>
+              <a v-if="a.documentos" class="boton-suave text-xs"
+                 :href="'panel/app/exportar?app=' + encodeURIComponent(a.carpetas[0].carpeta) + '&modulos=' + encodeURIComponent(a.carpetas.map((c) => c.carpeta).join(','))">
+                ⬇️ Descargar esta app</a>
+            </div>
+
+            <h3 class="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Carpetas a las que accede</h3>
+            <div class="flex flex-wrap gap-2">
+              <a v-for="c in a.carpetas" :key="c.carpeta" class="pastilla mono"
+                 :href="'#carpeta-' + c.carpeta">{{ c.carpeta }}:<span class="font-semibold">{{ c.permiso }}</span></a>
+            </div>
+
+            <h3 class="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes que usa</h3>
+            <ul class="space-y-2">
+              <li v-for="al in a.almacenes" :key="al.direccion"
+                  class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
+                <div class="min-w-0">
+                  <div class="mono break-all text-sm">{{ al.direccion }}</div>
+                  <div class="mt-1 text-xs text-tenue">{{ al.documentos }} documentos · {{ kb(al.bytes) }}</div>
+                </div>
+                <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
+                   :href="'panel/app/exportar?app=' + encodeURIComponent(a.carpetas[0].carpeta) + '&modulos=' + encodeURIComponent(a.carpetas.map((c) => c.carpeta).join(',')) + '&espacio=' + encodeURIComponent(al.espacio)">
+                  ⬇️ Descargar</a>
+              </li>
+            </ul>
+
+            <details class="mt-4">
+              <summary class="cursor-pointer text-sm text-tenue">Dispositivos ({{ a.dispositivos.length }})</summary>
+              <ul class="mt-2 space-y-2">
+                <li v-for="d in a.dispositivos" :key="d.id"
+                    class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
+                  <div class="min-w-0">
+                    <div class="text-sm">{{ d.dispositivo || 'dispositivo sin nombre' }}</div>
+                    <div class="mt-1 break-all text-xs text-tenue">
+                      <span class="mono">{{ d.scope }}</span> · desde el {{ fecha(d.creado) }}
+                      · almacén <span class="mono">{{ d.etiqueta }}</span>
+                    </div>
+                  </div>
+                  <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                          @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre)">
+                    Desconectar</button>
+                </li>
+              </ul>
+            </details>
+          </section>
+        </template>
 
         <div v-if="!carpetas.length" class="caja text-center">
           <p class="text-sm text-tenue">Todavía no hay ninguna carpeta. Conecta una app con tu dirección
             <span class="mono">{{ usuario }}@{{ dominio }}</span> y aquí aparecerá lo que pida.</p>
         </div>
 
-        <section v-for="c in carpetas" :key="c.carpeta" class="caja mt-6">
+        <section v-for="c in carpetas" v-if="vista === 'carpeta'" :key="c.carpeta" class="caja mt-6" :id="'carpeta-' + c.carpeta">
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
@@ -541,7 +612,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
     ${AYUDAS}
     Vue.createApp({
       data: () => ({ listo: false, usuario: '', rol: 'usuario', dominio: '',
-        carpetas: [], almacenes: [], usado: 0, cuota: 0, copiado: {} }),
+        vista: 'carpeta', carpetas: [], apps: [], almacenes: [], usado: 0, cuota: 0, copiado: {} }),
       computed: {
         pct() { return this.cuota > 0 ? Math.min(100, Math.round((this.usado / this.cuota) * 100)) : 0; },
         clase() { return this.pct >= 100 ? 'llena' : this.pct >= 90 ? 'apurado' : ''; },
