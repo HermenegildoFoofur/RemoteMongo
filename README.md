@@ -178,6 +178,28 @@ compartir contraseñas ni mezclar nada con sus cuentas.
 
 Se gestiona en `/panel` → **Compartidos**.
 
+## Nombres de carpeta y scopes
+
+Una app pide permiso por **carpeta** (en el protocolo, *categoría*): `recipes:rw`, `notes:r`.
+El nombre lo elige la app, no el servidor; el borrador solo dice que *debería* ser
+alfanumérico en minúsculas y que `public` está reservado. **No hay catálogo normativo** de
+carpetas: el servidor no puede saber qué formato espera cada app dentro de `recipes`.
+
+Lo que sí existe, como convención y no como norma:
+
+- El proyecto [data modules](https://remotestorage.github.io/modules/) publica esquemas y
+  módulos de referencia (por ejemplo `contacts`, con vCard). Es documentación opt-in: ni el
+  servidor ni la librería la aplican.
+- `public/` es la carpeta legible sin token, y `public/<carpeta>/` la versión pública de
+  cada módulo.
+- Un perfil personal (`profile`) se ha hablado muchas veces en la comunidad, pero **nunca se
+  estandarizó**; quien lo usa lo hace con su propio formato dentro de `/public/profile/`.
+
+Consecuencia práctica: si dos apps piden la misma carpeta y esperan formatos distintos, se
+pisan los datos y el servidor no puede detectarlo. En el panel se avisa con «⚠ N apps la
+comparten» en la vista por carpeta. Si necesitas separarlas, conecta una de las apps con un
+almacén propio (`usuario+almacen@dominio`), que sí las aísla sin romper el protocolo.
+
 ## Cuotas de espacio
 
 Hay una **cuota base** para todas las cuentas (100 MB por defecto, `RM_CUOTA_BASE` o desde

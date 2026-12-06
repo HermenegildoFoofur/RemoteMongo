@@ -483,6 +483,9 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
                 <span class="mono text-lg">{{ c.carpeta }}</span>
                 <span v-for="p in c.permisos" :key="p" class="pastilla mono">:{{ p }}</span>
+                <span v-if="c.apps.length > 1" class="pastilla pastilla-mal"
+                      title="Varias apps piden esta misma carpeta. remoteStorage no dice qué formato hay dentro: si esperan cosas distintas, se pisan los datos.">
+                  ⚠ {{ c.apps.length }} apps la comparten</span>
               </h2>
               <p class="mt-1 text-xs text-tenue">
                 {{ c.documentos }} documentos · {{ kb(c.bytes) }} ·
