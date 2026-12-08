@@ -72,7 +72,9 @@ ${SCRIPT_TEMA}
 <header class="sticky top-0 z-10 border-b border-borde bg-superficie/85 backdrop-blur">
   <div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3">
     <a href="." class="flex items-center gap-2 font-semibold tracking-tight">
-      <span aria-hidden="true">🗄️</span><span>RemoteMongo</span>
+      <img src="icono-192.png" alt="" width="28" height="28"
+           class="size-7 rounded-lg shadow-sm" aria-hidden="true">
+      <span>RemoteMongo</span>
     </a>
     <div class="flex items-center gap-3 text-sm">
       ${nav ? `<nav class="flex flex-wrap items-center gap-3">${nav}</nav>` : ''}
