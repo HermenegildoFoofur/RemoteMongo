@@ -61,6 +61,11 @@ function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null } = {}) {
 <title>${esc(titulo)} · RemoteMongo</title>
 <base href="__BASE__">
 <link rel="stylesheet" href="tailwind.css${sufijoCss()}">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#007aff">
 ${SCRIPT_TEMA}
 </head>
 <body class="flex min-h-full flex-col bg-fondo text-texto">
