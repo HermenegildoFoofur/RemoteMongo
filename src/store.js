@@ -381,6 +381,19 @@ export class AlmacenMongo {
   async cambiarCuotaGrupo(nombre, cuota) {
     await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $set: { cuota: cuota == null ? null : Number(cuota) } });
   }
+  /** Cuota propia de un almacén de grupo; null = la del grupo (o la del servidor). */
+  async cambiarCuotaAlmacenGrupo(nombre, espacio, cuota) {
+    const n = trocear(nombre).cuenta;
+    const e = String(espacio || '').toLowerCase();
+    const grupo = await this.grupo(n);
+    if (!grupo || !(grupo.almacenes || {})[e]) return false;
+    const cambio = cuota == null
+      ? { $unset: { [`almacenes.${e}.cuota`]: '' } }
+      : { $set: { [`almacenes.${e}.cuota`]: Number(cuota) } };
+    await this.grupos.updateOne({ nombre: n }, cambio);
+    return true;
+  }
+
   async borrarGrupo(nombre) {
     const n = trocear(nombre).cuenta;
     await this.docs.deleteMany({ $or: [{ usuario: n }, { usuario: new RegExp(`^${n}\\+`) }] });
@@ -597,6 +610,15 @@ export class AlmacenMemoria {
     this.usuarios.set(String(conRol.usuario).toLowerCase(), conRol);
     return conRol;
   }
+  async cambiarCuotaAlmacenGrupo(nombre, espacio, cuota) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    const e = String(espacio || '').toLowerCase();
+    if (!g || !(g.almacenes || {})[e]) return false;
+    if (cuota == null) delete g.almacenes[e].cuota;
+    else g.almacenes[e].cuota = Number(cuota);
+    return true;
+  }
+
   async cambiarCuota(direccion, cuota) {
     const u = this.usuarios.get(trocear(direccion).cuenta);
     if (!u) return false;

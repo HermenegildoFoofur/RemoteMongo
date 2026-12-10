@@ -821,6 +821,23 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                     <span v-for="w in a.escritura" :key="w" class="pastilla mono">{{ w }}</span>
                     <span v-if="!a.escritura.length">solo el creador</span>
                   </p>
+                  <p class="mt-1 text-xs text-tenue">
+                    Cuota: {{ kb(a.cuota) }}<template v-if="a.cuotaPropia"> (propia)</template>
+                    <template v-else> (la del servidor)</template>
+                  </p>
+                  <form method="post" action="admin/grupo/cuota"
+                        class="mt-2 flex flex-wrap items-end gap-2">
+                    <input type="hidden" name="grupo" :value="g.nombre">
+                    <input type="hidden" name="espacio" :value="a.espacio">
+                    <div class="w-24">
+                      <label class="etiqueta" :for="'mbe-' + g.nombre + '-' + a.espacio">Cuota (MB)</label>
+                      <input class="campo font-mono" :id="'mbe-' + g.nombre + '-' + a.espacio"
+                             name="mb" inputmode="decimal" min="1" step="any"
+                             :placeholder="Math.round(a.cuota / 1048576)"
+                             title="Cuota en MB (mínimo 1). Vacío o «base» = la cuota del servidor">
+                    </div>
+                    <button class="boton-suave px-3 py-1 text-xs">Guardar cuota</button>
+                  </form>
                 </li>
               </ul>
             </div>

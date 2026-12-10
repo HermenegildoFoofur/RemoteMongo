@@ -164,11 +164,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   }
 
   /** Cuota que se le aplica a una cuenta: la suya si la tiene, si no la base del servidor. */
-  const cuotaDe = async (usuario) => {
-    const cuenta = await almacen.usuario(usuario);
-    if (cuenta) return cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
-    const grupo = await almacen.grupo(partirDireccion(usuario).cuenta);
-    if (grupo) return grupo.cuota != null ? Number(grupo.cuota) : ajustes.cuotaBase;
+  const cuotaDe = async (direccion) => {
+    const { cuenta, espacio } = partirDireccion(direccion);
+    const cuentaDoc = await almacen.usuario(cuenta);
+    if (cuentaDoc) return cuentaDoc.cuota != null ? Number(cuentaDoc.cuota) : ajustes.cuotaBase;
+    const grupo = await almacen.grupo(cuenta);
+    if (grupo) {
+      const suyo = (grupo.almacenes || {})[espacio || ''];
+      if (suyo && suyo.cuota != null) return Number(suyo.cuota);
+      if (grupo.cuota != null) return Number(grupo.cuota);
+    }
     return ajustes.cuotaBase;
   };
 
@@ -1041,6 +1046,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
               direccion: `${dir}@${ajustes.dominio}`,
               usado: m.totalBytes,
               apps: m.apps.length,
+              cuota: (datos || {}).cuota != null ? Number(datos.cuota)
+                : (g.cuota != null ? Number(g.cuota) : ajustes.cuotaBase),
+              cuotaPropia: (datos || {}).cuota != null,
               creador: (datos || {}).creador || g.creador,
               escritura: (datos || {}).escritura || [],
             });
@@ -1706,6 +1714,22 @@ if (camino === '/panel/app') {
             await almacen.cambiarCuota(datos.usuario, Math.round(mb * 1024 * 1024));
             return redirigir(res, ruta('/admin'));
           }
+          if (camino === '/admin/grupo/cuota') {
+            const grupo = String(datos.grupo || '').toLowerCase();
+            const espacio = String(datos.espacio || '').toLowerCase();
+            const valor = String(datos.mb || '').trim().replace(',', '.');
+            if (!grupo) return redirigir(res, ruta('/admin?error=cuota'));
+            if (!valor || valor.toLowerCase() === 'base') {
+              const quitado = await almacen.cambiarCuotaAlmacenGrupo(grupo, espacio, null);
+              if (!quitado) return redirigir(res, ruta('/admin?error=grupo'));
+              return redirigir(res, ruta('/admin'));
+            }
+            const mb = Number(valor);
+            if (!Number.isFinite(mb) || mb < 1) return redirigir(res, ruta('/admin?error=cuota'));
+            const puesto = await almacen.cambiarCuotaAlmacenGrupo(grupo, espacio, Math.round(mb * 1024 * 1024));
+            if (!puesto) return redirigir(res, ruta('/admin?error=grupo'));
+            return redirigir(res, ruta('/admin'));
+          }
           if (camino === '/admin/cuota-base') {
             const mb = Number(String(datos.mb || '').trim().replace(',', '.'));
             if (!Number.isFinite(mb) || mb < 1) return redirigir(res, ruta('/admin?error=cuota'));
@@ -1727,7 +1751,8 @@ if (camino === '/panel/app') {
         }
         return respuesta(res, 200, panelAdmin({ raiz: raizPeticion,
           error: url.searchParams.get('error') === 'cuota'
-            ? 'Esa cuota no vale: pon un número de MB mayor que cero.' : '',
+            ? 'Esa cuota no vale: pon un número de MB mayor que cero.'
+            : url.searchParams.get('error') === 'grupo' ? 'Ese almacén de grupo ya no existe.' : '',
         }));
       }
 

@@ -253,3 +253,37 @@ test('grupos: un enlace sin grupo encuentra el documento del almacén compartido
   assert.match(await final.text(), /hola grupo/);
   await cerrar();
 });
+
+test('grupos: la administración cambia la cuota de un almacén del grupo', async () => {
+  const { base, post, almacen, cookieJefa, cerrar } = await conGrupo();
+
+  const r = await post('/admin/grupo/cuota', cookieJefa, { grupo: 'familia', espacio: '', mb: '2' });
+  assert.equal(r.status, 302);
+
+  const api = await (await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } })).json();
+  const g = api.grupos.find((x) => x.nombre === 'familia');
+  const a = g.almacenes.find((x) => x.espacio === '');
+  assert.equal(a.cuota, 2 * 1024 * 1024);
+  assert.equal(a.cuotaPropia, true);
+
+  // «base» la devuelve a la del servidor
+  await post('/admin/grupo/cuota', cookieJefa, { grupo: 'familia', espacio: '', mb: 'base' });
+  const api2 = await (await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } })).json();
+  const a2 = api2.grupos.find((x) => x.nombre === 'familia').almacenes.find((x) => x.espacio === '');
+  assert.equal(a2.cuotaPropia, false);
+  assert.equal(a2.cuota, api2.config.cuotaBase);
+
+  // y una cuota que no vale no se acepta
+  const malo = await post('/admin/grupo/cuota', cookieJefa, { grupo: 'familia', espacio: '', mb: '0' });
+  assert.match(malo.headers.get('location'), /error=cuota/);
+  await cerrar();
+});
+
+test('grupos: un almacén de grupo con cuota propia corta al escribir', async () => {
+  const { almacen, cerrar } = await conGrupo();
+  await almacen.cambiarCuotaAlmacenGrupo('familia', '', 200); // 200 bytes
+  const r = await almacen.escribir('familia', 'notas/grande.txt', Buffer.alloc(400, 'a'), 'text/plain',
+    { cuotaMax: 200 });
+  assert.equal(r.conflicto, 'cuota', 'no deja pasar de su cuota');
+  await cerrar();
+});
