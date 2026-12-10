@@ -1858,7 +1858,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
   const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
   const volverCarpeta = `panel#carpeta-${encodeURIComponent(carpeta)}`;
   const verApps = `panel?vista=app`;
-  const volverGrupo = grupo ? `panel/apps?grupo=${encodeURIComponent(grupo)}` : '';
+  const volverGrupo = grupo ? 'panel/grupos' : '';
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
 
@@ -1929,7 +1929,6 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
               escriben: ${escriben.length ? escriben.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ') : 'nadie'}</div>
           </div>
           <div class="flex items-center gap-1">
-            <a class="boton-suave px-2 py-0.5 text-xs" href="panel/apps?grupo=${esc(g.nombre)}">ver datos</a>
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
               onsubmit="return confirm('Se borrará este almacén del grupo y sus datos. ¿Seguro?')">
               <input type="hidden" name="grupo" value="${esc(g.nombre)}">
@@ -2014,12 +2013,16 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                   ${a.espacio !== undefined ? ` · almacén <span class="mono">${esc(a.espacio || '(por defecto)')}</span>` : ''}
                 </div>
               </div>
-              <form method="post" action="panel/grupo/revocar" class="m-0"
-                    onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
-                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
-                <input type="hidden" name="ids" value="${a.ids.join(',')}">
-                <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar</button>
-              </form>
+              <div class="flex flex-wrap items-center gap-1">
+                <a class="boton-suave px-2 py-0.5 text-xs"
+                   href="panel/app/datos?app=${encodeURIComponent(a.modulo || '')}&grupo=${encodeURIComponent(g.nombre)}&espacio=${encodeURIComponent(a.espacio || '')}">Ver datos</a>
+                <form method="post" action="panel/grupo/revocar" class="m-0"
+                      onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
+                  <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                  <input type="hidden" name="ids" value="${a.ids.join(',')}">
+                  <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar</button>
+                </form>
+              </div>
             </div>
             <ul class="mt-2 space-y-1">
               ${(a.conexiones || []).map((d) => `

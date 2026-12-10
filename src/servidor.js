@@ -1306,7 +1306,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             const m = await almacen.resumenMetadatos(dir);
             todas.push(...m.apps.map((a) => ({ ...a, espacio })));
           }
-          conApps.push({ ...g, dominio: ajustes.dominio, apps: agruparApps(todas) });
+          const modulos = [...new Set(todas.map((a) => String(a.scope || "").split(":")[0])
+            .filter((m) => m && m !== "*"))];
+          conApps.push({ ...g, dominio: ajustes.dominio, apps: agruparApps(todas, modulos) });
         }
         return respuesta(res, 200, paginaGrupos({
           usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
@@ -1426,22 +1428,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       if (camino === '/panel/datos') return redirigir(res, ruta('/panel'));
 
       if (camino === '/panel/apps') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const pedido = String(url.searchParams.get('grupo') || '').toLowerCase();
-        if (!pedido) return redirigir(res, ruta('/panel'));
-        const miembro = await almacen.esMiembro(pedido, cuenta.usuario);
-        const grupo = miembro ? await almacen.grupo(pedido) : null;
-        if (!grupo) {
-          return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
-            texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel', boton: 'Mi panel' }));
-        }
-        const espacios = Object.keys(grupo.almacenes || {}).filter(Boolean);
-        const apps = await appsDeCuenta({ usuario: grupo.nombre, espacios });
-        return respuesta(res, 200, misApps({
-          usuario: `${grupo.nombre}@${ajustes.dominio} (grupo)`, apps, raiz: raizPeticion,
-          grupo: grupo.nombre,
-        }));
+        /* Los grupos ya se ven en /panel/grupos, con sus apps y sus datos. */
+        return redirigir(res, ruta('/panel/grupos'));
       }
 
       if (camino === '/panel/app' && req.method === 'GET') {

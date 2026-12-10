@@ -115,7 +115,13 @@ test('grupos: permiso a una app según lo que puedas escribir en ese almacén', 
 test('grupos: sin ser miembro no se entra ni se ve', async () => {
   const { base, almacen, entrar, cerrar } = await conGrupo();
   const cookiePrima = await entrar('prima', 'tercera-clave');
-  assert.equal((await fetch(`${base}/panel/apps?grupo=familia`, { headers: { cookie: cookiePrima } })).status, 403);
+  // la lista de grupos del intruso no incluye el ajeno
+  const suyos = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookiePrima } })).text();
+  assert.doesNotMatch(suyos, /familia@datos\.test/);
+  // y sus documentos tampoco se abren
+  const docs = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`,
+    { headers: { cookie: cookiePrima }, redirect: "manual" });
+  assert.equal(docs.status, 404);
 
   const oauth = await fetch(`${base}/oauth/familia`, {
     ...formulario({ scope: 'notas:r', redirect: 'https://app.test/', app: 'https://app.test', dispositivo: 'X' }),
@@ -346,5 +352,28 @@ test('grupos: el panel del grupo tiene pestañas y deja desconectar sus apps', a
     return (r2.headers.get('set-cookie') || '').split(';')[0];
   })(), { grupo: 'familia', ids: 'x' });
   assert.equal(fuera.status, 403);
+  await cerrar();
+});
+
+test('grupos: de la app del grupo se va directo a sus documentos', async () => {
+  const { base, almacen, cookieJefa, cerrar } = await conGrupo();
+  await almacen.guardarToken({
+    token: 'token-directo', usuario: 'familia', scope: 'cuadra:rw',
+    app: 'https://cuadra.test', etiqueta: 'cuadra.test', dispositivo: 'Portátil', caduca: null,
+  });
+
+  const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
+  assert.match(html, /panel\/app\/datos\?app=cuadra(&amp;|&)grupo=familia(&amp;|&)espacio=/,
+    'la app enlaza a sus documentos con el grupo y el almacén');
+  assert.doesNotMatch(html, /panel\/apps\?grupo=/, 'ya no se enlaza la página vieja');
+
+  // la página vieja redirige al panel de grupos
+  const vieja = await fetch(`${base}/panel/apps?grupo=familia`, { headers: { cookie: cookieJefa }, redirect: 'manual' });
+  assert.equal(vieja.status, 302);
+  assert.match(vieja.headers.get('location'), /\/panel\/grupos$/);
+
+  // y los documentos vuelven al grupo
+  const docs = await (await fetch(`${base}/panel/app/datos?app=cuadra&grupo=familia`, { headers: { cookie: cookieJefa } })).text();
+  assert.match(docs, /href="panel\/grupos">Volver al grupo/);
   await cerrar();
 });
