@@ -363,7 +363,7 @@ test('grupos: de la app del grupo se va directo a sus documentos', async () => {
   });
 
   const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
-  assert.match(html, /panel\/app\/datos\?app=cuadra(&amp;|&)grupo=familia(&amp;|&)espacio=/,
+  assert.match(html, /panel\/datos\?folder=cuadra(&amp;|&)grupo=familia(&amp;|&)espacio=/,
     'la app enlaza a sus documentos con el grupo y el almacén');
   assert.doesNotMatch(html, /panel\/apps\?grupo=/, 'ya no se enlaza la página vieja');
 

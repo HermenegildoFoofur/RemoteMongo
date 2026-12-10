@@ -526,7 +526,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               </div>
               <div class="flex flex-wrap items-center gap-3">
                 <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
-                   :href="'panel/app/datos?app=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
+                   :href="'panel/datos?folder=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
                   Ver datos / editar</a>
                 <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
@@ -1279,7 +1279,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', tipo = '', text
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
-  const volver = conGrupo(`panel/app/datos?app=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`);
+  const volver = conGrupo(`panel/datos?folder=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`);
 
   /* El tipo real: si el cuerpo es un data: URI (una app que guarda la imagen dentro de
      un JSON), manda lo que diga el propio data URI. */
@@ -1745,7 +1745,7 @@ export function misApps({ usuario = '', apps = [], raiz = '', grupo = '' } = {})
 
     ${apps.length ? `<div class="grid gap-3 sm:grid-cols-2">${apps.map((a) => `
       <a class="caja flex flex-col gap-2 hover:border-acento"
-         href="panel/app/datos?app=${encodeURIComponent(a.modulo)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}">
+         href="panel/datos?folder=${encodeURIComponent(a.modulo)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
@@ -1808,7 +1808,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
               <div class="text-xs text-tenue">${a.documentos} documento${a.documentos === 1 ? '' : 's'} · ${kb(a.bytes)}</div>
             </div>
             ${a.documentos ? `<a class="boton-suave px-3 py-1 text-xs"
-                 href="panel/app/datos?app=${encodeURIComponent(app.modulo)}&espacio=${encodeURIComponent(a.espacio)}">Ver</a>` : ''}
+                 href="panel/datos?folder=${encodeURIComponent(app.modulo)}&espacio=${encodeURIComponent(a.espacio)}">Ver</a>` : ''}
           </li>`).join('')}
       </ul>
     </section>
@@ -1853,7 +1853,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
 }
 
 /** Documentos de una app dentro de un almacén concreto. */
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '' } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [] } = {}) {
   const carpeta = String(app.modulo || '');
   const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
   const volverCarpeta = `panel#carpeta-${encodeURIComponent(carpeta)}`;
@@ -1870,6 +1870,12 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         <a class="text-acento hover:underline" href="${verApps}">Apps de esta carpeta</a>
         ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
       </div>
+      ${almacenes.length > 1 ? `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
+        <span class="text-tenue">Esta carpeta está en:</span>
+        ${almacenes.map((a) => `<a class="pastilla ${a.activo ? 'pastilla-bien' : ''} mono"
+            href="panel/datos?folder=${encodeURIComponent(carpeta)}&espacio=${encodeURIComponent(a.espacio)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}"
+            >${a.espacio || 'por defecto'} · ${a.docs} doc${a.docs === 1 ? '' : 's'}</a>`).join('')}
+      </div>` : ''}
       <h1 class="mt-2 text-xl font-semibold">${esc(app.nombre || app.modulo)}
         <span class="text-tenue">en ${esc(espacio ? `«${espacio}»` : 'el almacén por defecto')}</span></h1>
       <p class="mt-1 text-sm text-tenue">${docs.length} documento${docs.length === 1 ? '' : 's'}</p>
@@ -2015,7 +2021,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
               </div>
               <div class="flex flex-wrap items-center gap-1">
                 <a class="boton-suave px-2 py-0.5 text-xs"
-                   href="panel/app/datos?app=${encodeURIComponent(a.modulo || '')}&grupo=${encodeURIComponent(g.nombre)}&espacio=${encodeURIComponent(a.espacio || '')}">Ver datos</a>
+                   href="panel/datos?folder=${encodeURIComponent(a.modulo || '')}&grupo=${encodeURIComponent(g.nombre)}&espacio=${encodeURIComponent(a.espacio || '')}">Ver datos</a>
                 <form method="post" action="panel/grupo/revocar" class="m-0"
                       onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
                   <input type="hidden" name="grupo" value="${esc(g.nombre)}">

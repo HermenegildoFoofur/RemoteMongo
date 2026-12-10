@@ -1425,7 +1425,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return redirigir(res, ruta('/panel'));
       }
 
-      if (camino === '/panel/datos') return redirigir(res, ruta('/panel'));
 
       if (camino === '/panel/apps') {
         /* Los grupos ya se ven en /panel/grupos, con sus apps y sus datos. */
@@ -1439,16 +1438,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         if (!app) return redirigir(res, ruta('/panel'));
         const gr = String(url.searchParams.get('grupo') || '').toLowerCase();
-        const destino = `/panel/app/datos?app=${encodeURIComponent(app)}`
+        const destino = `/panel/datos?folder=${encodeURIComponent(app)}`
           + (esp ? `&espacio=${encodeURIComponent(esp)}` : '')
           + (gr ? `&grupo=${encodeURIComponent(gr)}` : '');
         return redirigir(res, ruta(destino));
       }
 
-      if (camino === '/panel/app/datos') {
+      if (camino === '/panel/app/datos' || camino === '/panel/datos') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const modulo = String(url.searchParams.get('app') || '').trim();
+        const modulo = String(url.searchParams.get('folder') || url.searchParams.get('app') || '').trim();
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
         let dir;
@@ -1461,8 +1460,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
         }
         const docs = (await almacen.listadoDe(dir)).filter((d) => String(d.path).startsWith(`${modulo}/`));
+        /* En qué almacenes vive esta carpeta: es lo que el usuario necesita para navegar. */
+        const candidatos = grupo ? Object.keys((await almacen.grupo(grupo)).almacenes || {})
+          : ['', ...(cuenta.espacios || [])];
+        const almacenes = [];
+        for (const e of candidatos) {
+          const suyo = e ? `${grupo ? grupo : cuenta.usuario}+${e}` : (grupo || cuenta.usuario);
+          const listado = await almacen.listadoDe(suyo);
+          const n = Object.keys((listado && listado.items) || {})
+            .filter((r) => r.startsWith(`${modulo}/`)).length;
+          if (n || e === esp) almacenes.push({ espacio: e, docs: n, activo: e === esp });
+        }
         return respuesta(res, 200, appDocumentos({
-          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion, grupo,
+          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion, grupo, almacenes,
         }));
       }
 
