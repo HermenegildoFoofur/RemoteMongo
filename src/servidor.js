@@ -638,21 +638,25 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           // y por el proxy público
           subject: `acct:${usuario}@${base(req).replace(/^https?:\/\//, '')}`,
           links: [
+          /* Las direcciones se anuncian tal y como se llega: por la tailnet el almacén
+             vive bajo su ruta de instalación (/remotemongo), y anunciarlo sin ella manda a
+             las apps a /storage/… y /oauth/…, que en ese host no existen (404 con el cuerpo
+             «ruta desconocida»): el permiso no llega a abrirse y parece que la cuenta no existe. */
             /* Alias con mayúsculas: lo usaban clientes antiguos y no molesta a los nuevos. */
             {
               rel: 'remoteStorage',
-              href: `${base(req)}${pidioPrefijo ? con(`/storage/${usuario}/`) : `/storage/${usuario}/`}`,
+              href: `${base(req)}${raizPeticion}/storage/${usuario}/`,
               properties: {
                 'http://remotestorage.io/spec/version': 'draft-dejong-remotestorage-22',
                 /* la librería estándar busca aquí la URL de autorización; sin esto no
                    salta la pantalla de permisos (no da error, simplemente no hace nada) */
                 'http://tools.ietf.org/html/rfc6749#section-4.2':
-                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+                  `${base(req)}${raizPeticion}/oauth/${usuario}`,
                 'auth-endpoint':
-                  `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`,
+                  `${base(req)}${raizPeticion}/oauth/${usuario}`,
               },
             },
-            { rel: 'http://tools.ietf.org/id/draft-dejong-remotestorage', href: `${base(req)}${pidioPrefijo ? con(`/oauth/${usuario}`) : `/oauth/${usuario}`}`, properties: {} },
+            { rel: 'http://tools.ietf.org/id/draft-dejong-remotestorage', href: `${base(req)}${raizPeticion}/oauth/${usuario}`, properties: {} },
           ],
         });
       }
