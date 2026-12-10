@@ -144,3 +144,17 @@ test('visor: descargar, borrar y sustituir están siempre a la vista', async () 
   }
   await cerrar();
 });
+
+test('visor: un enlace antiguo /panel/app?app=… lleva a los documentos', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const r = await fetch(`${base}/panel/app?app=notas`, { headers: { cookie }, redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.match(r.headers.get('location'), /\/panel\/app\/datos\?app=notas/);
+
+  const conEspacio = await fetch(`${base}/panel/app?app=notas&espacio=`, { headers: { cookie }, redirect: 'manual' });
+  assert.match(conEspacio.headers.get('location'), /\/panel\/app\/datos\?app=notas/);
+
+  const sinApp = await fetch(`${base}/panel/app`, { headers: { cookie }, redirect: 'manual' });
+  assert.match(sinApp.headers.get('location'), /\/panel$/);
+  await cerrar();
+});

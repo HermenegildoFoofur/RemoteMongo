@@ -1354,7 +1354,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/panel/app' && req.method === 'GET') {
-        return redirigir(res, ruta('/panel'));
+        /* Enlaces antiguos (/panel/app?app=cuadra): a los documentos de esa carpeta,
+           no al panel, que es lo que venía pasando. */
+        const app = String(url.searchParams.get('app') || url.searchParams.get('modulo') || '').trim();
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (!app) return redirigir(res, ruta('/panel'));
+        const destino = `/panel/app/datos?app=${encodeURIComponent(app)}`
+          + (esp ? `&espacio=${encodeURIComponent(esp)}` : '');
+        return redirigir(res, ruta(destino));
       }
 
       if (camino === '/panel/app/datos') {
