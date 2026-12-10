@@ -1199,6 +1199,20 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return redirigir(res, ruta('/panel'));
       }
 
+      if (camino === '/panel/grupo/revocar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = String(datos.grupo || '').toLowerCase();
+        if (!(await almacen.esMiembro(grupo, cuenta.usuario))) {
+          return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
+            texto: 'Ese almacén compartido no es tuyo.', enlace: '/panel/grupos', boton: 'Mis grupos' }));
+        }
+        const ids = String(datos.ids || '').split(',').map((x) => x.trim()).filter(Boolean);
+        for (const id of ids) await almacen.revocarPorIdDeGrupo(grupo, id);
+        return redirigir(res, ruta('/panel/grupos'));
+      }
+
       if (camino === '/panel/espacio' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -1284,9 +1298,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const suyos = await almacen.gruposDe(cuenta.usuario);
         const todos = (await almacen.listarUsuarios()).map((u) => u.usuario);
         const codigo = url.searchParams.get('aviso');
+        const conApps = [];
+        for (const g of suyos) {
+          const todas = [];
+          for (const espacio of Object.keys(g.almacenes || {})) {
+            const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+            const m = await almacen.resumenMetadatos(dir);
+            todas.push(...m.apps.map((a) => ({ ...a, espacio })));
+          }
+          conApps.push({ ...g, dominio: ajustes.dominio, apps: agruparApps(todas) });
+        }
         return respuesta(res, 200, paginaGrupos({
           usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
-          grupos: suyos.map((g) => ({ ...g, dominio: ajustes.dominio })),
+          grupos: conApps,
           aviso: codigo === 'creado' ? 'Grupo creado.' : codigo === 'miembro' ? 'Miembros actualizados.'
             : codigo === 'espacio' ? 'Almacén del grupo creado.' : '',
           error: codigo === 'ocupado' ? 'Ese nombre ya es de una cuenta o de otro grupo.'

@@ -637,28 +637,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
       },
       methods: {
         kb,
-        pestana(grupo) { return this.pestanas[grupo] || 'carpetas'; },
-        cambiaPestana(grupo, cual) {
-          this.pestanas = { ...this.pestanas, [grupo]: cual };
-        },
-        async desconectarAdmin(ids, quien = 'la app') {
-          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
-          const cuerpo = new URLSearchParams();
-          cuerpo.set('ids', (ids || []).join(','));
-          const r = await fetch('admin/revocar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: cuerpo,
-          });
-          if (r.ok || r.redirected) location.reload();
-          else alert('No se pudo desconectar. Prueba a recargar la página.');
-        },
-        cuando(fecha) {
-          if (!fecha) return '';
-          try {
-            return new Date(fecha).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-          } catch { return ''; }
-        }, fecha,
+        fecha,
         async renombrar(c) {
           const nuevo = prompt('Nombre para este dispositivo', c.dispositivo || '');
           if (nuevo === null) return;
@@ -820,19 +799,19 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
             <div class="mt-4 flex flex-wrap gap-2" role="tablist">
               <button type="button" role="tab"
                       class="boton-suave px-3 py-1 text-xs"
-                      :class="pestana(g.nombre) === 'carpetas' ? 'boton-activo' : ''"
-                      :aria-selected="pestana(g.nombre) === 'carpetas'"
-                      @click="cambiaPestana(g.nombre, 'carpetas')">
+                      :class="!g.verApps ? 'boton-activo' : ''"
+                      :aria-selected="!g.verApps"
+                      @click="g.verApps = false">
                 Carpetas ({{ g.almacenes.length }})</button>
               <button type="button" role="tab"
                       class="boton-suave px-3 py-1 text-xs"
-                      :class="pestana(g.nombre) === 'apps' ? 'boton-activo' : ''"
-                      :aria-selected="pestana(g.nombre) === 'apps'"
-                      @click="cambiaPestana(g.nombre, 'apps')">
+                      :class="g.verApps ? 'boton-activo' : ''"
+                      :aria-selected="!!g.verApps"
+                      @click="g.verApps = true">
                 Apps ({{ g.apps.length }})</button>
             </div>
 
-            <template v-if="pestana(g.nombre) === 'apps'">
+            <template v-if="g.verApps">
               <ul v-if="g.apps.length" class="pila mt-3">
                 <li v-for="a in g.apps" :key="a.app + a.scope"
                     class="rounded-lg border border-borde px-3 py-2">
@@ -966,10 +945,28 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
     <script>
     ${AYUDAS}
     Vue.createApp({
-      data: () => ({ listo: false, usuarios: [], grupos: [], copiado: '', pestanas: {}, error: ${JSON.stringify(String(error ?? ''))},
+      data: () => ({ listo: false, usuarios: [], grupos: [], copiado: '', error: ${JSON.stringify(String(error ?? ''))},
         config: { cuotaBase: 0, cifrado: false, registroAbierto: true } }),
       methods: {
         kb,
+        cuando(fecha) {
+          if (!fecha) return '';
+          try {
+            return new Date(fecha).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          } catch { return ''; }
+        },
+        async desconectarAdmin(ids, quien = 'la app') {
+          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
+          const cuerpo = new URLSearchParams();
+          cuerpo.set('ids', (ids || []).join(','));
+          const r = await fetch('admin/revocar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: cuerpo,
+          });
+          if (r.ok || r.redirected) location.reload();
+          else alert('No se pudo desconectar. Prueba a recargar la página.');
+        },
         copiar(texto) {
           if (navigator.clipboard && window.isSecureContext) {
             navigator.clipboard.writeText(texto).then(() => this.avisoCopia(texto))
@@ -1982,6 +1979,14 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         </form>` : ''}
       </div>
 
+      <div class="mb-3 flex flex-wrap gap-2" role="tablist">
+        <button type="button" role="tab" data-pestana="carpetas" data-grupo="${esc(g.nombre)}"
+                class="boton-suave px-3 py-1 text-xs">Carpetas (${almacenes.length})</button>
+        <button type="button" role="tab" data-pestana="apps" data-grupo="${esc(g.nombre)}"
+                class="boton-suave px-3 py-1 text-xs">Apps (${(g.apps || []).length})</button>
+      </div>
+
+      <div data-panel="carpetas" data-grupo="${esc(g.nombre)}">
       <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes</h3>
       <ul class="divide-y divide-borde">${almacenes.map(filaAlmacen).join('')}</ul>
 
@@ -1994,6 +1999,42 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         </div>
         <button class="boton-suave">Crear almacén</button>
       </form>
+
+      </div>
+
+      <div data-panel="apps" data-grupo="${esc(g.nombre)}" class="hidden">
+        ${(g.apps || []).length ? `<ul class="divide-y divide-borde">
+          ${(g.apps || []).map((a) => `
+          <li class="py-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="break-all text-sm font-medium">${esc(a.nombre || a.app)}</div>
+                <div class="mt-1 text-xs text-tenue">
+                  <span class="mono">${esc(a.scope)}</span>
+                  ${a.espacio !== undefined ? ` · almacén <span class="mono">${esc(a.espacio || '(por defecto)')}</span>` : ''}
+                </div>
+              </div>
+              <form method="post" action="panel/grupo/revocar" class="m-0"
+                    onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
+                <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                <input type="hidden" name="ids" value="${a.ids.join(',')}">
+                <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar</button>
+              </form>
+            </div>
+            <ul class="mt-2 space-y-1">
+              ${(a.conexiones || []).map((d) => `
+              <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-borde px-2 py-1">
+                <span class="text-xs"><span class="mono">${esc(d.dispositivo || 'dispositivo sin nombre')}</span>
+                  <span class="text-tenue"> · ${esc(String(d.creado || '').slice(0, 10))}</span></span>
+                ${(a.conexiones || []).length > 1 ? `<form method="post" action="panel/grupo/revocar" class="m-0">
+                  <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+                  <input type="hidden" name="ids" value="${esc(d.id)}">
+                  <button class="boton-suave px-2 py-0.5 text-xs">Quitar</button></form>` : ''}
+              </li>`).join('')}
+            </ul>
+          </li>`).join('')}
+        </ul>` : '<p class="py-3 text-sm text-tenue">Ninguna app conectada a los almacenes del grupo.</p>'}
+      </div>
 
       <h3 class="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros</h3>
       <p class="mb-2 text-xs text-tenue">Quien entra en el grupo <strong>lee todos sus almacenes</strong>.
@@ -2040,6 +2081,21 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
           campo.remove();
         });
       }
+      document.querySelectorAll('[data-pestana]').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+          var grupo = boton.dataset.grupo;
+          var cual = boton.dataset.pestana;
+          document.querySelectorAll('[data-panel]').forEach(function (panel) {
+            if (panel.dataset.grupo !== grupo) return;
+            panel.classList.toggle('hidden', panel.dataset.panel !== cual);
+          });
+          document.querySelectorAll('[data-pestana]').forEach(function (otro) {
+            if (otro.dataset.grupo !== grupo) return;
+            otro.classList.toggle('boton-activo', otro.dataset.pestana === cual);
+          });
+        });
+      });
+
       document.querySelectorAll('[data-copiar]').forEach(function (boton) {
         boton.addEventListener('click', function () {
           var texto = boton.dataset.copiar || '';
@@ -2053,6 +2109,9 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             setTimeout(function () { boton.textContent = antes; }, 1600);
           });
         });
+      });
+      document.querySelectorAll('[data-pestana="carpetas"]').forEach(function (boton) {
+        boton.classList.add('boton-activo');
       });
     })();
   </script>`;

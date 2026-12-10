@@ -485,6 +485,16 @@ export class AlmacenMongo {
       .toArray();
   }
 
+  /** Revocar una conexión de un almacén de grupo (comprobando que es suya). */
+  async revocarPorIdDeGrupo(grupo, id) {
+    const n = String(grupo).toLowerCase();
+    const r = await this.tokens.deleteOne({
+      id: String(id),
+      $or: [{ usuario: n }, { usuario: new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\  /** Para administración: revocar por id sin saber de quién es. */')}\\+`) }],
+    });
+    return r.deletedCount > 0;
+  }
+
   /** Para administración: revocar por id sin saber de quién es. */
   async revocarPorId(id) {
     const r = await this.tokens.deleteOne({ id: String(id) });
@@ -884,6 +894,15 @@ export class AlmacenMemoria {
     return [...this.tokens.values()].filter((t) => t.usuario === etiqueta)
       .map(({ huella, token, ...resto }) => resto);
   }
+  async revocarPorIdDeGrupo(grupo, id) {
+    const n = String(grupo).toLowerCase();
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.id !== String(id)) continue;
+      if (t.usuario === n || String(t.usuario).startsWith(`${n}+`)) return this.tokens.delete(k);
+    }
+    return false;
+  }
+
   async revocarPorId(id) {
     for (const [k, t] of this.tokens.entries()) {
       if (t.id === String(id)) return this.tokens.delete(k);

@@ -315,3 +315,36 @@ test('grupos: las apps del grupo se ven y se desconectan', async () => {
   assert.equal(despues.grupos.find((x) => x.nombre === 'familia').apps.length, 0, 'y la puede desconectar');
   await cerrar();
 });
+
+test('grupos: el panel del grupo tiene pestañas y deja desconectar sus apps', async () => {
+  const { base, post, almacen, cookieJefa, cookieHermano, cerrar } = await conGrupo();
+  const id = await almacen.guardarToken({
+    token: 'token-cuadra-grupo', usuario: 'familia', scope: 'cuadra:rw',
+    app: 'https://cuadra.test', etiqueta: 'cuadra.test', dispositivo: 'Portátil', caduca: null,
+  });
+
+  const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
+  assert.match(html, /data-pestana="carpetas"/);
+  assert.match(html, /data-pestana="apps"/);
+  assert.match(html, /cuadra\.test/, 'la pestaña de apps lista la app');
+  assert.match(html, /panel\/grupo\/revocar/, 'y se puede desconectar');
+
+  // un miembro puede desconectarla
+  const r = await post('/panel/grupo/revocar', cookieHermano, { grupo: 'familia', ids: id });
+  assert.equal(r.status, 302);
+  const api = await (await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } })).json();
+  assert.equal(api.grupos.find((g) => g.nombre === 'familia').apps.length, 0);
+
+  // y quien no es del grupo no puede
+  const fuera = await post('/panel/grupo/revocar', await (async () => {
+    const r2 = await fetch(`${base}/entrar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ usuario: 'prima', clave: 'tercera-clave' }),
+      redirect: 'manual',
+    });
+    return (r2.headers.get('set-cookie') || '').split(';')[0];
+  })(), { grupo: 'familia', ids: 'x' });
+  assert.equal(fuera.status, 403);
+  await cerrar();
+});
