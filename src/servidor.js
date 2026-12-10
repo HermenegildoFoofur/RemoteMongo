@@ -624,8 +624,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const m = /^acct:([a-z0-9._+\-\s]+)@/i.exec(recurso);
         // en la cadena de consulta un «+» sin codificar llega como espacio: se recupera
         const usuario = m ? m[1].trim().toLowerCase().replace(/\s+/g, '+') : '';
-        const existe = usuario && await almacen.usuario(usuario);
-        if (!existe) return json(res, 404, { error: 'no existe esa cuenta' });
+        /* Una dirección puede ser de una cuenta o de un grupo compartido
+           (dracspadel@dominio): las dos se anuncian igual. */
+        const { cuenta: nombreBase } = partirDireccion(usuario || '');
+        const existeCuenta = Boolean(nombreBase) && await almacen.usuario(nombreBase);
+        const existeGrupo = !existeCuenta && Boolean(nombreBase) && await almacen.grupo(nombreBase);
+        if (!existeCuenta && !existeGrupo) return json(res, 404, { error: 'no existe esa cuenta' });
         // El almacén no hace falta crearlo antes: si la cuenta existe, el almacén se
         // anuncia y será la pantalla de permiso la que lo cree al aprobarlo.
         const { espacio, cuenta: cuentaBase } = partirDireccion(usuario);

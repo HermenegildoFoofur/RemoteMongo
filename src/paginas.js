@@ -1732,6 +1732,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span class="mono text-sm">${esc(direccion)}</span>
+            <button type="button" class="boton-suave px-2 py-0.5 text-xs"
+                    data-copiar="${esc(direccion)}">📋 Copiar</button>
             ${espacio ? '' : '<span class="pastilla ml-1">de por defecto</span>'}
             ${mio ? '<span class="pastilla ml-1">lo creaste tú</span>' : ''}
             <div class="text-xs text-tenue">creado por ${esc(datos.creador)} ·
@@ -1773,6 +1775,11 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         <div>
           <h2 class="flex items-center gap-2 font-semibold">
             <span aria-hidden="true">👥</span><span class="mono">${esc(g.nombre)}</span></h2>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <span class="mono text-sm">${esc(g.nombre)}@${esc(g.dominio)}</span>
+            <button type="button" class="boton-suave px-2 py-0.5 text-xs"
+                    data-copiar="${esc(g.nombre)}@${esc(g.dominio)}">📋 Copiar</button>
+          </div>
           <div class="text-xs text-tenue">creado por ${esc(g.creador)} · ${g.miembros.length} miembros ·
             todos leen todos sus almacenes</div>
         </div>
@@ -1826,6 +1833,38 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
     </section>`;
   };
 
+  const scriptCopiar = `<script>
+    (function () {
+      function copia(texto) {
+        if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(texto);
+        return new Promise(function (listo, fallo) {
+          var campo = document.createElement('textarea');
+          campo.value = texto;
+          campo.style.position = 'fixed';
+          campo.style.opacity = '0';
+          document.body.appendChild(campo);
+          campo.select();
+          try { document.execCommand('copy') ? listo() : fallo(new Error('no')); } catch (e) { fallo(e); }
+          campo.remove();
+        });
+      }
+      document.querySelectorAll('[data-copiar]').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+          var texto = boton.dataset.copiar || '';
+          var antes = boton.textContent;
+          copia(texto).then(function () {
+            boton.textContent = '✅ Copiada';
+            setTimeout(function () { boton.textContent = antes; }, 1600);
+          }).catch(function () {
+            boton.textContent = '⚠ Copia a mano';
+            prompt('Copia la dirección', texto);
+            setTimeout(function () { boton.textContent = antes; }, 1600);
+          });
+        });
+      });
+    })();
+  </script>`;
+
   return pagina('Almacenes compartidos', `
     <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -1852,7 +1891,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       </form>
     </section>
 
-    ${grupos.length ? grupos.map(tarjeta).join('') : '<div class="caja mt-4 text-center text-sm text-tenue">Todavía no estás en ningún grupo.</div>'}`, {
+    ${grupos.length ? grupos.map(tarjeta).join('') : '<div class="caja mt-4 text-center text-sm text-tenue">Todavía no estás en ningún grupo.</div>'}
+    ${scriptCopiar}`, {
     raiz,
     nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
   });

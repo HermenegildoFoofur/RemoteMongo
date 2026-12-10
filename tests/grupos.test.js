@@ -156,3 +156,30 @@ test('grupos: se ve en el panel con sus almacenes y su creador', async () => {
   assert.match(html, /Quién puede escribir aquí/);
   await cerrar();
 });
+
+test('grupos: el WebFinger y la pantalla de permiso conocen el grupo', async () => {
+  const { base, almacen, cookieAdela, cerrar } = await conGrupo();
+
+  const wf = await fetch(`${base}/.well-known/webfinger?resource=${encodeURIComponent('acct:familia@datos.test')}`);
+  assert.equal(wf.status, 200, 'el grupo se descubre como una cuenta');
+  const datos = await wf.json();
+  const enlace = datos.links.find((l) => String(l.rel).toLowerCase() === 'remotestorage');
+  assert.match(enlace.href, /\/storage\/familia\/$/);
+  assert.match(enlace.properties['auth-endpoint'], /\/oauth\/familia$/);
+
+  // y la pantalla de permisos se abre para el grupo
+  const pagina = await fetch(`${base}/oauth/familia?redirect_uri=https%3A%2F%2Fapp.test&scope=notas%3Arw`,
+    { headers: { cookie: cookieAdela } });
+  assert.equal(pagina.status, 200);
+  assert.match(await pagina.text(), /almacén compartido/i);
+  await cerrar();
+});
+
+test('grupos: la página de compartidos trae botón de copiar la dirección', async () => {
+  const { base, cookieJefa, cerrar } = await conGrupo();
+  const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
+  assert.match(html, /data-copiar="familia@datos\.test"/);
+  assert.match(html, /data-copiar="familia\+viajes@datos\.test"|data-copiar="familia@datos\.test"/);
+  assert.match(html, /navigator\.clipboard/);
+  await cerrar();
+});
