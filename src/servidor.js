@@ -151,6 +151,18 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     return { dir, permiso, nombre: grupo };
   }
 
+  /** Si un documento no está en mi almacén, puede estar en el de un grupo al que pertenezco. */
+  async function buscarEnMisGrupos(cuenta, rutaDoc) {
+    const encontrados = [];
+    for (const g of await almacen.gruposDe(cuenta.usuario)) {
+      for (const espacio of Object.keys(g.almacenes || {})) {
+        const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+        if (await almacen.leer(dir, rutaDoc)) encontrados.push({ grupo: g.nombre, espacio });
+      }
+    }
+    return encontrados;
+  }
+
   /** Cuota que se le aplica a una cuenta: la suya si la tiene, si no la base del servidor. */
   const cuotaDe = async (usuario) => {
     const cuenta = await almacen.usuario(usuario);
@@ -1523,7 +1535,22 @@ if (camino === '/panel/app') {
           if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
           dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
         }
-        const doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
+        let doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
+        if (!doc && !grupo && rutaDoc) {
+          /* Enlaces viejos sin grupo: el documento puede vivir en un almacén compartido. */
+          const sitios = await buscarEnMisGrupos(cuenta, rutaDoc);
+          if (sitios.length === 1) {
+            const { grupo: g, espacio: e } = sitios[0];
+            return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(e)}`
+              + `&ruta=${encodeURIComponent(rutaDoc)}&grupo=${encodeURIComponent(g)}`));
+          }
+          if (sitios.length > 1) {
+            return respuesta(res, 300, avisoPagina({ raiz: raizPeticion, titulo: '¿De qué almacén?',
+              texto: `«${rutaDoc}» está en varios almacenes compartidos: `
+                + sitios.map((x) => `${x.grupo}${x.espacio ? `+${x.espacio}` : ''}`).join(', ') + '.',
+              enlace: '/panel', boton: 'Mi panel' }));
+          }
+        }
         if (!doc) {
           return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'No hay tal documento',
             texto: `No existe «${rutaDoc}» en este almacén.`, enlace: '/panel', boton: 'Mi panel' }));

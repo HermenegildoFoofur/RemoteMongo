@@ -236,3 +236,20 @@ test('grupos: la administración ve los grupos y sus almacenes', async () => {
   assert.ok(g.totalBytes > 0, 'cuenta lo que ocupa');
   await cerrar();
 });
+
+test('grupos: un enlace sin grupo encuentra el documento del almacén compartido', async () => {
+  const { base, almacen, cookieJefa, cerrar } = await conGrupo();
+  await almacen.escribir('familia', 'notas/una.txt', Buffer.from('hola grupo'), 'text/plain');
+
+  // como el enlace viejo: sin &grupo
+  const viejo = await fetch(`${base}/panel/datos/ver?espacio=&ruta=notas%2Funa.txt`,
+    { headers: { cookie: cookieJefa }, redirect: 'manual' });
+  assert.equal(viejo.status, 302, 'se da cuenta de que está en el grupo');
+  assert.match(viejo.headers.get('location'), /grupo=familia/);
+
+  // siguiendo la redirección, se ve el contenido
+  const final = await fetch(new URL(viejo.headers.get('location'), base), { headers: { cookie: cookieJefa } });
+  assert.equal(final.status, 200);
+  assert.match(await final.text(), /hola grupo/);
+  await cerrar();
+});
