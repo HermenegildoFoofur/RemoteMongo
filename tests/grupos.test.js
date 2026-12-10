@@ -218,3 +218,21 @@ test('grupos: se pueden ver los documentos de un almacén compartido', async () 
   assert.equal(ajeno.status, 404, 'quien no es del grupo no entra');
   await cerrar();
 });
+
+test('grupos: la administración ve los grupos y sus almacenes', async () => {
+  const { base, almacen, cookieJefa, cerrar } = await conGrupo();
+  await almacen.escribir('familia', 'notas/una.txt', Buffer.from('hola'), 'text/plain');
+
+  const r = await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } });
+  assert.equal(r.status, 200);
+  const datos = await r.json();
+  const g = (datos.grupos || []).find((x) => x.nombre === 'familia');
+  assert.ok(g, 'el grupo sale en administración');
+  assert.equal(g.direccion, 'familia@datos.test');
+  assert.equal(g.creador, 'herme');
+  assert.ok(g.miembros.includes('hermano'));
+  assert.ok(g.almacenes.some((a) => a.direccion === 'familia@datos.test'));
+  assert.ok(g.almacenes[0].escritura.includes('herme'), 'dice quién puede escribir');
+  assert.ok(g.totalBytes > 0, 'cuenta lo que ocupa');
+  await cerrar();
+});

@@ -771,6 +771,62 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           </article>
         </section>
 
+        <section class="mt-6">
+          <h2 class="mb-1 text-lg font-semibold">Almacenes compartidos</h2>
+          <p class="mb-3 text-sm text-tenue">Grupos, quién los usa y cuánto ocupan. Igual que en las cuentas,
+            aquí solo se ven metadatos.</p>
+
+          <p v-if="!grupos.length" class="caja text-sm text-tenue">Todavía no hay grupos.</p>
+
+          <article v-for="g in grupos" :key="g.nombre" class="caja mb-3">
+            <div class="min-w-0">
+              <h3 class="flex flex-wrap items-center gap-2 font-semibold">
+                <span class="mono break-all">{{ g.nombre }}</span>
+                <span class="pastilla">grupo</span>
+              </h3>
+              <div class="mt-1 flex flex-wrap items-center gap-2">
+                <span class="mono break-all text-xs text-tenue">{{ g.direccion }}</span>
+                <button type="button" class="boton-suave px-2 py-0.5 text-xs"
+                        @click="copiar(g.direccion)">📋 Copiar</button>
+                <span v-if="copiado === g.direccion" class="text-xs text-bien">✅ copiada</span>
+              </div>
+              <p class="mt-1 text-xs text-tenue">creado por
+                <span class="mono">{{ g.creador }}</span> · {{ g.miembros.length }} miembros ·
+                {{ kb(g.totalBytes) }}</p>
+            </div>
+
+            <div class="mt-4">
+              <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros</h4>
+              <div class="flex flex-wrap gap-2">
+                <span v-for="m in g.miembros" :key="m" class="pastilla mono max-w-full break-all">
+                  {{ m }}<template v-if="m === g.creador"> · creador</template></span>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
+                Almacenes del grupo ({{ g.almacenes.length }})</h4>
+              <ul class="pila">
+                <li v-for="a in g.almacenes" :key="a.espacio"
+                    class="rounded-lg border border-borde px-3 py-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="mono break-all text-xs">{{ a.direccion }}</span>
+                    <button type="button" class="boton-suave px-2 py-0.5 text-xs"
+                            @click="copiar(a.direccion)">📋 Copiar</button>
+                  </div>
+                  <p class="mt-1 text-xs text-tenue">
+                    {{ a.espacio || '(por defecto)' }} · {{ kb(a.usado) }} · {{ a.apps }} app(s)</p>
+                  <p class="mt-1 flex flex-wrap items-center gap-1 text-xs text-tenue">
+                    <span>Escriben:</span>
+                    <span v-for="w in a.escritura" :key="w" class="pastilla mono">{{ w }}</span>
+                    <span v-if="!a.escritura.length">solo el creador</span>
+                  </p>
+                </li>
+              </ul>
+            </div>
+          </article>
+        </section>
+
         <section class="caja mt-4">
           <h2 class="font-semibold">Cuota de espacio por defecto</h2>
           <p class="mt-1 text-sm text-tenue">Lo que puede ocupar cada cuenta que no tenga una cuota propia.
@@ -818,13 +874,42 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
     <script>
     ${AYUDAS}
     Vue.createApp({
-      data: () => ({ listo: false, usuarios: [], error: ${JSON.stringify(String(error ?? ''))},
+      data: () => ({ listo: false, usuarios: [], grupos: [], copiado: '', error: ${JSON.stringify(String(error ?? ''))},
         config: { cuotaBase: 0, cifrado: false, registroAbierto: true } }),
-      methods: { kb },
+      methods: {
+        kb,
+        copiar(texto) {
+          if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(texto).then(() => this.avisoCopia(texto))
+              .catch(() => this.copiarAMano(texto));
+            return;
+          }
+          this.copiarAMano(texto);
+        },
+        avisoCopia(texto) {
+          this.copiado = texto;
+          setTimeout(() => { this.copiado = ''; }, 1500);
+        },
+        copiarAMano(texto) {
+          const campo = document.createElement('textarea');
+          campo.value = texto;
+          campo.style.position = 'fixed';
+          campo.style.opacity = '0';
+          document.body.appendChild(campo);
+          campo.select();
+          try { document.execCommand('copy'); this.avisoCopia(texto); } catch { window.prompt('Copia la dirección', texto); }
+          campo.remove();
+        },
+      },
       async mounted() {
         try {
           const r = await fetch('api/admin', { credentials: 'same-origin' });
-          if (r.ok) { const d = await r.json(); this.usuarios = d.usuarios; this.config = d.config; }
+          if (r.ok) {
+            const d = await r.json();
+            this.usuarios = d.usuarios || [];
+            this.grupos = d.grupos || [];
+            this.config = d.config;
+          }
         } finally { this.listo = true; }
       },
     }).mount('#app');
