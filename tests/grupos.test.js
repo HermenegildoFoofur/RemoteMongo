@@ -287,3 +287,31 @@ test('grupos: un almacén de grupo con cuota propia corta al escribir', async ()
   assert.equal(r.conflicto, 'cuota', 'no deja pasar de su cuota');
   await cerrar();
 });
+
+test('grupos: las apps del grupo se ven y se desconectan', async () => {
+  const { base, post, almacen, cookieJefa, cerrar } = await conGrupo();
+
+  const id = await almacen.guardarToken({
+    token: 'token-de-prueba-del-grupo',
+    usuario: 'familia',
+    scope: 'notas:rw',
+    app: 'https://cuadra.test',
+    etiqueta: 'cuadra.test',
+    dispositivo: 'Portátil de prueba',
+    caduca: null,
+  });
+  assert.ok(id);
+
+  const api = await (await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } })).json();
+  const g = api.grupos.find((x) => x.nombre === 'familia');
+  assert.equal(g.apps.length, 1, 'la administración ve la app del grupo');
+  assert.equal(g.apps[0].scope, 'notas:rw');
+  assert.equal(g.apps[0].conexiones[0].dispositivo, 'Portátil de prueba');
+
+  const q = await post('/admin/revocar', cookieJefa, { ids: id });
+  assert.equal(q.status, 302);
+
+  const despues = await (await fetch(`${base}/api/admin`, { headers: { cookie: cookieJefa } })).json();
+  assert.equal(despues.grupos.find((x) => x.nombre === 'familia').apps.length, 0, 'y la puede desconectar');
+  await cerrar();
+});

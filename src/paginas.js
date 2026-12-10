@@ -636,7 +636,29 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
         },
       },
       methods: {
-        kb, fecha,
+        kb,
+        pestana(grupo) { return this.pestanas[grupo] || 'carpetas'; },
+        cambiaPestana(grupo, cual) {
+          this.pestanas = { ...this.pestanas, [grupo]: cual };
+        },
+        async desconectarAdmin(ids, quien = 'la app') {
+          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
+          const cuerpo = new URLSearchParams();
+          cuerpo.set('ids', (ids || []).join(','));
+          const r = await fetch('admin/revocar', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: cuerpo,
+          });
+          if (r.ok || r.redirected) location.reload();
+          else alert('No se pudo desconectar. Prueba a recargar la página.');
+        },
+        cuando(fecha) {
+          if (!fecha) return '';
+          try {
+            return new Date(fecha).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+          } catch { return ''; }
+        }, fecha,
         async renombrar(c) {
           const nuevo = prompt('Nombre para este dispositivo', c.dispositivo || '');
           if (nuevo === null) return;
@@ -795,6 +817,58 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                 {{ kb(g.totalBytes) }}</p>
             </div>
 
+            <div class="mt-4 flex flex-wrap gap-2" role="tablist">
+              <button type="button" role="tab"
+                      class="boton-suave px-3 py-1 text-xs"
+                      :class="pestana(g.nombre) === 'carpetas' ? 'boton-activo' : ''"
+                      :aria-selected="pestana(g.nombre) === 'carpetas'"
+                      @click="cambiaPestana(g.nombre, 'carpetas')">
+                Carpetas ({{ g.almacenes.length }})</button>
+              <button type="button" role="tab"
+                      class="boton-suave px-3 py-1 text-xs"
+                      :class="pestana(g.nombre) === 'apps' ? 'boton-activo' : ''"
+                      :aria-selected="pestana(g.nombre) === 'apps'"
+                      @click="cambiaPestana(g.nombre, 'apps')">
+                Apps ({{ g.apps.length }})</button>
+            </div>
+
+            <template v-if="pestana(g.nombre) === 'apps'">
+              <ul v-if="g.apps.length" class="pila mt-3">
+                <li v-for="a in g.apps" :key="a.app + a.scope"
+                    class="rounded-lg border border-borde px-3 py-2">
+                  <div class="flex flex-wrap items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="break-all text-sm font-medium">{{ a.nombre }}</div>
+                      <div class="mt-1 text-xs text-tenue">
+                        <span class="mono">{{ a.scope }}</span>
+                        <template v-if="a.espacio !== undefined">
+                          · almacén <span class="mono">{{ a.espacio || '(por defecto)' }}</span>
+                        </template>
+                      </div>
+                      <p class="mt-1 text-xs text-tenue" v-if="a.n > 1">{{ a.n }} conexiones</p>
+                    </div>
+                    <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                            @click="desconectarAdmin(a.ids, a.nombre)">Desconectar</button>
+                  </div>
+
+                  <ul class="mt-2 space-y-1">
+                    <li v-for="d in a.conexiones" :key="d.id"
+                        class="flex flex-wrap items-center justify-between gap-2 rounded border border-borde px-2 py-1">
+                      <span class="text-xs">
+                        <span class="mono">{{ d.dispositivo || 'dispositivo sin nombre' }}</span>
+                        <span class="text-tenue"> · {{ cuando(d.creado) }}</span>
+                      </span>
+                      <button v-if="a.n > 1" type="button" class="boton-suave px-2 py-0.5 text-xs"
+                              @click="desconectarAdmin([d.id], d.dispositivo || 'este dispositivo')">
+                        Quitar</button>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+              <p v-else class="mt-3 text-sm text-tenue">Ninguna app conectada a sus almacenes.</p>
+            </template>
+
+            <template v-else>
             <div class="mt-4">
               <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Miembros</h4>
               <div class="flex flex-wrap gap-2">
@@ -841,6 +915,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                 </li>
               </ul>
             </div>
+            </template>
           </article>
         </section>
 
@@ -891,7 +966,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
     <script>
     ${AYUDAS}
     Vue.createApp({
-      data: () => ({ listo: false, usuarios: [], grupos: [], copiado: '', error: ${JSON.stringify(String(error ?? ''))},
+      data: () => ({ listo: false, usuarios: [], grupos: [], copiado: '', pestanas: {}, error: ${JSON.stringify(String(error ?? ''))},
         config: { cuotaBase: 0, cifrado: false, registroAbierto: true } }),
       methods: {
         kb,

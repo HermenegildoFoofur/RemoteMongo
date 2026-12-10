@@ -1036,16 +1036,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const grupos = [];
         for (const g of await almacen.listarGrupos()) {
           const almacenes = [];
+          const appsDelGrupo = [];
           let total = 0;
           for (const [espacio, datos] of Object.entries(g.almacenes || {})) {
             const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
             const m = await almacen.resumenMetadatos(dir);
             total += m.totalBytes;
+            appsDelGrupo.push(...m.apps.map((a) => ({ ...a, espacio })));
             almacenes.push({
               espacio,
               direccion: `${dir}@${ajustes.dominio}`,
               usado: m.totalBytes,
               apps: m.apps.length,
+              appsDetalle: agruparApps(m.apps.map((a) => ({ ...a, espacio }))),
               cuota: (datos || {}).cuota != null ? Number(datos.cuota)
                 : (g.cuota != null ? Number(g.cuota) : ajustes.cuotaBase),
               cuotaPropia: (datos || {}).cuota != null,
@@ -1059,6 +1062,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             creador: g.creador,
             miembros: g.miembros || [],
             almacenes,
+            apps: agruparApps(appsDelGrupo),
+            appsTotal: new Set(appsDelGrupo.map((a) => a.id)).size,
             totalBytes: total,
           });
         }
@@ -1688,8 +1693,10 @@ if (camino === '/panel/app') {
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           if (camino === '/admin/revocar') {
-            for (const id of String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean)) {
-              await almacen.revocarToken(datos.usuario, id);
+            const ids = String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean);
+            for (const id of ids) {
+              if (datos.usuario) await almacen.revocarToken(datos.usuario, id);
+              else await almacen.revocarPorId(id);
             }
             return redirigir(res, ruta('/admin'));
           }

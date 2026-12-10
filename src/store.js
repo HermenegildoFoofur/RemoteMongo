@@ -485,6 +485,12 @@ export class AlmacenMongo {
       .toArray();
   }
 
+  /** Para administración: revocar por id sin saber de quién es. */
+  async revocarPorId(id) {
+    const r = await this.tokens.deleteOne({ id: String(id) });
+    return r.deletedCount > 0;
+  }
+
   async revocarToken(direccion, valor) {
     const r = await this.tokens.deleteOne({
       usuario: String(direccion).toLowerCase(),
@@ -878,6 +884,13 @@ export class AlmacenMemoria {
     return [...this.tokens.values()].filter((t) => t.usuario === etiqueta)
       .map(({ huella, token, ...resto }) => resto);
   }
+  async revocarPorId(id) {
+    for (const [k, t] of this.tokens.entries()) {
+      if (t.id === String(id)) return this.tokens.delete(k);
+    }
+    return false;
+  }
+
   async revocarToken(direccion, valor) {
     const etiqueta = String(direccion).toLowerCase();
     const h = huellaToken(valor);

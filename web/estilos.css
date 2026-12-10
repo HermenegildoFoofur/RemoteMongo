@@ -124,6 +124,7 @@
   }
   .boton-principal { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 bg-acento text-white hover:brightness-110; }
   .boton-suave { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 border border-borde bg-superficie-2 text-texto hover:border-acento; }
+  .boton-activo { @apply border-acento bg-acento/10 text-acento font-semibold; }
   .boton-peligro { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition disabled:opacity-50 border border-peligro/40 text-peligro hover:bg-peligro/10; }
   .boton-enlace { @apply inline underline-offset-2 hover:underline; }
   .pastilla {
