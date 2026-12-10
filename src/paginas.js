@@ -382,6 +382,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                 <div class="mt-1 text-xs text-tenue">{{ al.documentos }} documentos · {{ kb(al.bytes) }}</div>
               </div>
               <div class="flex flex-wrap items-center gap-3">
+                <a class="boton-suave px-3 py-1 text-xs"
+                   :href="'panel/carpetas?espacio=' + encodeURIComponent(al.espacio)">Ver carpetas</a>
                 <button type="button" class="boton-suave px-3 py-1 text-xs"
                         @click="copiar(al.direccion, 'dir-' + al.espacio)">
                   {{ copiado['dir-' + al.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
@@ -1853,6 +1855,36 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
 }
 
 /** Documentos de una app dentro de un almacén concreto. */
+/** Las carpetas que hay dentro de un almacén (el del usuario o el de un grupo). */
+export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carpetas = [], raiz = '' } = {}) {
+  const dominio = raiz ? raiz.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
+  const direccion = espacio ? `${grupo || usuario}+${espacio}@${dominio}` : `${grupo || usuario}@${dominio}`;
+  const volver = grupo ? 'panel/grupos' : 'panel';
+  const enlace = (c) => `panel/datos?folder=${encodeURIComponent(c.carpeta)}&espacio=${encodeURIComponent(espacio)}`
+    + (grupo ? `&grupo=${encodeURIComponent(grupo)}` : '');
+  const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(0)} kB` : `${n} B`);
+
+  return pagina(grupo ? `Carpetas de ${grupo}` : 'Carpetas del almacén', `
+    <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+      <a class="text-acento hover:underline" href="${volver}">← ${grupo ? 'Volver al grupo' : 'Mi panel'}</a>
+    </div>
+    <h1 class="text-xl font-semibold">Carpetas <span class="text-tenue">en ${esc(direccion)}</span></h1>
+    <p class="mt-1 text-sm text-tenue">Aquí están los datos. Cada carpeta puede tenerlos en este almacén
+      o en otro; dentro se ven los documentos.</p>
+
+    ${carpetas.length ? `<ul class="mt-4 divide-y divide-borde caja">
+      ${carpetas.map((c) => `
+      <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div class="min-w-0">
+          <a class="mono break-all font-medium text-acento hover:underline" href="${enlace(c)}">${esc(c.carpeta)}</a>
+          <p class="mt-1 text-xs text-tenue">${c.documentos} documento${c.documentos === 1 ? '' : 's'} · ${kb(c.bytes)}</p>
+        </div>
+        <a class="boton-suave px-3 py-1 text-xs" href="${enlace(c)}">Ver datos</a>
+      </li>`).join('')}
+    </ul>` : '<div class="caja mt-4 text-sm text-tenue">Este almacén todavía no tiene carpetas.</div>'}
+  `);
+}
+
 export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [] } = {}) {
   const carpeta = String(app.modulo || '');
   const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
@@ -1934,7 +1966,9 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             <div class="text-xs text-tenue">creado por ${esc(datos.creador)} ·
               escriben: ${escriben.length ? escriben.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ') : 'nadie'}</div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex flex-wrap items-center gap-1">
+            <a class="boton-suave px-2 py-0.5 text-xs"
+               href="panel/carpetas?espacio=${encodeURIComponent(espacio)}&grupo=${encodeURIComponent(g.nombre)}">Ver carpetas</a>
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
               onsubmit="return confirm('Se borrará este almacén del grupo y sus datos. ¿Seguro?')">
               <input type="hidden" name="grupo" value="${esc(g.nombre)}">
@@ -2020,8 +2054,6 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-1">
-                <a class="boton-suave px-2 py-0.5 text-xs"
-                   href="panel/datos?folder=${encodeURIComponent(a.modulo || '')}&grupo=${encodeURIComponent(g.nombre)}&espacio=${encodeURIComponent(a.espacio || '')}">Ver datos</a>
                 <form method="post" action="panel/grupo/revocar" class="m-0"
                       onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
                   <input type="hidden" name="grupo" value="${esc(g.nombre)}">

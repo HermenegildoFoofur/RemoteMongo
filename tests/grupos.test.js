@@ -363,8 +363,8 @@ test('grupos: de la app del grupo se va directo a sus documentos', async () => {
   });
 
   const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
-  assert.match(html, /panel\/datos\?folder=cuadra(&amp;|&)grupo=familia(&amp;|&)espacio=/,
-    'la app enlaza a sus documentos con el grupo y el almacén');
+  assert.match(html, /panel\/carpetas\?espacio=&grupo=familia/,
+    'los datos se abren desde la carpeta del almacén, no desde la app');
   assert.doesNotMatch(html, /panel\/apps\?grupo=/, 'ya no se enlaza la página vieja');
 
   // la página vieja redirige al panel de grupos
@@ -375,5 +375,23 @@ test('grupos: de la app del grupo se va directo a sus documentos', async () => {
   // y los documentos vuelven al grupo
   const docs = await (await fetch(`${base}/panel/app/datos?app=cuadra&grupo=familia`, { headers: { cookie: cookieJefa } })).text();
   assert.match(docs, /href="panel\/grupos">Volver al grupo/);
+  await cerrar();
+});
+
+test('grupos: el almacén enseña sus carpetas y lleva a sus datos', async () => {
+  const { base, almacen, cookieJefa, cookieHermano, cerrar } = await conGrupo();
+  await almacen.escribir('familia', 'notas/una.txt', Buffer.from('hola'), 'text/plain');
+  await almacen.escribir('familia', 'recetas/dos.txt', Buffer.from('mas'), 'text/plain');
+
+  const lista = await fetch(`${base}/panel/carpetas?espacio=&grupo=familia`, { headers: { cookie: cookieHermano } });
+  assert.equal(lista.status, 200);
+  const html = await lista.text();
+  assert.match(html, /notas/, 'sale la carpeta notas');
+  assert.match(html, /recetas/, 'y la carpeta recetas');
+  assert.match(html, /panel\/datos\?folder=notas&amp;espacio=&amp;grupo=familia|panel\/datos\?folder=notas&espacio=&grupo=familia/);
+
+  // y la tarjeta del grupo ofrece Ver carpetas en cada almacén
+  const grupos = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
+  assert.match(grupos, /panel\/carpetas\?espacio=&grupo=familia/);
   await cerrar();
 });

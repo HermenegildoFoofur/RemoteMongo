@@ -23,7 +23,7 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, appDatos, appDetalle, appDocumentos, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  alta, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -1442,6 +1442,29 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           + (esp ? `&espacio=${encodeURIComponent(esp)}` : '')
           + (gr ? `&grupo=${encodeURIComponent(gr)}` : '');
         return redirigir(res, ruta(destino));
+      }
+
+      if (camino === '/panel/carpetas') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
+        const m = await almacen.resumenMetadatos(dir);
+        const carpetas = (m.categorias || [])
+          .map((c) => ({ carpeta: c.categoria, documentos: c.documentos, bytes: c.bytes }))
+          .filter((c) => c.carpeta);
+        return respuesta(res, 200, carpetasDeAlmacen({
+          usuario: cuenta.usuario, espacio: esp, grupo, carpetas, raiz: raizPeticion,
+        }));
       }
 
       if (camino === '/panel/app/datos' || camino === '/panel/datos') {
