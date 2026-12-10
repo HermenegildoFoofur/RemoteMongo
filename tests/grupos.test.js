@@ -158,7 +158,7 @@ test('grupos: se ve en el panel con sus almacenes y su creador', async () => {
 });
 
 test('grupos: el WebFinger y la pantalla de permiso conocen el grupo', async () => {
-  const { base, almacen, cookieAdela, cerrar } = await conGrupo();
+  const { base, almacen, cookieJefa, cerrar } = await conGrupo();
 
   const wf = await fetch(`${base}/.well-known/webfinger?resource=${encodeURIComponent('acct:familia@datos.test')}`);
   assert.equal(wf.status, 200, 'el grupo se descubre como una cuenta');
@@ -169,7 +169,7 @@ test('grupos: el WebFinger y la pantalla de permiso conocen el grupo', async () 
 
   // y la pantalla de permisos se abre para el grupo
   const pagina = await fetch(`${base}/oauth/familia?redirect_uri=https%3A%2F%2Fapp.test&scope=notas%3Arw`,
-    { headers: { cookie: cookieAdela } });
+    { headers: { cookie: cookieJefa } });
   assert.equal(pagina.status, 200);
   assert.match(await pagina.text(), /almacén compartido/i);
   await cerrar();
@@ -181,5 +181,40 @@ test('grupos: la página de compartidos trae botón de copiar la dirección', as
   assert.match(html, /data-copiar="familia@datos\.test"/);
   assert.match(html, /data-copiar="familia\+viajes@datos\.test"|data-copiar="familia@datos\.test"/);
   assert.match(html, /navigator\.clipboard/);
+  await cerrar();
+});
+
+test('grupos: se pueden ver los documentos de un almacén compartido', async () => {
+  const { base, almacen, entrar, cookieJefa, cookieHermano, cerrar } = await conGrupo();
+
+  // un documento escrito por la dueña en el almacén del grupo
+  await almacen.escribir('familia', 'notas/una.txt', Buffer.from('hola grupo'), 'text/plain');
+
+  const lista = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`, { headers: { cookie: cookieJefa } });
+  assert.equal(lista.status, 200, 'la dueña ve el almacén del grupo');
+  const html = await lista.text();
+  assert.match(html, /Volver al grupo/);
+  assert.match(html, /una\.txt/);
+
+  // el miembro también lo ve (lectura mínima)
+  const listaMiembro = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`, { headers: { cookie: cookieHermano } });
+  assert.equal(listaMiembro.status, 200);
+
+  // pero no puede guardar: solo tiene lectura
+  const guardar = await fetch(`${base}/panel/datos/guardar`, {
+    method: 'POST',
+    headers: { cookie: cookieHermano, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grupo: 'familia', espacio: '', ruta: 'notas/una.txt', texto: 'cambio' }),
+    redirect: 'manual',
+  });
+  assert.equal(guardar.status, 403);
+  assert.match(await guardar.text(), /solo puedes leer/);
+
+  // y quien no es del grupo no entra
+  // alguien con cuenta pero ajeno al grupo tampoco
+  const cookiePrima = await entrar('prima', 'tercera-clave');
+  const ajeno = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`,
+    { headers: { cookie: cookiePrima }, redirect: 'manual' });
+  assert.equal(ajeno.status, 404, 'quien no es del grupo no entra');
   await cerrar();
 });

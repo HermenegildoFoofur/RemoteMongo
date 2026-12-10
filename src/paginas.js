@@ -674,6 +674,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
         },
       },
       async mounted() {
+        const pedida = new URLSearchParams(location.search).get('vista');
+        if (pedida === 'app' || pedida === 'carpeta') this.vista = pedida;
         try {
           const r = await fetch('api/panel', { credentials: 'same-origin' });
           if (r.ok) Object.assign(this, await r.json());
@@ -961,7 +963,7 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error 
 export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], raiz = '', error = '' } = {}) {
   const dir = espacio ? `${usuario}+${espacio}` : usuario;
   const total = docs.reduce((s, d) => s + (d.tamano || 0), 0);
-  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
+  const enlace = (d) => conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`);
   const volver = `panel/datos?espacio=${encodeURIComponent(espacio)}`;
 
   return pagina(`${modulo} · ${dir}`, `
@@ -1099,10 +1101,11 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
-  const descargar = `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`;
+export function documento({ ruta = '', espacio = '', grupo = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
+  const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
+  const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
-  const volver = `panel/app/datos?app=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`;
+  const volver = conGrupo(`panel/app/datos?app=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`);
 
   /* El tipo real: si el cuerpo es un data: URI (una app que guarda la imagen dentro de
      un JSON), manda lo que diga el propio data URI. */
@@ -1163,6 +1166,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
     ? `<div id="panel-datos" class="hidden">
         <form method="post" action="panel/datos/guardar" class="space-y-3">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="grupo" value="${esc(grupo)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <textarea class="campo font-mono text-xs" name="texto" rows="16" spellcheck="false">${esc(crudo)}</textarea>
           <div class="flex flex-wrap items-center gap-3">
@@ -1179,6 +1183,7 @@ export function documento({ ruta = '', espacio = '', tipo = '', texto = '', raiz
         <form method="post" action="panel/datos/borrar" class="m-0"
               onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="grupo" value="${esc(grupo)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <button class="boton-peligro text-xs">Borrar documento</button>
         </form>
@@ -1550,7 +1555,7 @@ const SCRIPT_PERMISO_PASSKEY = `
 
 /* ------------------------------------------------------------ apps primero */
 /** Todas tus apps, con los almacenes en los que han escrito. */
-export function misApps({ usuario = '', apps = [], raiz = '' } = {}) {
+export function misApps({ usuario = '', apps = [], raiz = '', grupo = '' } = {}) {
   const totalDocs = apps.reduce((s, a) => s + a.documentos, 0);
   const totalBytes = apps.reduce((s, a) => s + a.bytes, 0);
 
@@ -1566,7 +1571,7 @@ export function misApps({ usuario = '', apps = [], raiz = '' } = {}) {
 
     ${apps.length ? `<div class="grid gap-3 sm:grid-cols-2">${apps.map((a) => `
       <a class="caja flex flex-col gap-2 hover:border-acento"
-         href="panel/app?app=${encodeURIComponent(a.modulo)}">
+         href="panel/app/datos?app=${encodeURIComponent(a.modulo)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
@@ -1674,13 +1679,23 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
 }
 
 /** Documentos de una app dentro de un almacén concreto. */
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '' } = {}) {
-  const volver = `panel/app?app=${encodeURIComponent(app.modulo)}`;
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '' } = {}) {
+  const carpeta = String(app.modulo || '');
+  const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
+  const volverCarpeta = `panel#carpeta-${encodeURIComponent(carpeta)}`;
+  const verApps = `panel?vista=app`;
+  const volverGrupo = grupo ? `panel/apps?grupo=${encodeURIComponent(grupo)}` : '';
+  const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
 
   return pagina(`${app.nombre || app.modulo} · ${espacio || 'por defecto'}`, `
     <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="${volver}">← ${esc(app.nombre || app.modulo)}</a>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <a class="text-acento hover:underline" href="${volverPanel}">← Mi panel</a>
+        <a class="text-acento hover:underline" href="${volverCarpeta}">Ver la carpeta en el panel</a>
+        <a class="text-acento hover:underline" href="${verApps}">Apps de esta carpeta</a>
+        ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
+      </div>
       <h1 class="mt-2 text-xl font-semibold">${esc(app.nombre || app.modulo)}
         <span class="text-tenue">en ${esc(espacio ? `«${espacio}»` : 'el almacén por defecto')}</span></h1>
       <p class="mt-1 text-sm text-tenue">${docs.length} documento${docs.length === 1 ? '' : 's'}</p>

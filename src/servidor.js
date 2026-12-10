@@ -139,6 +139,18 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     };
   }
 
+  /** Almacén de un grupo al que pertenezco: devuelve su dirección y mi permiso. */
+  async function almacenDeGrupo(cuenta, grupo, espacio) {
+    if (!grupo) return null;
+    if (!(await almacen.esMiembro(grupo, cuenta.usuario))) return null;
+    const esp = String(espacio || '').toLowerCase();
+    const grupoDoc = await almacen.grupo(grupo);
+    if (!grupoDoc || !(grupoDoc.almacenes || {})[esp]) return null;
+    const dir = esp ? `${grupo}+${esp}` : grupo;
+    const permiso = await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario);
+    return { dir, permiso, nombre: grupo };
+  }
+
   /** Cuota que se le aplica a una cuenta: la suya si la tiene, si no la base del servidor. */
   const cuotaDe = async (usuario) => {
     const cuenta = await almacen.usuario(usuario);
@@ -1350,6 +1362,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const apps = await appsDeCuenta({ usuario: grupo.nombre, espacios });
         return respuesta(res, 200, misApps({
           usuario: `${grupo.nombre}@${ajustes.dominio} (grupo)`, apps, raiz: raizPeticion,
+          grupo: grupo.nombre,
         }));
       }
 
@@ -1359,8 +1372,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const app = String(url.searchParams.get('app') || url.searchParams.get('modulo') || '').trim();
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         if (!app) return redirigir(res, ruta('/panel'));
+        const gr = String(url.searchParams.get('grupo') || '').toLowerCase();
         const destino = `/panel/app/datos?app=${encodeURIComponent(app)}`
-          + (esp ? `&espacio=${encodeURIComponent(esp)}` : '');
+          + (esp ? `&espacio=${encodeURIComponent(esp)}` : '')
+          + (gr ? `&grupo=${encodeURIComponent(gr)}` : '');
         return redirigir(res, ruta(destino));
       }
 
@@ -1369,11 +1384,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const modulo = String(url.searchParams.get('app') || '').trim();
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
         const docs = (await almacen.listadoDe(dir)).filter((d) => String(d.path).startsWith(`${modulo}/`));
         return respuesta(res, 200, appDocumentos({
-          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion,
+          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion, grupo,
         }));
       }
 
@@ -1461,8 +1484,16 @@ if (camino === '/panel/app') {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         const rutaDoc = String(url.searchParams.get('ruta') || '');
-        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso a ese almacén compartido' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
         const doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
         if (!doc) {
           return respuesta(res, 404, avisoPagina({ raiz: raizPeticion, titulo: 'No hay tal documento',
@@ -1492,7 +1523,7 @@ if (camino === '/panel/app') {
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta: rutaDoc, espacio: esp, tipo, raiz: raizPeticion, cifrado, dataUri,
+          ruta: rutaDoc, espacio: esp, grupo, tipo, raiz: raizPeticion, cifrado, dataUri,
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
@@ -1527,8 +1558,17 @@ if (camino === '/panel/app') {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const esp = String(datos.espacio || '').toLowerCase();
-        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const grupo = String(datos.grupo || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso' });
+          if (suyo.permiso !== 'rw') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
         const rutaDoc = String(datos.ruta || '').trim().replace(/^\/+/, '');
         const texto = String(datos.texto ?? '');
         const volverDatos = con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`);
@@ -1555,8 +1595,17 @@ if (camino === '/panel/app') {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const esp = String(datos.espacio || '').toLowerCase();
-        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const grupo = String(datos.grupo || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso' });
+          if (suyo.permiso !== 'rw') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
         const rutaDoc = String(datos.ruta || '').trim();
         if (rutaDoc) await almacen.borrar(dir, rutaDoc);
         return redirigir(res, ruta(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`));
