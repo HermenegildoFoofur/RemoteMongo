@@ -312,7 +312,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
 }
 
 /** Después de crear la cuenta con passkey: el enlace que sirve para poner contraseña. */
-export function altaConPasskey({ usuario = '', enlace = '', raiz = '' } = {}) {
+export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz = '' } = {}) {
   return pagina('Cuenta creada', `
     <div class="mx-auto max-w-lg">
       <div class="mb-4 text-center">
@@ -332,7 +332,7 @@ export function altaConPasskey({ usuario = '', enlace = '', raiz = '' } = {}) {
         </div>
 
         <p class="etiqueta mt-4">Enlace de recuperación</p>
-        <div class="dato mb-2 break-all text-xs">${esc(enlace)}</div>
+        <div class="dato mb-2 break-all text-xs">${esc(mostrado || enlace)}</div>
         <div class="flex flex-wrap gap-2">
           <a class="boton-suave px-3 py-1 text-xs" href="${esc(enlace)}">Abrirlo ahora</a>
           <a class="boton-principal px-3 py-1 text-xs" href="panel">Ir a mi panel</a>

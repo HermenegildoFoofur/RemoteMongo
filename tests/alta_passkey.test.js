@@ -76,7 +76,12 @@ test('alta passkey: el enlace de recuperación permite poner contraseña', async
 
   const pagina = await fetch(`${base}/alta/hecha?t=enlace-de-prueba`);
   assert.equal(pagina.status, 200);
-  assert.match(await pagina.text(), /recuperar\?t=enlace-de-prueba/);
+  const html = await pagina.text();
+  assert.match(html, /recuperar\?t=enlace-de-prueba/);
+  /* El enlace tiene que ser relativo: la página ya lleva <base>, y con «/» delante
+     el navegador acababa en /remotemongo/remotemongo/recuperar. */
+  assert.match(html, /href="recuperar\?t=enlace-de-prueba"/, 'enlace relativo');
+  assert.doesNotMatch(html, /href="\/[^"]*recuperar/);
 
   const puesto = await fetch(`${base}/recuperar`, formulario({
     t: 'enlace-de-prueba', clave: 'contrasena-nueva', clave2: 'contrasena-nueva',

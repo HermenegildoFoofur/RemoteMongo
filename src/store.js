@@ -396,18 +396,6 @@ export class AlmacenMongo {
     await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $set: { cuota: cuota == null ? null : Number(cuota) } });
   }
   /** Cuota propia de un almacén de grupo; null = la del grupo (o la del servidor). */
-  async borrarCuenta(usuario) {
-    const u = trocear(usuario).cuenta;
-    this.usuarios.delete(u);
-    for (const [k, c] of this.credenciales.entries()) {
-      if (c.usuario === u) this.credenciales.delete(k);
-    }
-    for (const [k, r] of this.recuperaciones.entries()) {
-      if (r.usuario === u) this.recuperaciones.delete(k);
-    }
-    return true;
-  }
-
   async cambiarCuotaAlmacenGrupo(nombre, espacio, cuota) {
     const n = trocear(nombre).cuenta;
     const e = String(espacio || '').toLowerCase();
@@ -656,6 +644,18 @@ export class AlmacenMemoria {
     this.usuarios.set(String(conRol.usuario).toLowerCase(), conRol);
     return conRol;
   }
+  async borrarCuenta(usuario) {
+    const u = trocear(usuario).cuenta;
+    this.usuarios.delete(u);
+    for (const [k, c] of this.credenciales.entries()) {
+      if (c.usuario === u) this.credenciales.delete(k);
+    }
+    for (const [k, r] of this.recuperaciones.entries()) {
+      if (r.usuario === u) this.recuperaciones.delete(k);
+    }
+    return true;
+  }
+
   async cambiarCuotaAlmacenGrupo(nombre, espacio, cuota) {
     const g = this.grupos.get(trocear(nombre).cuenta);
     const e = String(espacio || '').toLowerCase();

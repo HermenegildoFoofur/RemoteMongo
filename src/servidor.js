@@ -994,7 +994,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const nombre = await almacen.usuarioDeRecuperacion(t);
         if (!nombre) return redirigir(res, ruta('/panel'));
         return respuesta(res, 200, altaConPasskey({
-          raiz: raizPeticion, usuario: nombre, enlace: `${raizPeticion}/recuperar?t=${t}`,
+          raiz: raizPeticion, usuario: nombre,
+          enlace: `recuperar?t=${t}`,
+          mostrado: `${raizPeticion}/recuperar?t=${t}`,
         }));
       }
 
