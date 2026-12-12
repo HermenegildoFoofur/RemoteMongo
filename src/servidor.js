@@ -1048,9 +1048,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
           const url = `${base(req)}${raiz()}/alta/hecha?t=${enlace}`;
           return json(res, 200, { ok: true, destino: url }, {
-            'Set-Cookie': cookieDe(sesion, { seguro: ajustes.https })['Set-Cookie'],
+            'Set-Cookie': cookieDe(sesion, { seguro: ajustes.https }),
           });
         } catch (err) {
+          /* La cuenta pudo quedar creada a medias: se deshace. */
+          try { await almacen.borrarCuenta(nombre); } catch { /* nada */ }
           return json(res, 400, { error: 'no se pudo comprobar: ' + err.message });
         }
       }

@@ -175,6 +175,17 @@ export class AlmacenMongo {
   }
 
   /** Cuota propia de la cuenta, o null para que mande la cuota base del servidor. */
+  /** Deshace un alta a medias: cuenta, passkeys y enlaces de recuperación. */
+  async borrarCuenta(usuario) {
+    const u = trocear(usuario).cuenta;
+    await Promise.all([
+      this.usuarios.deleteOne({ usuario: u }),
+      this.credenciales.deleteMany({ usuario: u }),
+      this.recuperaciones.deleteMany({ usuario: u }),
+    ]);
+    return true;
+  }
+
   async cambiarCuota(usuario, cuota) {
     const cambio = cuota == null ? { $unset: { cuota: '' } } : { $set: { cuota: Number(cuota) } };
     const r = await this.usuarios.updateOne({ usuario: trocear(usuario).cuenta }, cambio);
@@ -385,6 +396,18 @@ export class AlmacenMongo {
     await this.grupos.updateOne({ nombre: trocear(nombre).cuenta }, { $set: { cuota: cuota == null ? null : Number(cuota) } });
   }
   /** Cuota propia de un almacén de grupo; null = la del grupo (o la del servidor). */
+  async borrarCuenta(usuario) {
+    const u = trocear(usuario).cuenta;
+    this.usuarios.delete(u);
+    for (const [k, c] of this.credenciales.entries()) {
+      if (c.usuario === u) this.credenciales.delete(k);
+    }
+    for (const [k, r] of this.recuperaciones.entries()) {
+      if (r.usuario === u) this.recuperaciones.delete(k);
+    }
+    return true;
+  }
+
   async cambiarCuotaAlmacenGrupo(nombre, espacio, cuota) {
     const n = trocear(nombre).cuenta;
     const e = String(espacio || '').toLowerCase();
