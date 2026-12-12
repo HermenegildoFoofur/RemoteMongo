@@ -291,6 +291,53 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
         </form>
         <p class="mt-4 text-sm text-tenue">¿Ya la tienes? <a class="boton-enlace text-acento" href="/entrar">Entrar</a></p>
       </div>
+
+      <div class="caja mt-4">
+        <h2 class="font-semibold">O sin contraseña</h2>
+        <p class="mt-1 text-sm text-tenue">Con la huella o la cara del dispositivo. Te daré un enlace
+          de recuperación: guárdalo, es la única forma de entrar si pierdes el aparato.</p>
+        <form id="form-passkey" class="mt-3 space-y-3">
+          <div>
+            <label class="etiqueta" for="usuario-passkey">Usuario</label>
+            <input class="campo font-mono" id="usuario-passkey" name="usuario" required
+                   pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="herme" autocomplete="username">
+            <p class="ayuda">El mismo nombre de siempre; no hace falta contraseña.</p>
+          </div>
+          <button class="boton-suave w-full" id="boton-passkey">Crear cuenta con passkey</button>
+          <p id="aviso-alta-passkey" class="text-sm text-peligro"></p>
+        </form>
+        <script src="alta-passkey.js" defer></script>
+      </div>
+    </div>`, { raiz });
+}
+
+/** Después de crear la cuenta con passkey: el enlace que sirve para poner contraseña. */
+export function altaConPasskey({ usuario = '', enlace = '', raiz = '' } = {}) {
+  return pagina('Cuenta creada', `
+    <div class="mx-auto max-w-lg">
+      <div class="mb-4 text-center">
+        <div class="text-4xl">🔑</div>
+        <h1 class="mt-2 text-2xl font-semibold">Cuenta creada con passkey</h1>
+        <p class="mt-1 text-sm text-tenue">Entras con tu huella o tu cara, sin contraseña.</p>
+      </div>
+
+      <div class="caja">
+        <p class="etiqueta">Dirección</p>
+        <div class="dato mb-4">${esc(usuario)}@remotemongo.eines.net</div>
+
+        <div class="rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm">
+          <p class="font-semibold">Guarda este enlace ahora</p>
+          <p class="mt-1 text-xs">Es la única forma de entrar si pierdes el dispositivo. Te deja poner
+            una contraseña cuando quieras, y solo funciona una vez.</p>
+        </div>
+
+        <p class="etiqueta mt-4">Enlace de recuperación</p>
+        <div class="dato mb-2 break-all text-xs">${esc(enlace)}</div>
+        <div class="flex flex-wrap gap-2">
+          <a class="boton-suave px-3 py-1 text-xs" href="${esc(enlace)}">Abrirlo ahora</a>
+          <a class="boton-principal px-3 py-1 text-xs" href="panel">Ir a mi panel</a>
+        </div>
+      </div>
     </div>`, { raiz });
 }
 

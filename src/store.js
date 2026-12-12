@@ -351,12 +351,15 @@ export class AlmacenMongo {
   async darEscritura(nombre, espacio, usuario, si = true) {
     const g = await this.grupo(nombre);
     const e = String(espacio || '').toLowerCase();
-    const almacen = g && g.almacenes[e];
+    const almacen = g && g.almacenes && g.almacenes[e];
     if (!almacen) return false;
     const usu = String(usuario).toLowerCase();
     const lista = si ? [...new Set([...(almacen.escritura || []), usu])]
       : (almacen.escritura || []).filter((u) => u !== usu);
-    await this.grupos.updateOne({ nombre: g.nombre }, { $set: { [`almacenes.${e}.escritura`]: lista } });
+    /* Se manda el mapa entero: con el almacén por defecto (clave '') las rutas
+       «almacenes..escritura» son inválidas para MongoDB. */
+    const almacenes = { ...g.almacenes, [e]: { ...almacen, escritura: lista } };
+    await this.grupos.updateOne({ nombre: g.nombre }, { $set: { almacenes } });
     return true;
   }
   async permisoEnAlmacen(nombre, espacio, usuario) {
@@ -387,10 +390,12 @@ export class AlmacenMongo {
     const e = String(espacio || '').toLowerCase();
     const grupo = await this.grupo(n);
     if (!grupo || !(grupo.almacenes || {})[e]) return false;
-    const cambio = cuota == null
-      ? { $unset: { [`almacenes.${e}.cuota`]: '' } }
-      : { $set: { [`almacenes.${e}.cuota`]: Number(cuota) } };
-    await this.grupos.updateOne({ nombre: n }, cambio);
+    const almacenes = { ...grupo.almacenes };
+    const suyo = { ...(almacenes[e] || {}) };
+    if (cuota == null) delete suyo.cuota;
+    else suyo.cuota = Number(cuota);
+    almacenes[e] = suyo;
+    await this.grupos.updateOne({ nombre: n }, { $set: { almacenes } });
     return true;
   }
 
@@ -502,8 +507,10 @@ export class AlmacenMongo {
   }
 
   async revocarToken(direccion, valor) {
+    /* El token puede estar en «cuenta» o en «cuenta+almacen»: valen los dos. */
+    const base = String(direccion).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const r = await this.tokens.deleteOne({
-      usuario: String(direccion).toLowerCase(),
+      usuario: { $regex: `^${base}(\\+|$)` },
       $or: [{ id: String(valor) }, { huella: huellaToken(valor) }, { token: valor }],
     });
     return r.deletedCount > 0;
@@ -914,7 +921,7 @@ export class AlmacenMemoria {
     const etiqueta = String(direccion).toLowerCase();
     const h = huellaToken(valor);
     for (const [k, t] of this.tokens.entries()) {
-      if (t.usuario !== etiqueta) continue;
+      if (t.usuario !== etiqueta && !String(t.usuario).startsWith(`${etiqueta}+`)) continue;
       if (t.id === String(valor) || t.huella === h || t.token === valor) return this.tokens.delete(k);
     }
     return false;

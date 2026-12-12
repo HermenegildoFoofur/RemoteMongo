@@ -74,6 +74,22 @@ export async function opcionesDeRegistro({ usuario, credenciales = [], ...resto 
   });
 }
 
+/** Alta sin contraseña: la passkey tiene que ser descubrible (residentKey). */
+export async function opcionesDeAlta({ usuario, ...resto }) {
+  const rp = resolver(resto);
+  return generateRegistrationOptions({
+    rpName: rp.rpName,
+    rpID: rp.rpID,
+    userID: Buffer.from(String(usuario), 'utf8'),
+    userName: `${usuario}@${rp.rpID}`,
+    userDisplayName: usuario,
+    attestationType: 'none',
+    excludeCredentials: [],
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+    timeout: 120000,
+  });
+}
+
 export async function comprobarRegistro({ reto, respuesta, ...resto }) {
   const rp = resolver(resto);
   return verifyRegistrationResponse({

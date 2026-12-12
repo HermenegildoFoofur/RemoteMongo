@@ -395,3 +395,55 @@ test('grupos: el almacén enseña sus carpetas y lleva a sus datos', async () =>
   assert.match(grupos, /panel\/carpetas\?espacio=&grupo=familia/);
   await cerrar();
 });
+
+test('grupos: dar escritura en el almacén por defecto no rompe', async () => {
+  const { post, almacen, cookieJefa, cerrar } = await conGrupo();
+
+  const r = await post('/panel/grupo/escritura', cookieJefa,
+    { grupo: 'familia', espacio: '', miembro: 'hermano', si: '1' });
+  assert.equal(r.status, 302);
+
+  assert.equal(await almacen.permisoEnAlmacen('familia', '', 'hermano'), 'rw');
+  const g = await almacen.grupo('familia');
+  assert.ok(g.almacenes[''].escritura.includes('hermano'), 'queda guardado');
+
+  // y quitarla
+  await post('/panel/grupo/escritura', cookieJefa, { grupo: 'familia', espacio: '', miembro: 'hermano', si: '0' });
+  assert.equal(await almacen.permisoEnAlmacen('familia', '', 'hermano'), 'r');
+  await cerrar();
+});
+
+test('grupos: desconectar una app de un almacén con nombre la quita de verdad', async () => {
+  const { base, post, almacen, cookieJefa, cerrar } = await conGrupo();
+  await post('/panel/grupo/espacio', cookieJefa, { grupo: 'familia', espacio: 'trabajo' });
+
+  const id = await almacen.guardarToken({
+    token: 'token-de-trabajo', usuario: 'familia+trabajo', scope: 'notas:rw',
+    app: 'https://app.test', etiqueta: 'app.test', dispositivo: 'Portátil', caduca: null,
+  });
+  assert.ok(id);
+
+  // la desconexión desde la tarjeta del grupo mira también los almacenes con nombre
+  const r = await post('/panel/grupo/revocar', cookieJefa, { grupo: 'familia', ids: id });
+  assert.equal(r.status, 302);
+  const quedan = await almacen.resumenMetadatos('familia+trabajo');
+  assert.equal(quedan.apps.length, 0, 'la conexión ya no está');
+  await cerrar();
+});
+
+test('cuenta: desconectar una app de un almacén con nombre propio también funciona', async () => {
+  const { post, almacen, cookieJefa, cerrar } = await conGrupo();
+  await post('/panel/espacio', cookieJefa, { accion: 'crear', espacio: 'trabajo' });
+
+  const id = await almacen.guardarToken({
+    token: 'token-propio-trabajo', usuario: 'herme+trabajo', scope: 'notas:rw',
+    app: 'https://app.test', etiqueta: 'app.test', dispositivo: 'Móvil', caduca: null,
+  });
+  assert.ok(id);
+
+  const r = await post('/panel/revocar', cookieJefa, { ids: id });
+  assert.equal(r.status, 302);
+  const quedan = await almacen.resumenMetadatos('herme+trabajo');
+  assert.equal(quedan.apps.length, 0, 'la conexión ya no está');
+  await cerrar();
+});

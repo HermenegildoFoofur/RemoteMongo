@@ -6,6 +6,7 @@
  */
 
 import http from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AlmacenMongo, AlmacenMemoria, normal } from './store.js';
 import { analizarScopes, permite } from './scopes.js';
@@ -16,6 +17,7 @@ import {
 import { cookieDe, crearSesion, leerSesion, unirCookies } from './sesiones.js';
 import {
   almacenDeRetos, comprobarAcceso, comprobarRegistro, datosDePeticion, opcionesDeAcceso, opcionesDeRegistro,
+  opcionesDeAlta,
 } from './passkeys.js';
 import { fusionarTexto } from './mezcla.js';
 import {
@@ -23,7 +25,7 @@ import {
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  alta, altaConPasskey, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -567,7 +569,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     try {
       /* ------------------------------------------------------------- estático */
       // Solo lo que la web necesita: hoja de Tailwind, Vue de reserva y tipografías.
-      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest)$/.test(camino)) {
+      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js)$/.test(camino)) {
         const { readFileSync } = await import('node:fs');
         const tipo = camino.endsWith('.css') ? 'text/css'
           : camino.endsWith('.woff2') ? 'font/woff2'
@@ -934,6 +936,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         const datos = form(await leerCuerpo(req));
         const cuenta = await almacen.usuario(String(datos.usuario || '').toLowerCase());
+        if (cuenta && !cuenta.hash) {
+          return respuesta(res, 400, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto,
+            error: 'Esa cuenta no tiene contraseña: entra con su passkey.' }));
+        }
         if (!cuenta || !claveCorrecta(datos.clave || '', cuenta)) {
           return respuesta(res, 401, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Usuario o contraseña incorrectos.' }));
         }
@@ -980,6 +986,73 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         await almacen.cambiarClave(usuarioEnlace, hashClave(datos.clave, sal), sal);
         await almacen.borrarRecuperacion(cliente);
         return redirigir(res, ruta('/entrar?aviso=' + encodeURIComponent('Contraseña cambiada. Ya puedes entrar.')));
+      }
+
+      if (camino === '/alta/hecha' && req.method === 'GET') {
+        const t = String(url.searchParams.get('t') || '');
+        if (!t) return redirigir(res, ruta('/panel'));
+        const nombre = await almacen.usuarioDeRecuperacion(t);
+        if (!nombre) return redirigir(res, ruta('/panel'));
+        return respuesta(res, 200, altaConPasskey({
+          raiz: raizPeticion, usuario: nombre, enlace: `${raizPeticion}/recuperar?t=${t}`,
+        }));
+      }
+
+      if (camino === '/alta/passkey/opciones' && req.method === 'POST') {
+        if (!ajustes.registroAbierto) return json(res, 403, { error: 'el registro está cerrado' });
+        let cuerpo;
+        try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
+          return json(res, 400, { error: 'cuerpo no válido' });
+        }
+        const nombre = String(cuerpo.usuario || '').toLowerCase().trim();
+        if (!usuarioValido(nombre)) return json(res, 400, { error: 'usuario no válido' });
+        if (await almacen.usuario(nombre)) return json(res, 409, { error: 'ese usuario ya existe' });
+        const opciones = await opcionesDeAlta({ ajustes: ajustesWeb, usuario: nombre });
+        const id = retosPasskey.crear({
+          reto: opciones.challenge, usuario: nombre, tipo: 'alta',
+          rpID: ajustesWeb.dominio.split(':')[0],
+        });
+        return json(res, 200, opciones, cookieReto(id));
+      }
+
+      if (camino === '/alta/passkey' && req.method === 'POST') {
+        if (!ajustes.registroAbierto) return json(res, 403, { error: 'el registro está cerrado' });
+        let cuerpo;
+        try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
+          return json(res, 400, { error: 'cuerpo no válido' });
+        }
+        const nombre = String(cuerpo.usuario || '').toLowerCase().trim();
+        const reto = retosPasskey.tomar(retoDeLaPeticion(req));
+        if (!reto || reto.tipo !== 'alta' || reto.usuario !== nombre) {
+          return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
+        }
+        if (await almacen.usuario(nombre)) return json(res, 409, { error: 'ese usuario ya existe' });
+        try {
+          const r = await comprobarRegistro({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
+          if (!r.verified || !r.registrationInfo) return json(res, 400, { error: 'no se pudo comprobar' });
+          /* Cuenta sin contraseña: hash y sal vacíos. Se entra solo con la passkey. */
+          await almacen.crearUsuario({ usuario: nombre, hash: null, sal: null, rol: 'usuario' });
+          const c = r.registrationInfo.credential;
+          await almacen.guardarCredencial({
+            id: c.id, usuario: nombre,
+            clavePublica: Buffer.from(c.publicKey).toString('base64url'),
+            contador: c.counter || 0,
+            transportes: c.transports || cuerpo?.respuesta?.response?.transports || [],
+            nombre: cuerpo.nombre || 'Passkey', rpID: reto.rpID,
+          });
+          /* Enlace de recuperación, que sirve para poner contraseña si se pierde el aparato. */
+          const enlace = randomBytes(24).toString('hex');
+          await almacen.guardarRecuperacion({
+            token: enlace, usuario: nombre, caduca: Date.now() + 365 * 24 * 3600 * 1000,
+          });
+          const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
+          const url = `${base(req)}${raiz()}/alta/hecha?t=${enlace}`;
+          return json(res, 200, { ok: true, destino: url }, {
+            'Set-Cookie': cookieDe(sesion, { seguro: ajustes.https })['Set-Cookie'],
+          });
+        } catch (err) {
+          return json(res, 400, { error: 'no se pudo comprobar: ' + err.message });
+        }
       }
 
       if (camino === '/alta') {
