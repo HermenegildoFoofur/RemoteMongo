@@ -87,7 +87,8 @@ ${SCRIPT_TEMA}
 ${cuerpo}
 </main>
 <footer class="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs text-tenue">
-  RemoteMongo · remoteStorage sobre MongoDB
+  RemoteMongo${versionDeLaApp() ? ` <span class="mono">v${versionDeLaApp()}</span>` : ''}
+  · remoteStorage sobre MongoDB
 </footer>
 ${SCRIPT_BOTON_TEMA}
 </body></html>`;
@@ -378,6 +379,8 @@ export function recuperar({ token = '', error = '', raiz = '' } = {}) {
 let versionCss = '';
 /** El servidor nos dice su versión para pedir el CSS sin caché vieja. */
 export function ponerVersionCss(v) { versionCss = v ? String(v) : ''; }
+/** La versión del servidor, para el pie de página. */
+export const versionDeLaApp = () => versionCss;
 const sufijoCss = () => (versionCss ? `?v=${encodeURIComponent(versionCss)}` : '');
 const VUE = '<script src="vue.global.prod.js"></script>';
 

@@ -1707,7 +1707,24 @@ if (camino === '/panel/app') {
           if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
           dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
         }
-        let doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
+        let doc = null;
+        let ilegible = false;
+        try {
+          doc = rutaDoc ? await almacen.leer(dir, rutaDoc) : null;
+        } catch {
+          /* El documento está guardado con otra clave de cifrado (típico al mover la base de
+             datos sin su state/): se avisa en claro en vez de soltar el error de OpenSSL. */
+          ilegible = true;
+        }
+        if (ilegible) {
+          return respuesta(res, 409, avisoPagina({
+            raiz: raizPeticion,
+            titulo: 'Documento ilegible',
+            texto: 'Este documento está cifrado con otra clave: la base de datos y la clave de '
+              + 'cifrado no son de este servidor. Vuelve a importar la copia con la clave actual.',
+            enlace: '/panel', boton: 'Mi panel',
+          }));
+        }
         if (!doc && !grupo && rutaDoc) {
           /* Enlaces viejos sin grupo: el documento puede vivir en un almacén compartido. */
           const sitios = await buscarEnMisGrupos(cuenta, rutaDoc);
@@ -1994,14 +2011,33 @@ export function configDeInstalacion(instalacion, { cifrador = null, cifrado = fa
 
 /** Los documentos de un almacén, listos para la copia (en claro y en texto o base64). */
 async function documentosParaCopia(almacen, dir) {
-  return (await almacen.todoDe(dir)).map((d) => {
+  const aDocumento = (d) => {
     const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
     const bytes = Buffer.from(d.contenido, 'base64');
     return {
       ruta: d.path, tipo: d.tipo, fecha: d.fecha,
       contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
     };
-  });
+  };
+  try {
+    return (await almacen.todoDe(dir)).map(aDocumento);
+  } catch {
+    /* Algún documento no se descifra con la clave de este servidor (pasa al mover la base
+       sin su state/). Se copian los que sí y se omiten los demás, sin tumbar la copia. */
+    const salida = [];
+    for (const d of await almacen.listadoDe(dir).catch(() => [])) {
+      try {
+        const doc = await almacen.leer(dir, d.path);
+        if (!doc) continue;
+        const cuerpo = Buffer.isBuffer(doc.cuerpo) ? doc.cuerpo : Buffer.from(doc.cuerpo);
+        salida.push(aDocumento({
+          path: d.path, tipo: doc.tipo || d.tipo, fecha: doc.fecha || d.fecha,
+          contenido: cuerpo.toString('base64'),
+        }));
+      } catch { /* ilegible: se omite */ }
+    }
+    return salida;
+  }
 }
 
 /** La copia completa de una cuenta: sus almacenes y los de grupo a los que tiene acceso. */
@@ -2030,7 +2066,7 @@ async function exportacionDe({ almacen, cuenta, servidor }) {
 
 /** Mete una copia exportada en una cuenta: crea los almacenes que falten y escribe lo que falte. */
 async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusionar', cuotaMax = 0 }) {
-  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, sinGrupo: 0, errores: 0, corte: '' };
+  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, sinGrupo: 0, gruposCreados: 0, ilegibles: 0, errores: 0, corte: '' };
   for (const a of exportacion.almacenes || []) {
     const partes = String(a.almacen || '').split('+');
     const espacio = (partes[1] || '').toLowerCase().trim();
@@ -2038,9 +2074,34 @@ async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusiona
 
     let dir;
     if (a.grupo) {
-      /* Almacén compartido: solo si en este servidor existes en ese grupo y puedes escribir. */
+      /* Almacén compartido: se escribe si existes en ese grupo con escritura. Si el grupo
+         no existe en este servidor, se crea con quien importa como creador; si existe pero
+         no eres miembro, se deja fuera y se cuenta aparte. */
       const grupo = String(a.grupo).toLowerCase();
-      const permiso = await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario);
+      let permiso = await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario);
+
+      if (!permiso) {
+        const existeGrupo = await almacen.grupo(grupo);
+        const esCuenta = await almacen.usuario(grupo);
+
+        if (!existeGrupo && !esCuenta) {
+          /* El grupo no está en este servidor: se crea con quien importa como creador. */
+          await almacen.crearGrupo({ nombre: grupo, creador: cuenta.usuario });
+          await almacen.ponerMiembro(grupo, cuenta.usuario, true).catch(() => {});
+          if (espacio) await almacen.crearAlmacenGrupo(grupo, espacio, cuenta.usuario);
+          permiso = await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario);
+          if (permiso) resultado.gruposCreados = (resultado.gruposCreados || 0) + 1;
+        } else if (existeGrupo && espacio) {
+          /* El grupo existe pero le falta este almacén: si puedo escribir en el grupo, se crea. */
+          const enElGrupo = await almacen.permisoEnAlmacen(grupo, '', cuenta.usuario);
+          if (enElGrupo === 'rw') {
+            await almacen.crearAlmacenGrupo(grupo, espacio, cuenta.usuario);
+            permiso = await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario);
+            if (permiso === 'rw') resultado.gruposCreados = (resultado.gruposCreados || 0) + 1;
+          }
+        }
+      }
+
       if (!permiso || permiso !== 'rw') {
         resultado.sinGrupo = (resultado.sinGrupo || 0) + 1;
         continue;
@@ -2055,13 +2116,28 @@ async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusiona
     for (const d of a.documentos || []) {
       const ruta = normal(String(d.ruta || ''));
       if (!ruta) { resultado.errores += 1; continue; }
-      const ya = await almacen.leer(dir, ruta);
+      let ya = null;
+      try {
+        ya = await almacen.leer(dir, ruta);
+      } catch {
+        /* Existe pero no se descifra con la clave de este servidor. En «fusionar» se respeta;
+           en «reemplazar» se pisa con el de la copia. */
+        resultado.ilegibles += 1;
+        if (modo !== 'reemplazar') { resultado.errores += 1; continue; }
+      }
       if (ya && modo === 'fusionar') { resultado.saltados += 1; continue; }
       const contenido = d.contenido;
       const bytes = contenido && typeof contenido === 'object' && contenido.base64
         ? Buffer.from(String(contenido.base64), 'base64')
         : Buffer.from(String(contenido ?? ''), 'utf8');
-      const r = await almacen.escribir(dir, ruta, bytes, d.tipo || 'application/octet-stream', { cuotaMax });
+      let r = null;
+      try {
+        r = await almacen.escribir(dir, ruta, bytes, d.tipo || 'application/octet-stream', { cuotaMax });
+      } catch (e) {
+        resultado.errores += 1;
+        resultado.ultimoError = String(e.message || e);
+        continue;
+      }
       if (r && r.conflicto === 'cuota') {
         resultado.errores += 1;
         resultado.corte = 'cuota';
