@@ -63,6 +63,68 @@ Las copias son un JSON legible y portable (`remotemongo-export`, versión 1):
 - **Las apps, los dispositivos y las passkeys no se copian**: son de cada servidor. Al llegar,
   vuelve a conectar la app con la dirección nueva.
 
+## Que arranque solo al reiniciar el equipo
+
+Con Docker no hace falta nada especial: el servicio `docker` arranca con el sistema y los
+contenedores llevan `restart: unless-stopped` en el `docker-compose.yml` del repositorio.
+Compruébalo una vez:
+
+```bash
+sudo systemctl enable --now docker   # el motor de Docker arranca con el sistema
+docker compose ps                    # los dos servicios en «running»
+```
+
+Después de reiniciar, `docker compose ps` tiene que seguir enseñándolos arriba sin hacer nada.
+Si no aparecen, casi siempre es que Docker está parado (`systemctl status docker`) o que el
+`docker compose` que arranca es otro proyecto con distinto nombre.
+
+Si prefieres gobernarlo con systemd —para arrancarlo en un orden concreto, tras montar un
+volumen de red, o para poder decir `systemctl restart`—, crea
+`/etc/systemd/system/remotemongo-compose.service`:
+
+```ini
+[Unit]
+Description=RemoteMongo (docker compose)
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/ruta/donde/tengas/el/repositorio
+ExecStart=/usr/bin/docker compose up -d --remove-orphans
+ExecStop=/usr/bin/docker compose down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now remotemongo-compose
+```
+
+Y para actualizar la imagen:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+### No borres estos volúmenes
+
+- `mongo-datos` — la base de datos entera.
+- `rm-estado` — el `state/` del servidor, con la **clave de cifrado** de los documentos.
+
+`docker compose down -v` borra los dos. Si la clave desaparece, los documentos guardados con
+ella ya no se pueden leer (`Unsupported state or unable to authenticate data`). Para que la
+clave no dependa del volumen, fíjala en el `.env` con `RM_CLAVE_CIFRADO` y no la cambies.
+
+Para saber si la clave sigue siendo la misma, mira `/salud`: trae `clave` (una huella corta) y
+`claveDe` (`estado` si sale del volumen, `entorno` si viene de `RM_CLAVE_CIFRADO`). Si esa
+huella cambia entre reinicios, algo está borrando el estado.
+
 ### Detrás de un proxy con TLS
 
 El servidor **habla http siempre**: no sirve certificados, el TLS lo pone el proxy.
