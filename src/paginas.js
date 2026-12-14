@@ -178,9 +178,12 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
             <label class="flex items-center gap-3 text-sm">
               <input type="checkbox" name="https" id="https" ${valores.https === false ? '' : 'checked'}
                      class="size-4 rounded border-borde accent-[var(--tono-acento)]">
-              <span>Va detrás de un proxy con TLS</span>
+              <span>La dirección pública es https (hay un proxy con TLS delante)</span>
             </label>
-            <p class="ayuda">Recomendado: el protocolo exige HTTPS en producción.</p>
+            <p class="ayuda">El servidor habla <strong>http por dentro</strong>: apunta el proxy a
+              <span class="mono">http://servidor:8790</span> y que mande
+              <span class="mono">X-Forwarded-Proto: https</span>. Si no hay proxy con TLS, déjalo sin
+              marcar: las passkeys necesitan https (o <span class="mono">localhost</span>).</p>
           </div>
         </div>
       </section>

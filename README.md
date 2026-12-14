@@ -47,6 +47,19 @@ docker compose logs -f remotemongo
 En unos segundos verás `cifrado activo` y la cuenta de administración creada. Abre
 `http://localhost:8790` (o tu dominio si ya tienes el proxy) y entra con esa cuenta.
 
+### Detrás de un proxy con TLS
+
+El servidor **habla http siempre**: no sirve certificados, el TLS lo pone el proxy.
+
+- Apunta el proxy a `http://127.0.0.1:8790` (o `http://remotemongo:8790` dentro de Docker),
+  **no a https**: si el proxy espera TLS del contenedor, la conexión falla.
+- Manda **`X-Forwarded-Proto: https`** y `Host`. Con esa cabecera el servidor sabe que la
+  persona está en https aunque por dentro hable http: pone las cookies `Secure` y comprueba
+  las passkeys contra el origen correcto.
+- `RM_HTTPS=si` significa «mi dirección pública es https». Sin proxy TLS, déjalo en `no`:
+  las passkeys exigen https (o `localhost`). Si el proxy se olvida de la cabecera, el
+  servidor reintenta la comprobación de la passkey con el otro protocolo en vez de fallar.
+
 Comprobación rápida de que está sano:
 
 ```bash

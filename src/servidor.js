@@ -110,10 +110,32 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     return propio;
   };
 
+  /** https si lo dice el proxy (X-Forwarded-Proto) o si la instalación se declaró https. */
+  const protocoloDe = (req) => {
+    const dicho = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    if (dicho === 'http') return 'http';
+    if (dicho === 'https') return 'https';
+    return ajustes.https ? 'https' : 'http';
+  };
+
+  const conElOtroProtocolo = async (fn, opciones) => {
+    try {
+      return await fn(opciones);
+    } catch (e) {
+      const mensaje = String(e?.message || '');
+      const soloProtocolo = /response origin/i.test(mensaje) && /https?:\/\//i.test(mensaje);
+      if (!soloProtocolo || !opciones.ajustes) throw e;
+      const otro = { ...opciones.ajustes, https: !opciones.ajustes.https };
+      console.warn('passkey: el origen no cuadraba; se reintenta como',
+        otro.https ? 'https' : 'http', '·', mensaje);
+      return fn({ ...opciones, ajustes: otro });
+    }
+  };
+
   const base = (req) => {
     const pedido = nombrePublico(req);
     const bueno = /^[a-z0-9.-]+(:\d+)?$/i.test(pedido) ? pedido : '';
-    return `${ajustes.https ? 'https' : 'http'}://${bueno || ajustes.dominio}`;
+    return `${protocoloDe(req)}://${bueno || ajustes.dominio}`;
   };
   /** Ruta de instalación normalizada: '' (raíz) o algo como '/remotemongo'. */
   const raiz = () => normalizarRutaBase(ajustes.rutaBase);
@@ -527,9 +549,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
   /* ---------------------------------------------------------------- passkeys */
   const retosPasskey = almacenDeRetos();
   const COOKIE_RETO = 'rm_reto';
-  const cookieReto = (valor, borrar = false) => ({
+  const cookieReto = (valor, borrar = false, protocolo = 'https') => ({
     'Set-Cookie': `${COOKIE_RETO}=${borrar ? '' : valor}; Path=/; HttpOnly; SameSite=Lax; `
-      + `Max-Age=${borrar ? 0 : 300}${ajustes.https ? '; Secure' : ''}`,
+      + `Max-Age=${borrar ? 0 : 300}${protocolo === 'https' ? '; Secure' : ''}`,
   });
   const retoDeLaPeticion = (req) => {
     const crudo = String(req.headers.cookie || '');
@@ -551,7 +573,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     /* Las passkeys están atadas al dominio desde el que se usan: se toman del Host de la
        petición, para que valgan por Tailscale y por el dominio público. */
     const hostPedido = nombrePublico(req);
-    const ajustesWeb = /^[a-z0-9.-]+(:\d+)?$/i.test(hostPedido) ? { ...ajustes, dominio: hostPedido } : ajustes;
+    const ajustesWeb = {
+      ...ajustes,
+      ...(/^[a-z0-9.-]+(:\d+)?$/i.test(hostPedido) ? { dominio: hostPedido } : {}),
+      https: protocoloDe(req) === 'https',
+    };
     /* Las redirecciones, con el prefijo solo si se llegó con él: por el dominio propio no
        aparece /remotemongo y por Tailscale sí. */
     const ruta = (x) => (pidioPrefijo ? con(x) : x);
@@ -947,14 +973,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           return respuesta(res, 403, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Esa cuenta está desactivada.' }));
         }
         const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
-        res.writeHead(302, conCookie(cookieDe(sesion, { seguro: ajustes.https }), {
+        res.writeHead(302, conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }), {
           Location: cuenta.rol === 'admin' ? ruta('/admin') : ruta('/panel'),
         }));
         return res.end();
       }
 
       if (camino === '/salir') {
-        res.writeHead(302, conCookie(cookieDe('', { seguro: ajustes.https, borrar: true }), { Location: ruta('/entrar') }));
+        res.writeHead(302, conCookie(cookieDe('', { seguro: protocoloDe(req) === 'https', borrar: true }), { Location: ruta('/entrar') }));
         return res.end();
       }
 
@@ -1014,7 +1040,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           reto: opciones.challenge, usuario: nombre, tipo: 'alta',
           rpID: ajustesWeb.dominio.split(':')[0],
         });
-        return json(res, 200, opciones, cookieReto(id));
+        return json(res, 200, opciones, cookieReto(id, false, protocoloDe(req)));
       }
 
       if (camino === '/alta/passkey' && req.method === 'POST') {
@@ -1030,7 +1056,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         if (await almacen.usuario(nombre)) return json(res, 409, { error: 'ese usuario ya existe' });
         try {
-          const r = await comprobarRegistro({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
+          const r = await conElOtroProtocolo(comprobarRegistro,
+            { ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
           if (!r.verified || !r.registrationInfo) return json(res, 400, { error: 'no se pudo comprobar' });
           /* Cuenta sin contraseña: hash y sal vacíos. Se entra solo con la passkey. */
           await almacen.crearUsuario({ usuario: nombre, hash: null, sal: null, rol: 'usuario' });
@@ -1050,7 +1077,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
           const url = `${base(req)}${raiz()}/alta/hecha?t=${enlace}`;
           return json(res, 200, { ok: true, destino: url }, {
-            'Set-Cookie': cookieDe(sesion, { seguro: ajustes.https }),
+            'Set-Cookie': cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }),
           });
         } catch (err) {
           /* La cuenta pudo quedar creada a medias: se deshace. */
@@ -1072,7 +1099,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const sal = crearSal();
         await almacen.crearUsuario({ usuario: nombre, hash: hashClave(datos.clave, sal), sal, rol: 'usuario' });
         const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
-        res.writeHead(200, conCookie(cookieDe(sesion, { seguro: ajustes.https })));
+        res.writeHead(200, conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' })));
         return res.end(alta({ raiz: raizPeticion,
           creada: { direccion: `${nombre}@${ajustes.dominio}` },
         }));
@@ -1181,7 +1208,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           reto: opciones.challenge, usuario: cuenta.usuario, tipo: 'registro',
           rpID: ajustesWeb.dominio.split(':')[0],
         });
-        return json(res, 200, opciones, cookieReto(id));
+        return json(res, 200, opciones, cookieReto(id, false, protocoloDe(req)));
       }
 
       if (camino === '/panel/passkeys' && req.method === 'POST') {
@@ -1196,7 +1223,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
         }
         try {
-          const r = await comprobarRegistro({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
+          const r = await conElOtroProtocolo(comprobarRegistro,
+            { ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
           if (!r.verified || !r.registrationInfo) return json(res, 400, { error: 'no se pudo comprobar' });
           const c = r.registrationInfo.credential;
           await almacen.guardarCredencial({
@@ -1206,7 +1234,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             transportes: c.transports || cuerpo?.respuesta?.response?.transports || [],
             nombre: cuerpo.nombre, rpID: reto.rpID,
           });
-          return json(res, 200, { ok: true }, cookieReto('', true));
+          return json(res, 200, { ok: true }, cookieReto('', true, protocoloDe(req)));
         } catch (err) {
           return json(res, 400, { error: 'no se pudo comprobar: ' + err.message });
         }
@@ -1225,7 +1253,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const id = retosPasskey.crear({
           reto: opciones.challenge, tipo: 'acceso', rpID: ajustesWeb.dominio.split(':')[0],
         });
-        return json(res, 200, opciones, cookieReto(id));
+        return json(res, 200, opciones, cookieReto(id, false, protocoloDe(req)));
       }
 
       if (camino === '/entrar/passkeys' && req.method === 'POST') {
@@ -1238,7 +1266,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const credencial = await almacen.credencialPorId(String(cuerpo?.respuesta?.id || ''));
         if (!credencial) return json(res, 401, { error: 'esa passkey no está registrada' });
         try {
-          const r = await comprobarAcceso({ ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta, credencial });
+          const r = await conElOtroProtocolo(comprobarAcceso,
+            { ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta, credencial });
           if (!r.verified) return json(res, 401, { error: 'no se pudo verificar' });
           await almacen.actualizarContador(credencial.id, r.authenticationInfo?.newCounter ?? credencial.contador);
           const cuenta = await almacen.usuario(credencial.usuario);
@@ -1246,7 +1275,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
           return json(res, 200,
             { ok: true, destino: con(cuenta.rol === 'admin' ? '/admin' : '/panel') },
-            conCookie(cookieDe(sesion, { seguro: ajustes.https }), cookieReto('', true)));
+            conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }), cookieReto('', true, protocoloDe(req))));
         } catch (err) {
           return json(res, 401, { error: 'no se pudo verificar: ' + err.message });
         }
