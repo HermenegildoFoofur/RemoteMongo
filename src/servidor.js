@@ -756,6 +756,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             dispositivo: sugerirDispositivo(tokensCuenta, req.headers['user-agent']),
             esGrupo: duenio.tipo === 'grupo' ? duenio.nombre : '',
             conSesion: sesionPermiso && sesionPermiso.usuario === usuario ? sesionPermiso.usuario : '',
+            otraSesion: sesionPermiso && sesionPermiso.usuario !== usuario ? sesionPermiso.usuario : '',
+            volver: req.url,
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
@@ -990,7 +992,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/salir') {
-        res.writeHead(302, conCookie(cookieDe('', { seguro: protocoloDe(req) === 'https', borrar: true }), { Location: ruta('/entrar') }));
+        const volver = String(url.searchParams.get('volver') || '');
+        const destino = /^\/(?![\/\\])/.test(volver) ? volver : ruta('/entrar');
+        res.writeHead(302, conCookie(cookieDe('', { seguro: protocoloDe(req) === 'https', borrar: true }), { Location: destino }));
         return res.end();
       }
 

@@ -1,0 +1,82 @@
+/** Pantalla de permiso: se puede cambiar de cuenta sin quedarse atrapado. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { crearServidor } from '../src/servidor.js';
+import { AlmacenMemoria } from '../src/store.js';
+import { crearSal, hashClave } from '../src/cuentas.js';
+
+const formulario = (campos) => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams(campos),
+  redirect: 'manual',
+});
+
+async function arrancar() {
+  const almacen = await AlmacenMemoria.preparar();
+  const sal = crearSal();
+  await almacen.crearUsuario({ usuario: 'herme', hash: hashClave('contrasena-larga', sal), sal, rol: 'admin' });
+  await almacen.crearUsuario({ usuario: 'otro', hash: hashClave('otra-contrasena', sal), sal, rol: 'usuario' });
+  const srv = crearServidor({
+    almacen,
+    config: { configurado: true, dominio: 'datos.test', https: false, registroAbierto: true, secreto: 'x', rutaBase: '' },
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const entrar = async (usuario, clave) => {
+    const r = await fetch(`${base}/entrar`, formulario({ usuario, clave }));
+    return (r.headers.get('set-cookie') || '').split(';')[0];
+  };
+  return { base, entrar, cerrar: () => new Promise((x) => srv.close(x)) };
+}
+
+const permiso = (base, cookie) => fetch(
+  `${base}/oauth/herme?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test&state=abc&code_challenge=xyz&code_challenge_method=S256`,
+  { headers: { cookie } },
+);
+
+test('permiso: con la sesión de la cuenta ofrece cambiar de usuario', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+  const html = await (await permiso(a.base, cookie)).text();
+  assert.match(html, /Ya has entrado como/);
+  assert.match(html, /cambiar de cuenta/);
+  assert.match(html, /salir\?volver=/);
+  await a.cerrar();
+});
+
+test('permiso: con otra sesión avisa y deja salir para usar la buena', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('otro', 'otra-contrasena');
+  const html = await (await permiso(a.base, cookie)).text();
+  assert.match(html, /no es la cuenta de este permiso/);
+  assert.match(html, /Salir y usar/);
+  await a.cerrar();
+});
+
+test('permiso: sin sesión no hay enlace de cambiar, pero sí contraseña', async () => {
+  const a = await arrancar();
+  const html = await (await permiso(a.base, '')).text();
+  assert.doesNotMatch(html, /cambiar de cuenta/);
+  assert.match(html, /name="clave"/);
+  await a.cerrar();
+});
+
+test('salir: vuelve a la página de permiso y borra la sesión', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('otro', 'otra-contrasena');
+  const volver = '/oauth/herme?scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test';
+  const r = await fetch(`${a.base}/salir?volver=${encodeURIComponent(volver)}`, {
+    headers: { cookie }, redirect: 'manual',
+  });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), volver);
+  assert.match(r.headers.get('set-cookie') || '', /rm_sesion=;/);
+
+  // y una vuelta «a fuera» se ignora
+  const malo = await fetch(`${a.base}/salir?volver=${encodeURIComponent('//evil.test/x')}`, {
+    headers: { cookie }, redirect: 'manual',
+  });
+  assert.equal(malo.headers.get('location'), '/entrar');
+  await a.cerrar();
+});

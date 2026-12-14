@@ -1118,7 +1118,8 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', dispositivo = '', esGrupo = '' }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dispositivo = '', esGrupo = '' }) {
+  const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
       <div class="caja">
@@ -1151,11 +1152,17 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
           </div>
 ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">
             Ya has entrado como <strong>${esc(conSesion)}</strong>. Solo falta decir que sí.
+            <a class="mt-2 block text-xs text-acento underline" href="${esc(cambiar)}">
+              No soy ${esc(conSesion)}: cambiar de cuenta</a>
           </div>` : `<div>
             <label class="etiqueta" for="clave">Tu contraseña</label>
             <input class="campo" id="clave" type="password" name="clave" autocomplete="current-password">
             <p class="ayuda">O aprueba con la huella, sin escribir nada.</p>
           </div>`}
+          ${otraSesion ? `<div class="rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-xs text-tenue">
+            Has entrado como <strong class="text-texto">${esc(otraSesion)}</strong>, que no es la cuenta de este permiso.
+            <a class="text-acento underline" href="${esc(cambiar)}">Salir y usar ${esc(usuario)}</a>
+          </div>` : ''}
           <div class="flex flex-col gap-2 sm:flex-row">
             <button class="boton-principal flex-1">Permitir</button>
             <a class="boton-suave" href="/">Cancelar</a>
