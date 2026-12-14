@@ -436,7 +436,6 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                 <button class="boton-suave w-full text-xs" id="boton-importar">Importar</button>
                 <p id="aviso-importar" class="text-sm text-tenue"></p>
               </form>
-              <script src="importar.js" defer></script>
             </details>
           </div>
         </div>
@@ -759,7 +758,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
         } finally { this.listo = true; }
       },
     }).mount('#app');
-    </script>`,
+  </script>
+  <script src="importar.js${sufijoCss()}" defer></script>`,
   { nav, raiz });
 }
 
@@ -877,7 +877,6 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
             <button class="boton-suave px-3 py-1 text-xs" id="boton-importar">Importar</button>
           </form>
           <p id="aviso-importar" class="mt-2 text-sm text-tenue"></p>
-          <script src="importar.js" defer></script>
         </section>
 
         <section class="mt-6">
@@ -1110,7 +1109,8 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
         } finally { this.listo = true; }
       },
     }).mount('#app');
-    </script>`,
+    </script>
+  <script src="importar.js${sufijoCss()}" defer></script>`,
   { nav: '<a class="text-acento" href="/panel">Mi panel</a><a class="text-acento" href="/salir">Salir</a>', raiz });
 }
 
