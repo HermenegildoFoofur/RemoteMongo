@@ -47,6 +47,22 @@ docker compose logs -f remotemongo
 En unos segundos verás `cifrado activo` y la cuenta de administración creada. Abre
 `http://localhost:8790` (o tu dominio si ya tienes el proxy) y entra con esa cuenta.
 
+## Llevarte los datos a otro servidor
+
+Las copias son un JSON legible y portable (`remotemongo-export`, versión 1):
+
+- **Exportar**: en el panel, «Exportar toda la cuenta», o el botón «Exportar» de cada almacén.
+  En administración se puede pedir la copia de cualquier cuenta.
+- **Importar**: en el panel, «Importar una copia de otro servidor» (o en administración, eligiendo
+  la cuenta de destino). Se sube el fichero y se elige qué hacer con lo que ya exista:
+  **fusionar** (deja lo que hay) o **reemplazar** (pone lo de la copia).
+- Los **almacenes que falten se crean**: una copia de `herme+viajes` entra en tu cuenta como
+  `tuusuario+viajes`, aunque el usuario se llame distinto en el servidor de destino.
+- Los documentos van **descifrados dentro del fichero** y se vuelven a cifrar con la clave del
+  servidor de destino, así que la copia no se puede leer sin pasar por la importación.
+- **Las apps, los dispositivos y las passkeys no se copian**: son de cada servidor. Al llegar,
+  vuelve a conectar la app con la dirección nueva.
+
 ### Detrás de un proxy con TLS
 
 El servidor **habla http siempre**: no sirve certificados, el TLS lo pone el proxy.

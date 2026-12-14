@@ -414,8 +414,30 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
             <div class="barra mt-2 max-w-sm"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
             <div class="mt-4 flex flex-wrap gap-3">
               <a class="boton-suave text-xs" href="panel/grupos">👥 Compartidos</a>
-              <a class="boton-suave text-xs" href="panel/exportar">⬇️ Descargar todos mis datos (JSON)</a>
+              <a class="boton-suave text-xs" href="panel/exportar">⬇️ Exportar toda la cuenta (JSON)</a>
             </div>
+
+            <details class="mt-3">
+              <summary class="cursor-pointer text-xs text-acento">Importar una copia de otro servidor</summary>
+              <form id="form-importar" data-url="panel/importar" class="mt-3 space-y-3">
+                <div>
+                  <label class="etiqueta" for="archivo-importar">Fichero exportado (.json)</label>
+                  <input class="campo" id="archivo-importar" type="file" accept="application/json,.json" required>
+                  <p class="ayuda">Los almacenes que falten se crean. Las apps y los dispositivos no se
+                    copian: cada servidor tiene los suyos.</p>
+                </div>
+                <div>
+                  <label class="etiqueta" for="modo-importar">Si un documento ya existe</label>
+                  <select class="campo" id="modo-importar">
+                    <option value="fusionar">Dejarlo como está (fusionar)</option>
+                    <option value="reemplazar">Sustituirlo por el de la copia</option>
+                  </select>
+                </div>
+                <button class="boton-suave w-full text-xs" id="boton-importar">Importar</button>
+                <p id="aviso-importar" class="text-sm text-tenue"></p>
+              </form>
+              <script src="importar.js" defer></script>
+            </details>
           </div>
         </div>
 
@@ -434,6 +456,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
               <div class="flex flex-wrap items-center gap-3">
                 <a class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/carpetas?espacio=' + encodeURIComponent(al.espacio)">Ver carpetas</a>
+                <a class="boton-suave px-3 py-1 text-xs"
+                   :href="'panel/exportar?espacio=' + encodeURIComponent(al.espacio)">⬇️ Exportar</a>
                 <button type="button" class="boton-suave px-3 py-1 text-xs"
                         @click="copiar(al.direccion, 'dir-' + al.espacio)">
                   {{ copiado['dir-' + al.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
@@ -822,6 +846,34 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
               <span class="text-xs text-tenue">vacío o «base» = la del servidor</span>
             </form>
           </article>
+        </section>
+
+        <section class="caja mt-6">
+          <h2 class="font-semibold">Importar una copia</h2>
+          <p class="mt-1 text-sm text-tenue">Sube un fichero exportado por otro RemoteMongo y elige en qué
+            cuenta entra. Los almacenes que falten se crean solos.</p>
+          <form id="form-importar" data-url="admin/importar" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div class="sm:max-w-[14rem]">
+              <label class="etiqueta" for="usuario-importar">Cuenta</label>
+              <select class="campo" id="usuario-importar" name="usuario" required>
+                <option v-for="u in usuarios" :key="u.usuario" :value="u.usuario">{{ u.usuario }}</option>
+              </select>
+            </div>
+            <div class="sm:max-w-[16rem]">
+              <label class="etiqueta" for="archivo-importar">Fichero (.json)</label>
+              <input class="campo" id="archivo-importar" type="file" accept="application/json,.json" required>
+            </div>
+            <div class="sm:max-w-[13rem]">
+              <label class="etiqueta" for="modo-importar">Si ya existe</label>
+              <select class="campo" id="modo-importar">
+                <option value="fusionar">Fusionar</option>
+                <option value="reemplazar">Reemplazar</option>
+              </select>
+            </div>
+            <button class="boton-suave px-3 py-1 text-xs" id="boton-importar">Importar</button>
+          </form>
+          <p id="aviso-importar" class="mt-2 text-sm text-tenue"></p>
+          <script src="importar.js" defer></script>
         </section>
 
         <section class="mt-6">

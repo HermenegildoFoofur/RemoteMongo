@@ -595,7 +595,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
     try {
       /* ------------------------------------------------------------- estático */
       // Solo lo que la web necesita: hoja de Tailwind, Vue de reserva y tipografías.
-      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js)$/.test(camino)) {
+      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js)$/.test(camino)) {
         const { readFileSync } = await import('node:fs');
         const tipo = camino.endsWith('.css') ? 'text/css'
           : camino.endsWith('.woff2') ? 'font/woff2'
@@ -762,6 +762,25 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             reto: url.searchParams.get('code_challenge') || '',
             metodo: url.searchParams.get('code_challenge_method') || '',
           }));
+        }
+
+        if (req.method === 'POST' && camino === '/admin/importar') {
+          const crudo = await leerCuerpo(req);
+          let cuerpo;
+          try { cuerpo = JSON.parse(crudo.toString('utf8')); } catch { cuerpo = null; }
+          const objetivo = String(cuerpo?.usuario || '').toLowerCase();
+          const cuentaDestino = objetivo ? await almacen.usuario(objetivo) : null;
+          const exp = cuerpo && (cuerpo.exportacion || cuerpo);
+          if (!cuentaDestino) return json(res, 400, { error: 'esa cuenta no existe' });
+          if (!exp || !Array.isArray(exp.almacenes)) {
+            return json(res, 400, { error: 'no parece una copia de RemoteMongo' });
+          }
+          const resultado = await importarAlmacenes({
+            almacen, cuenta: cuentaDestino, exportacion: exp,
+            modo: cuerpo.modo === 'reemplazar' ? 'reemplazar' : 'fusionar',
+            cuotaMax: await cuotaDe(cuentaDestino.usuario),
+          });
+          return json(res, 200, resultado);
         }
 
         if (req.method === 'POST') {
@@ -1372,7 +1391,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       if (camino === '/panel/exportar') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const nombres = ['', ...(cuenta.espacios || [])];
+        const pedido = url.searchParams.get('espacio');
+        const nombres = pedido !== null
+          ? (pedido === '' ? [''] : (cuenta.espacios || []).includes(pedido.toLowerCase()) ? [pedido.toLowerCase()] : [])
+          : ['', ...(cuenta.espacios || [])];
+        if (!nombres.length) return json(res, 404, { error: 'no existe ese almacén' });
         const almacenes = [];
         for (const e of nombres) {
           const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
@@ -1387,7 +1410,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           almacenes.push({ almacen: dir, documentos: docs });
         }
         const cuerpo = JSON.stringify({
-          usuario: cuenta.usuario, exportado: new Date().toISOString(), almacenes,
+          formato: 'remotemongo-export',
+          version: 1,
+          usuario: cuenta.usuario,
+          servidor: base(req),
+          exportado: new Date().toISOString(),
+          almacenes,
         }, null, 2);
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
@@ -1395,6 +1423,24 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           'Cache-Control': 'no-store',
         });
         return res.end(cuerpo);
+      }
+
+      if (camino === '/panel/importar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return json(res, 401, { error: 'sin sesión' });
+        let cuerpo;
+        try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
+          return json(res, 400, { error: 'el fichero no es JSON válido' });
+        }
+        const exp = cuerpo.exportacion || cuerpo;
+        if (!exp || !Array.isArray(exp.almacenes)) {
+          return json(res, 400, { error: 'no parece una copia de RemoteMongo: falta «almacenes»' });
+        }
+        const modo = cuerpo.modo === 'reemplazar' ? 'reemplazar' : 'fusionar';
+        const resultado = await importarAlmacenes({
+          almacen, cuenta, exportacion: exp, modo, cuotaMax: await cuotaDe(cuenta.usuario),
+        });
+        return json(res, 200, resultado);
       }
 
       /* ---------------------------------------------------- almacenes compartidos */
@@ -1947,6 +1993,38 @@ export function configDeInstalacion(instalacion, { cifrador = null, cifrado = fa
     rutaBase: normalizarRutaBase(instalacion.rutaBase),
     cifrado: cifrador ? Boolean(cifrador.activo) : Boolean(cifrado),
   };
+}
+
+/** Mete una copia exportada en una cuenta: crea los almacenes que falten y escribe lo que falte. */
+async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusionar', cuotaMax = 0 }) {
+  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, errores: 0, corte: '' };
+  for (const a of exportacion.almacenes || []) {
+    const partes = String(a.almacen || '').split('+');
+    const espacio = (partes[1] || '').toLowerCase().trim();
+    if (espacio && !espacioValido(espacio)) { resultado.errores += 1; continue; }
+    if (espacio) await almacen.crearEspacio(cuenta.usuario, espacio);
+    const dir = espacio ? `${cuenta.usuario}+${espacio}` : cuenta.usuario;
+    resultado.almacenes += 1;
+
+    for (const d of a.documentos || []) {
+      const ruta = normal(String(d.ruta || ''));
+      if (!ruta) { resultado.errores += 1; continue; }
+      const ya = await almacen.leer(dir, ruta);
+      if (ya && modo === 'fusionar') { resultado.saltados += 1; continue; }
+      const contenido = d.contenido;
+      const bytes = contenido && typeof contenido === 'object' && contenido.base64
+        ? Buffer.from(String(contenido.base64), 'base64')
+        : Buffer.from(String(contenido ?? ''), 'utf8');
+      const r = await almacen.escribir(dir, ruta, bytes, d.tipo || 'application/octet-stream', { cuotaMax });
+      if (r && r.conflicto === 'cuota') {
+        resultado.errores += 1;
+        resultado.corte = 'cuota';
+        return resultado;
+      }
+      resultado.documentos += 1;
+    }
+  }
+  return resultado;
 }
 
 /* -------------------------------------------------------------- arranque real */
