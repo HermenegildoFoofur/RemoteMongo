@@ -1878,6 +1878,37 @@ if (camino === '/panel/app') {
       }
 
       /* ----------------------------------------------------------- administración */
+      if (camino === '/admin/exportar') {
+        const cuenta = await sesionDe(req);
+        if (!soloAdmin(cuenta)) return json(res, 403, { error: 'solo administración' });
+        const objetivo = String(url.searchParams.get('usuario') || '').toLowerCase();
+        const suya = objetivo ? await almacen.usuario(objetivo) : null;
+        if (!suya) return json(res, 404, { error: 'esa cuenta no existe' });
+        const almacenes = [];
+        for (const e of ['', ...(suya.espacios || [])]) {
+          const dir = e ? `${suya.usuario}+${e}` : suya.usuario;
+          const docs = (await almacen.todoDe(dir)).map((d) => {
+            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
+            const bytes = Buffer.from(d.contenido, 'base64');
+            return {
+              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
+              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
+            };
+          });
+          almacenes.push({ almacen: dir, documentos: docs });
+        }
+        const copia = JSON.stringify({
+          formato: 'remotemongo-export', version: 1, usuario: suya.usuario,
+          servidor: base(req), exportado: new Date().toISOString(), almacenes,
+        }, null, 2);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': `attachment; filename="remotemongo-${suya.usuario}-${new Date().toISOString().slice(0, 10)}.json"`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(copia);
+      }
+
       if (camino.startsWith('/admin')) {
         const cuenta = await sesionDe(req);
         if (!soloAdmin(cuenta)) {

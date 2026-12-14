@@ -797,12 +797,16 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                   ({{ u.cuotaPropia ? 'cuota propia' : 'cuota del servidor' }})
                 </p>
               </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <a class="boton-suave px-3 py-1 text-xs"
+                   :href="'admin/exportar?usuario=' + encodeURIComponent(u.usuario)">⬇️ Exportar</a>
               <form method="post" action="admin/estado" class="m-0">
                 <input type="hidden" name="usuario" :value="u.usuario">
                 <input type="hidden" name="activo" :value="u.activo === false ? '1' : '0'">
                 <button class="boton-suave px-3 py-1 text-xs">
                   {{ u.activo === false ? 'Activar' : 'Desactivar' }}</button>
               </form>
+              </div>
             </div>
 
             <div class="mt-4">
