@@ -27,7 +27,7 @@ async function arrancar() {
     const r = await fetch(`${base}/entrar`, formulario({ usuario, clave }));
     return (r.headers.get('set-cookie') || '').split(';')[0];
   };
-  return { base, entrar, cerrar: () => new Promise((x) => srv.close(x)) };
+  return { base, entrar, almacen, cerrar: () => new Promise((x) => srv.close(x)) };
 }
 
 const permiso = (base, cookie) => fetch(
@@ -88,5 +88,20 @@ test('permiso: cambiar de cuenta avisa de que la app necesita otra dirección', 
   assert.match(html, /cambiar de cuenta/);
   assert.match(html, /tendrás que poner/, 'avisa del cambio de dirección en la app');
   assert.match(html, /herme@datos\.test/, 'y enseña la dirección que vale');
+  await a.cerrar();
+});
+
+test('permiso: en un grupo, la cuenta propia del miembro es la buena', async () => {
+  const a = await arrancar();
+  await a.almacen.crearGrupo({ nombre: 'familia', creador: 'herme' });
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+  const r = await fetch(
+    `${a.base}/oauth/familia?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test&state=abc&code_challenge=xyz&code_challenge_method=S256`,
+    { headers: { cookie } },
+  );
+  const html = await r.text();
+  assert.match(html, /cualquiera de sus miembros puede aprobar/, 'explica que vale cualquier miembro');
+  assert.match(html, /familia@datos\.test/, 'y la dirección que usa la app');
+  assert.doesNotMatch(html, /no es la cuenta de este permiso/, 'no le dice que está en la sesión equivocada');
   await a.cerrar();
 });

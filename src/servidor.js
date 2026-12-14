@@ -752,11 +752,19 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           }
           const sesionPermiso = await sesionDe(req);
           const tokensCuenta = await almacen.listarTokens(usuario);
+
+          /* En un almacén compartido, la cuenta propia del miembro es la buena: no es
+             «otra sesión». Vale cualquiera del grupo que tenga permiso en ese almacén. */
+          let sesionValida = Boolean(sesionPermiso && sesionPermiso.usuario === usuario);
+          if (!sesionValida && sesionPermiso && duenio.tipo === 'grupo') {
+            const suyo = await almacen.permisoEnAlmacen(duenio.nombre, duenio.espacio || '', sesionPermiso.usuario);
+            sesionValida = Boolean(suyo);
+          }
           return respuesta(res, 200, permiso({ raiz: raizPeticion,
             dispositivo: sugerirDispositivo(tokensCuenta, req.headers['user-agent']),
             esGrupo: duenio.tipo === 'grupo' ? duenio.nombre : '',
-            conSesion: sesionPermiso && sesionPermiso.usuario === usuario ? sesionPermiso.usuario : '',
-            otraSesion: sesionPermiso && sesionPermiso.usuario !== usuario ? sesionPermiso.usuario : '',
+            conSesion: sesionValida ? sesionPermiso.usuario : '',
+            otraSesion: sesionPermiso && !sesionValida ? sesionPermiso.usuario : '',
             volver: req.url, dominio: ajustes.dominio,
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
