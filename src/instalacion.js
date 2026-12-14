@@ -27,6 +27,16 @@ export function normalizarRutaBase(valor) {
 /** Cuota de espacio por defecto de cada cuenta: 100 MB (se cambia desde /admin). */
 export const CUOTA_BASE = 100 * 1024 * 1024;
 
+/** La clave de cifrado que ya está en el fichero de instalación, si la hay. */
+function claveGuardada() {
+  try {
+    const datos = JSON.parse(readFileSync(ruta(), 'utf8'));
+    return datos.claveCifrado || null;
+  } catch {
+    return null;
+  }
+}
+
 export function leerInstalacion() {
   if (process.env.RM_MONGO_URL && process.env.RM_DOMINIO && process.env.RM_ADMIN_TOKEN) {
     // modo «todo por entorno»: útil en Docker o cuando no se quiere asistente
@@ -40,7 +50,9 @@ export function leerInstalacion() {
       puerto: Number(process.env.RM_PORT || 8790),
       cuotaBase: Number(process.env.RM_CUOTA_BASE) || CUOTA_BASE,
       rutaBase: normalizarRutaBase(process.env.RM_RUTA_BASE),
-      claveCifrado: process.env.RM_CLAVE_CIFRADO || null,
+      /* Si no viene por variable, se reutiliza la que quedó guardada en el volumen:
+         antes se generaba una nueva en cada arranque y lo guardado dejaba de leerse. */
+      claveCifrado: process.env.RM_CLAVE_CIFRADO || claveGuardada() || null,
       origen: 'entorno',
     };
   }
@@ -101,7 +113,7 @@ export function claveDeCifrado(datos = null) {
 export function guardarAjustes(cambios = {}) {
   let datos = null;
   try { datos = JSON.parse(readFileSync(ruta(), 'utf8')); } catch { /* sin fichero */ }
-  if (!datos) return null;   // en modo entorno no hay fichero: solo vive en memoria
+  if (!datos) datos = {};   // sin fichero previo: se crea con lo que se guarde
   const nuevos = { ...datos, ...cambios };
   escribirFichero(nuevos);
   return nuevos;

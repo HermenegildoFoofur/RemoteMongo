@@ -34,6 +34,7 @@ import {
 } from './paginas.js';
 
 /** Versión del paquete, para /salud y la cabecera del panel. */
+const ARRANQUE = new Date().toISOString();
 const VERSION = (() => {
   try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version; }
   catch { return 'desconocida'; }
@@ -948,9 +949,18 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       /* ----------------------------------------------------------- entrar / salir */
       if (camino === '/salud') {
+        /* Huella de la clave: sirve para comprobar que el servidor no ha cambiado de clave
+           entre reinicios (si cambia, los documentos guardados antes ya no se pueden leer). */
+        const huella = ajustes.claveHuella
+          || (ajustes.claveCifrado
+            ? createHash('sha256').update(String(ajustes.claveCifrado)).digest('hex').slice(0, 8)
+            : null);
         return json(res, 200, {
           ok: true, version: VERSION, configurado: Boolean(ajustes.configurado),
           cifrado: Boolean(ajustes.cifrado), dominio: ajustes.dominio || null,
+          clave: huella,
+          claveDe: process.env.RM_CLAVE_CIFRADO ? 'entorno' : 'estado',
+          arrancado: ARRANQUE,
         });
       }
 
@@ -2155,7 +2165,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const instalacion = leerInstalacion();
 
   // La clave de cifrado vive en instalacion.json, nunca en MongoDB.
-  const cifrador = crearCifrador(instalacion.configurado ? claveDeCifrado(instalacion) : null);
+  const claveUsada = instalacion.configurado ? claveDeCifrado(instalacion) : null;
+  const cifrador = crearCifrador(claveUsada);
+  /* Huella de la clave para /salud: si cambia entre reinicios, los documentos viejos
+     dejan de poder leerse y se nota a la primera. */
+  if (claveUsada) {
+    instalacion.claveHuella = createHash('sha256').update(String(claveUsada)).digest('hex').slice(0, 8);
+  }
 
   const conectarMongo = async (url, db, propio = cifrador) => {
     const cliente = new MongoClient(url, { serverSelectionTimeoutMS: 5000 });
