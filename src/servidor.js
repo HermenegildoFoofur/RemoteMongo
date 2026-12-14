@@ -6,7 +6,7 @@
  */
 
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { AlmacenMongo, AlmacenMemoria, normal } from './store.js';
 import { analizarScopes, permite } from './scopes.js';
@@ -2200,6 +2200,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   const config = configDeInstalacion(instalacion, { cifrador });
+  if (instalacion.claveHuella) config.claveHuella = instalacion.claveHuella;
 
   const servidor = crearServidor({ almacen, config, conectarMongo });
   servidor.listen(config.puerto, '0.0.0.0', () => {
