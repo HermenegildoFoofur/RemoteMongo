@@ -102,3 +102,21 @@ test('importar: un fichero que no es copia se rechaza con un aviso claro', async
   assert.equal(roto.status, 400);
   await a.cerrar();
 });
+
+test('importar: los almacenes vacíos también viajan', async () => {
+  const origen = await servidor();
+  await origen.almacen.crearEspacio('herme', 'vacio');
+  await origen.almacen.crearEspacio('herme', 'con');
+  await origen.almacen.escribir('herme+con', 'notas/a.txt', Buffer.from('hola'), 'text/plain');
+  const copia = await (await fetch(`${origen.base}/panel/exportar`, { headers: { cookie: origen.cookie } })).json();
+  assert.ok(copia.almacenes.some((a) => a.almacen === 'herme+vacio' && a.documentos.length === 0),
+    'la copia lleva el almacén vacío');
+
+  const destino = await servidor();
+  const r = await (await importar(destino.base, destino.cookie, { exportacion: copia })).json();
+  assert.equal(r.documentos, 1);
+  const cuenta = await destino.almacen.usuario('herme');
+  assert.deepEqual(cuenta.espacios.sort(), ['con', 'vacio'], 'se crean los dos');
+  await origen.cerrar();
+  await destino.cerrar();
+});

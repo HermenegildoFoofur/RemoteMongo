@@ -764,25 +764,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           }));
         }
 
-        if (req.method === 'POST' && camino === '/admin/importar') {
-          const crudo = await leerCuerpo(req);
-          let cuerpo;
-          try { cuerpo = JSON.parse(crudo.toString('utf8')); } catch { cuerpo = null; }
-          const objetivo = String(cuerpo?.usuario || '').toLowerCase();
-          const cuentaDestino = objetivo ? await almacen.usuario(objetivo) : null;
-          const exp = cuerpo && (cuerpo.exportacion || cuerpo);
-          if (!cuentaDestino) return json(res, 400, { error: 'esa cuenta no existe' });
-          if (!exp || !Array.isArray(exp.almacenes)) {
-            return json(res, 400, { error: 'no parece una copia de RemoteMongo' });
-          }
-          const resultado = await importarAlmacenes({
-            almacen, cuenta: cuentaDestino, exportacion: exp,
-            modo: cuerpo.modo === 'reemplazar' ? 'reemplazar' : 'fusionar',
-            cuotaMax: await cuotaDe(cuentaDestino.usuario),
-          });
-          return json(res, 200, resultado);
-        }
-
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           const sesionYa = await sesionDe(req);
@@ -1392,31 +1373,12 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const pedido = url.searchParams.get('espacio');
-        const nombres = pedido !== null
-          ? (pedido === '' ? [''] : (cuenta.espacios || []).includes(pedido.toLowerCase()) ? [pedido.toLowerCase()] : [])
-          : ['', ...(cuenta.espacios || [])];
-        if (!nombres.length) return json(res, 404, { error: 'no existe ese almacén' });
-        const almacenes = [];
-        for (const e of nombres) {
-          const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
-          const docs = (await almacen.todoDe(dir)).map((d) => {
-            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
-            const bytes = Buffer.from(d.contenido, 'base64');
-            return {
-              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
-              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
-            };
-          });
-          almacenes.push({ almacen: dir, documentos: docs });
+        const copia = await exportacionDe({ almacen, cuenta, servidor: base(req) });
+        if (pedido !== null) {
+          const esp = pedido === '' ? '' : pedido.toLowerCase();
+          copia.almacenes = copia.almacenes.filter((a) => a.almacen === (esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario));
         }
-        const cuerpo = JSON.stringify({
-          formato: 'remotemongo-export',
-          version: 1,
-          usuario: cuenta.usuario,
-          servidor: base(req),
-          exportado: new Date().toISOString(),
-          almacenes,
-        }, null, 2);
+        const cuerpo = JSON.stringify(copia, null, 2);
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': `attachment; filename="remotemongo-${cuenta.usuario}-${new Date().toISOString().slice(0, 10)}.json"`,
@@ -1884,23 +1846,8 @@ if (camino === '/panel/app') {
         const objetivo = String(url.searchParams.get('usuario') || '').toLowerCase();
         const suya = objetivo ? await almacen.usuario(objetivo) : null;
         if (!suya) return json(res, 404, { error: 'esa cuenta no existe' });
-        const almacenes = [];
-        for (const e of ['', ...(suya.espacios || [])]) {
-          const dir = e ? `${suya.usuario}+${e}` : suya.usuario;
-          const docs = (await almacen.todoDe(dir)).map((d) => {
-            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
-            const bytes = Buffer.from(d.contenido, 'base64');
-            return {
-              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
-              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
-            };
-          });
-          almacenes.push({ almacen: dir, documentos: docs });
-        }
-        const copia = JSON.stringify({
-          formato: 'remotemongo-export', version: 1, usuario: suya.usuario,
-          servidor: base(req), exportado: new Date().toISOString(), almacenes,
-        }, null, 2);
+        const copia = JSON.stringify(
+          await exportacionDe({ almacen, cuenta: suya, servidor: base(req) }), null, 2);
         res.writeHead(200, {
           'Content-Type': 'application/json; charset=utf-8',
           'Content-Disposition': `attachment; filename="remotemongo-${suya.usuario}-${new Date().toISOString().slice(0, 10)}.json"`,
@@ -1918,6 +1865,25 @@ if (camino === '/panel/app') {
             enlace: '/panel', boton: 'Mi panel',
           }));
         }
+        if (req.method === 'POST' && camino === '/admin/importar') {
+          const crudo = await leerCuerpo(req);
+          let cuerpo;
+          try { cuerpo = JSON.parse(crudo.toString('utf8')); } catch { cuerpo = null; }
+          const objetivo = String(cuerpo?.usuario || '').toLowerCase();
+          const cuentaDestino = objetivo ? await almacen.usuario(objetivo) : null;
+          const exp = cuerpo && (cuerpo.exportacion || cuerpo);
+          if (!cuentaDestino) return json(res, 400, { error: 'esa cuenta no existe' });
+          if (!exp || !Array.isArray(exp.almacenes)) {
+            return json(res, 400, { error: 'no parece una copia de RemoteMongo' });
+          }
+          const resultado = await importarAlmacenes({
+            almacen, cuenta: cuentaDestino, exportacion: exp,
+            modo: cuerpo.modo === 'reemplazar' ? 'reemplazar' : 'fusionar',
+            cuotaMax: await cuotaDe(cuentaDestino.usuario),
+          });
+          return json(res, 200, resultado);
+        }
+
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           if (camino === '/admin/revocar') {
@@ -2026,15 +1992,64 @@ export function configDeInstalacion(instalacion, { cifrador = null, cifrado = fa
   };
 }
 
+/** Los documentos de un almacén, listos para la copia (en claro y en texto o base64). */
+async function documentosParaCopia(almacen, dir) {
+  return (await almacen.todoDe(dir)).map((d) => {
+    const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
+    const bytes = Buffer.from(d.contenido, 'base64');
+    return {
+      ruta: d.path, tipo: d.tipo, fecha: d.fecha,
+      contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
+    };
+  });
+}
+
+/** La copia completa de una cuenta: sus almacenes y los de grupo a los que tiene acceso. */
+async function exportacionDe({ almacen, cuenta, servidor }) {
+  const almacenes = [];
+  for (const e of ['', ...(cuenta.espacios || [])]) {
+    const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+    almacenes.push({ almacen: dir, documentos: await documentosParaCopia(almacen, dir) });
+  }
+  for (const g of await almacen.gruposDe(cuenta.usuario)) {
+    for (const espacio of Object.keys(g.almacenes || {})) {
+      const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+      const permiso = await almacen.permisoEnAlmacen(g.nombre, espacio, cuenta.usuario);
+      if (!permiso) continue;
+      almacenes.push({
+        almacen: dir, grupo: g.nombre, soloLectura: permiso !== 'rw',
+        documentos: await documentosParaCopia(almacen, dir),
+      });
+    }
+  }
+  return {
+    formato: 'remotemongo-export', version: 1, usuario: cuenta.usuario,
+    servidor, exportado: new Date().toISOString(), almacenes,
+  };
+}
+
 /** Mete una copia exportada en una cuenta: crea los almacenes que falten y escribe lo que falte. */
 async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusionar', cuotaMax = 0 }) {
-  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, errores: 0, corte: '' };
+  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, sinGrupo: 0, errores: 0, corte: '' };
   for (const a of exportacion.almacenes || []) {
     const partes = String(a.almacen || '').split('+');
     const espacio = (partes[1] || '').toLowerCase().trim();
     if (espacio && !espacioValido(espacio)) { resultado.errores += 1; continue; }
-    if (espacio) await almacen.crearEspacio(cuenta.usuario, espacio);
-    const dir = espacio ? `${cuenta.usuario}+${espacio}` : cuenta.usuario;
+
+    let dir;
+    if (a.grupo) {
+      /* Almacén compartido: solo si en este servidor existes en ese grupo y puedes escribir. */
+      const grupo = String(a.grupo).toLowerCase();
+      const permiso = await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario);
+      if (!permiso || permiso !== 'rw') {
+        resultado.sinGrupo = (resultado.sinGrupo || 0) + 1;
+        continue;
+      }
+      dir = espacio ? `${grupo}+${espacio}` : grupo;
+    } else {
+      if (espacio) await almacen.crearEspacio(cuenta.usuario, espacio);
+      dir = espacio ? `${cuenta.usuario}+${espacio}` : cuenta.usuario;
+    }
     resultado.almacenes += 1;
 
     for (const d of a.documentos || []) {
