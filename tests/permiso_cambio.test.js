@@ -80,3 +80,13 @@ test('salir: vuelve a la página de permiso y borra la sesión', async () => {
   assert.equal(malo.headers.get('location'), '/entrar');
   await a.cerrar();
 });
+
+test('permiso: cambiar de cuenta avisa de que la app necesita otra dirección', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+  const html = await (await permiso(a.base, cookie)).text();
+  assert.match(html, /cambiar de cuenta/);
+  assert.match(html, /tendrás que poner/, 'avisa del cambio de dirección en la app');
+  assert.match(html, /herme@datos\.test/, 'y enseña la dirección que vale');
+  await a.cerrar();
+});

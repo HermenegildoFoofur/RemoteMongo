@@ -1118,7 +1118,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dispositivo = '', esGrupo = '' }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '' }) {
   const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
@@ -1154,6 +1154,13 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
             Ya has entrado como <strong>${esc(conSesion)}</strong>. Solo falta decir que sí.
             <a class="mt-2 block text-xs text-acento underline" href="${esc(cambiar)}">
               No soy ${esc(conSesion)}: cambiar de cuenta</a>
+            ${esGrupo
+              ? `<p class="mt-1 text-xs text-tenue">Es un almacén del grupo <strong>${esc(esGrupo)}</strong>:
+                  cualquiera de sus miembros puede aprobar, y la app sigue usando la misma dirección
+                  <span class="mono">${esc(usuario)}${dominio ? '@' + esc(dominio) : ''}</span>.</p>`
+              : `<p class="mt-1 text-xs text-tenue">La app está conectada a <span class="mono">${esc(usuario)}${dominio ? '@' + esc(dominio) : ''}</span>.
+                  Si entras con otra cuenta, tendrás que poner <strong>la dirección de esa otra cuenta</strong>
+                  en la aplicación: este permiso no sirve para ella.</p>`}
           </div>` : `<div>
             <label class="etiqueta" for="clave">Tu contraseña</label>
             <input class="campo" id="clave" type="password" name="clave" autocomplete="current-password">
@@ -1162,6 +1169,8 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
           ${otraSesion ? `<div class="rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-xs text-tenue">
             Has entrado como <strong class="text-texto">${esc(otraSesion)}</strong>, que no es la cuenta de este permiso.
             <a class="text-acento underline" href="${esc(cambiar)}">Salir y usar ${esc(usuario)}</a>
+            ${esGrupo ? '' : `<span class="mt-1 block">Al entrar con ${esc(usuario)}, la app tiene que usar
+              <span class="mono">${esc(usuario)}${dominio ? '@' + esc(dominio) : ''}</span>, no la tuya.</span>`}
           </div>` : ''}
           <div class="flex flex-col gap-2 sm:flex-row">
             <button class="boton-principal flex-1">Permitir</button>

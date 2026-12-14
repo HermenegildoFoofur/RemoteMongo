@@ -757,7 +757,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             esGrupo: duenio.tipo === 'grupo' ? duenio.nombre : '',
             conSesion: sesionPermiso && sesionPermiso.usuario === usuario ? sesionPermiso.usuario : '',
             otraSesion: sesionPermiso && sesionPermiso.usuario !== usuario ? sesionPermiso.usuario : '',
-            volver: req.url,
+            volver: req.url, dominio: ajustes.dominio,
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
