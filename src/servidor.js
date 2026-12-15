@@ -287,7 +287,10 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         mapa.set(clave, grupo);
       }
       grupo.ids.push(a.id);
-      grupo.conexiones.push({ id: a.id, creado: a.creado, dispositivo: a.dispositivo || '' });
+      grupo.conexiones.push({
+        id: a.id, creado: a.creado, dispositivo: a.dispositivo || '',
+        aprobadoPor: a.aprobadoPor || '',
+      });
       grupo.n += 1;
       if (a.creado && (!grupo.creado || a.creado > grupo.creado)) grupo.creado = a.creado;
     }
@@ -1547,6 +1550,27 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       if (camino === '/panel/registro') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
+
+        /* Por grupo: junta lo de todos sus almacenes y se lo enseña al creador. */
+        const pedidoGrupo = String(url.searchParams.get('grupo') || '').trim().toLowerCase();
+        if (pedidoGrupo) {
+          const g = await almacen.grupo(pedidoGrupo);
+          if (!g) return redirigir(res, ruta('/panel/grupos'));
+          if (g.creador !== cuenta.usuario && cuenta.rol !== 'admin') return redirigir(res, ruta('/panel/grupos'));
+          const juntas = [];
+          for (const espacio of Object.keys(g.almacenes || {})) {
+            const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+            const suyas = await almacen.operacionesDe(dir, 100);
+            juntas.push(...suyas.map((o) => ({ ...o, direccion: dir })));
+          }
+          juntas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
+          return respuesta(res, 200, registro({
+            usuario: cuenta.usuario, raiz: raizPeticion, direccion: pedidoGrupo,
+            nombre: `${g.nombre} (todos los almacenes)`, ops: juntas.slice(0, 100),
+            conAlmacen: true, limite: 100,
+          }));
+        }
+
         const direccion = String(url.searchParams.get('direccion') || '').trim().toLowerCase();
         const { cuenta: nombre, espacio } = partirDireccion(direccion);
         let permitido = false;

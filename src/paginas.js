@@ -2174,6 +2174,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                 class="boton-suave px-3 py-1 text-xs">Carpetas (${almacenes.length})</button>
         <button type="button" role="tab" data-pestana="apps" data-grupo="${esc(g.nombre)}"
                 class="boton-suave px-3 py-1 text-xs">Apps (${(g.apps || []).length})</button>
+        <a class="boton-suave px-3 py-1 text-xs"
+           href="panel/registro?grupo=${encodeURIComponent(g.nombre)}">Registro</a>
       </div>
 
       <div data-panel="carpetas" data-grupo="${esc(g.nombre)}">
@@ -2217,7 +2219,10 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
               ${(a.conexiones || []).map((d) => `
               <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-borde px-2 py-1">
                 <span class="text-xs"><span class="mono">${esc(d.dispositivo || 'dispositivo sin nombre')}</span>
-                  <span class="text-tenue"> · ${esc(String(d.creado || '').slice(0, 10))}</span></span>
+                  <span class="text-tenue"> · ${esc(String(d.creado || '').slice(0, 10))}
+                    · ${d.aprobadoPor
+                      ? `conectada por <span class="mono">${esc(d.aprobadoPor)}</span>`
+                      : 'sin usuario anotado (autorizada antes de v0.65)'}</span></span>
                 ${(a.conexiones || []).length > 1 ? `<form method="post" action="panel/grupo/revocar" class="m-0">
                   <input type="hidden" name="grupo" value="${esc(g.nombre)}">
                   <input type="hidden" name="ids" value="${esc(d.id)}">
@@ -2348,7 +2353,9 @@ export { kb, esc };
  * Últimas operaciones de escritura de un almacén: quién, con qué app y sobre qué ruta.
  * Se guardan las 300 últimas; las de borrar van marcadas para verlas de un vistazo.
  */
-export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300 } = {}) {
+export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false } = {}) {
+  const extra = conAlmacen ? '<th class="pr-2">Almacén</th>' : '';
+  const celdaAlmacen = (o) => (conAlmacen ? `<td class="py-1 pr-2 text-xs mono">${esc(o.direccion || '')}</td>` : '');
   const colores = {
     borrar: 'text-peligro font-semibold', 'borrar carpeta': 'text-peligro font-semibold',
     'borrar almacén': 'text-peligro font-semibold', guardar: 'text-texto', importar: 'text-acento',
@@ -2359,12 +2366,13 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     return `
       <tr class="border-t border-borde">
         <td class="whitespace-nowrap py-1 pr-2 text-xs text-tenue">${esc(cuando)}</td>
+        ${celdaAlmacen(o)}
         <td class="py-1 pr-2 text-xs mono">${esc(quiEn)}</td>
         <td class="py-1 pr-2 text-xs">${esc(o.app || '')}</td>
         <td class="py-1 pr-2 text-xs ${colores[o.accion] || ''}">${esc(o.accion || '')}</td>
         <td class="py-1 text-xs mono break-all">${esc(o.ruta || '')}</td>
       </tr>`;
-  }).join('') : `<tr><td colspan="5" class="py-6 text-center text-sm text-tenue">
+  }).join('') : `<tr><td colspan="${conAlmacen ? 6 : 5}" class="py-6 text-center text-sm text-tenue">
       Todavía no hay operaciones anotadas en este almacén.</td></tr>`;
 
   return `
@@ -2382,7 +2390,7 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     <div class="mt-3 overflow-x-auto">
       <table class="w-full text-left">
         <thead><tr class="text-xs uppercase tracking-wide text-tenue">
-          <th class="pr-2">Cuándo</th><th class="pr-2">Quién</th><th class="pr-2">App</th>
+          <th class="pr-2">Cuándo</th>${extra}<th class="pr-2">Quién</th><th class="pr-2">App</th>
           <th class="pr-2">Acción</th><th>Ruta</th></tr></thead>
         <tbody>${filas}</tbody>
       </table>

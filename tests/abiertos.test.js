@@ -145,3 +145,29 @@ test('registro: se poda solo y se queda con lo último', async () => {
   assert.deepEqual(ops.map((o) => o.ruta), ['n/5.json', 'n/4.json', 'n/3.json']);
   await a.cerrar();
 });
+
+test('grupos: cada conexión dice con qué cuenta se autorizó y hay registro por grupo', async () => {
+  const a = await arrancar();
+  await a.almacen.setApertura('familia', 'casa', 'escritura');
+  const cookieO = await a.entrar('otro', 'tercera-clave');
+  const r = await a.post('/oauth/familia%2Bcasa', cookieO, {
+    scope: 'notas:rw', redirect: 'https://app.test/cb', app: 'https://app.test',
+    cliente: 'cli-otro', dispositivo: 'Móvil de otro',
+  });
+  const token = new URLSearchParams(new URL(r.headers.get('location')).hash.slice(1)).get('access_token');
+
+  const cookieH = await a.entrar('herme', 'contrasena-larga');
+  const html = await (await fetch(`${a.base}/panel/grupos`, { headers: { cookie: cookieH } })).text();
+  assert.match(html, /conectada por <span class="mono">otro<\/span>/, 'la vista de grupo dice quién autorizó');
+  assert.match(html, /panel\/registro\?grupo=familia/, 'y enlaza al registro del grupo');
+
+  // una escritura y el registro del grupo la enseña, con el almacén
+  await fetch(`${a.base}/storage/familia+casa/notas/x.json`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{"x":1}',
+  });
+  const reg = await (await fetch(`${a.base}/panel/registro?grupo=familia`, { headers: { cookie: cookieH } })).text();
+  assert.match(reg, /notas\/x\.json/);
+  assert.match(reg, /familia\+casa/, 'con la columna del almacén');
+  assert.match(reg, /<td[^>]*>otro<\/td>/, 'y quién lo hizo');
+  await a.cerrar();
+});

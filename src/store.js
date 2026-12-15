@@ -287,6 +287,7 @@ export class AlmacenMongo {
       apps: tokens.map((t) => ({
         id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
         dispositivo: t.dispositivo || '', creado: t.creado,
+        aprobadoPor: t.aprobadoPor || '',
       })),
       categorias: uso,
       totalBytes: bytes,
@@ -798,6 +799,7 @@ export class AlmacenMemoria {
       .map((t) => ({
         id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
         dispositivo: t.dispositivo || '', creado: t.creado,
+        aprobadoPor: t.aprobadoPor || '',
       }));
     return {
       usuario: direccion,
