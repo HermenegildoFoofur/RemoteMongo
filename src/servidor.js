@@ -1568,6 +1568,13 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
 
         const direccion = String(url.searchParams.get('direccion') || '').trim().toLowerCase();
+        if (!direccion && cuenta.rol === 'admin') {
+          const ops = await almacen.operacionesGlobales(100);
+          return respuesta(res, 200, registro({
+            usuario: cuenta.usuario, raiz: raizPeticion, direccion: '',
+            nombre: 'todos los almacenes', ops, conAlmacen: true, limite: 100,
+          }));
+        }
         const { cuenta: nombre, espacio } = partirDireccion(direccion);
         let permitido = false;
         if (nombre) {
@@ -2025,6 +2032,17 @@ if (camino === '/panel/app') {
 
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
+          if (camino === '/admin/borrar-usuario') {
+            const objetivo = String(datos.usuario || '').trim().toLowerCase();
+            if (!objetivo || objetivo === cuenta.usuario) {
+              return redirigir(res, ruta('/admin?aviso=propia'));
+            }
+            const suya = await almacen.usuario(objetivo);
+            if (!suya) return redirigir(res, ruta('/admin?aviso=noexiste'));
+            if (String(datos.confirmar || '') !== '1') return redirigir(res, ruta('/admin?aviso=confirma'));
+            await almacen.borrarUsuarioCompleto(objetivo);
+            return redirigir(res, ruta('/admin?aviso=borrado'));
+          }
           if (camino === '/admin/revocar') {
             const ids = String(datos.ids || datos.id || datos.token || '').split(',').map((x) => x.trim()).filter(Boolean);
             for (const id of ids) {

@@ -777,6 +777,8 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           <h1 class="text-2xl font-semibold">Administración</h1>
           <p class="mt-1 text-sm text-tenue">Esto es solo <strong>metadatos</strong>: apps conectadas y espacio
             ocupado. El contenido de las cuentas no se puede leer desde aquí.</p>
+          <a class="boton-suave mt-2 inline-block px-3 py-1 text-xs" href="panel/registro">
+            Registro de operaciones (todas las cuentas)</a>
         </div>
 
         <div v-if="error" class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -803,12 +805,16 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
               <div class="flex flex-wrap items-center gap-2">
                 <a class="boton-suave px-3 py-1 text-xs"
                    :href="'admin/exportar?usuario=' + encodeURIComponent(u.usuario)">⬇️ Exportar</a>
+                <a class="boton-suave px-3 py-1 text-xs"
+                   :href="'panel/registro?direccion=' + encodeURIComponent(u.usuario)">Registro</a>
               <form method="post" action="admin/estado" class="m-0">
                 <input type="hidden" name="usuario" :value="u.usuario">
                 <input type="hidden" name="activo" :value="u.activo === false ? '1' : '0'">
                 <button class="boton-suave px-3 py-1 text-xs">
                   {{ u.activo === false ? 'Activar' : 'Desactivar' }}</button>
               </form>
+              <button type="button" class="boton-peligro px-3 py-1 text-xs"
+                      @click="borrarUsuario(u.usuario)">Borrar cuenta</button>
               </div>
             </div>
 
@@ -1066,6 +1072,20 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           try {
             return new Date(fecha).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
           } catch { return ''; }
+        },
+        async borrarUsuario(nombre) {
+          if (!confirm('Se borrará la cuenta ' + nombre + ' con TODOS sus documentos, apps y conexiones. '
+            + 'No se puede deshacer. ¿Seguir?')) return;
+          const cuerpo = new URLSearchParams();
+          cuerpo.set('usuario', nombre);
+          cuerpo.set('confirmar', '1');
+          const r = await fetch('admin/borrar-usuario', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: cuerpo,
+          });
+          if (r.ok || r.redirected) location.reload();
+          else alert('No se pudo borrar la cuenta.');
         },
         async desconectarAdmin(ids, quien = 'la app') {
           if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
