@@ -157,6 +157,26 @@ export class AlmacenMongo {
     return { etag, tamano: buffer.length };
   }
 
+  /** Crear una carpeta (también vacía): queda anotada como marca, no como documento. */
+  async crearCarpeta(direccion, ruta) {
+    const { usuario: cuenta, espacio } = this.filtro(direccion);
+    const carpeta = String(ruta || '').replace(/^\/+|\/+$/g, '');
+    if (!carpeta || /(^|\/)\.\.(\/|$)/.test(carpeta)) return 'ruta';
+    const path = `${carpeta}/`;
+    const hay = await this.docs.findOne({ usuario: cuenta, espacio, carpeta: false,
+      path: { $regex: `^${escaparRegex(carpeta)}/` } });
+    if (hay) return 'existe';
+    const ya = await this.docs.findOne({ usuario: cuenta, espacio, carpeta: true, path });
+    if (ya) return 'existe';
+    const vacio = Buffer.alloc(0);
+    await this.docs.insertOne({
+      usuario: cuenta, espacio, path, carpeta: true, cuerpo: this.cifrador.cifrar(vacio),
+      tipo: 'application/octet-stream', etag: etagDe(vacio), tamano: 0,
+      fecha: new Date().toISOString(), cifrado: this.cifrador.activo,
+    });
+    return 'creada';
+  }
+
   async borrar(direccion, ruta, { ifMatch } = {}) {
     const actual = await this.docs.findOne({ ...this.filtro(direccion), path: normal(ruta), carpeta: false });
     if (!actual) return { falta: true };
@@ -175,8 +195,16 @@ export class AlmacenMongo {
       .project({ path: 1, etag: 1, tipo: 1, tamano: 1 })
       .toArray();
     if (!hijos.length) {
-      const sub = await this.docs.countDocuments({ ...base, path: { $regex: `^${escaparRegex(prefijo)}` }, carpeta: true });
-      return sub ? { items: {}, carpetas: {} } : null;
+      const marcas = await this.docs.find({ ...base, carpeta: true, path: { $regex: `^${escaparRegex(prefijo)}` } },
+        { projection: { path: 1 } }).toArray();
+      if (!marcas.length) return null;
+      const carpetas = {};
+      for (const m of marcas) {
+        const resto = m.path.slice(prefijo.length).replace(/\/+$/, '');
+        const [primero, ...demas] = resto.split('/');
+        if (primero && (demas.length || m.path.endsWith('/'))) carpetas[primero] = '';
+      }
+      return { items: {}, carpetas };
     }
     const items = {};
     const carpetas = {};
@@ -188,6 +216,13 @@ export class AlmacenMongo {
       } else {
         items[primero] = { ETag: h.etag, 'Content-Type': h.tipo, 'Content-Length': h.tamano };
       }
+    }
+    const marcas = await this.docs.find({ ...base, carpeta: true, path: { $regex: `^${escaparRegex(prefijo)}` } },
+      { projection: { path: 1 } }).toArray();
+    for (const m of marcas) {
+      const resto = m.path.slice(prefijo.length).replace(/\/+$/, '');
+      const [primero, ...demas] = resto.split('/');
+      if (primero && demas.length) carpetas[primero] = '';
     }
     return { items, carpetas };
   }
@@ -702,6 +737,24 @@ export class AlmacenMemoria {
     return { etag, tamano: buffer.length };
   }
 
+  async crearCarpeta(direccion, ruta) {
+    const { cuenta, espacio } = trocear(direccion);
+    const carpeta = String(ruta || '').replace(/^\/+|\/+$/g, '');
+    if (!carpeta || /(^|\/)\.\.(\/|$)/.test(carpeta)) return 'ruta';
+    const path = `${carpeta}/`;
+    for (const d of this.docs.values()) {
+      if (d.usuario !== cuenta || d.espacio !== espacio) continue;
+      if (d.carpeta && d.path === path) return 'existe';
+      if (!d.carpeta && d.path.startsWith(path)) return 'existe';
+    }
+    this.docs.set(this.clave(direccion, path), {
+      usuario: cuenta, espacio, path, carpeta: true, cuerpo: this.cifrador.cifrar(Buffer.alloc(0)),
+      tipo: 'application/octet-stream', etag: etagDe(Buffer.alloc(0)), tamano: 0,
+      fecha: new Date().toISOString(), cifrado: this.cifrador.activo,
+    });
+    return 'creada';
+  }
+
   async borrar(direccion, ruta, { ifMatch } = {}) {
     const k = this.clave(direccion, ruta);
     const actual = this.docs.get(k);
@@ -720,6 +773,12 @@ export class AlmacenMemoria {
     let alguno = false;
     for (const d of this.docs.values()) {
       if (d.usuario !== cuenta || d.espacio !== espacio || !d.path.startsWith(prefijo)) continue;
+      if (d.carpeta) {
+        const restoM = d.path.slice(prefijo.length).replace(/\/+$/, '');
+        const [pM, ...mM] = restoM.split('/');
+        if (pM && (mM.length || d.path.endsWith('/'))) { carpetas[pM] = ''; alguno = true; }
+        continue;
+      }
       alguno = true;
       const resto = d.path.slice(prefijo.length);
       const [primero, ...demas] = resto.split('/');

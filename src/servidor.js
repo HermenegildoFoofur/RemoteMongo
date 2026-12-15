@@ -1768,8 +1768,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             .filter((r) => r.startsWith(`${modulo}/`)).length;
           if (n || e === esp) almacenes.push({ espacio: e, docs: n, activo: e === esp });
         }
+        const delListado = await almacen.listar(dir, modulo);
+        const subcarpetas = Object.keys((delListado && delListado.carpetas) || {});
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion, grupo, almacenes,
+          subcarpetas, aviso: String(url.searchParams.get('aviso') || ''),
         }));
       }
 
@@ -1958,6 +1961,97 @@ if (camino === '/panel/app') {
         return redirigir(res, ruta(ver));
       }
 
+      /* Apertura común de las acciones de la vista de datos: dice el almacén y el permiso. */
+      async function destinoDeDatos(datos) {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return { error: 'sesion' };
+        const esp = String(datos.espacio || '').toLowerCase();
+        const grupo = String(datos.grupo || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return { error: 'acceso' };
+          if (suyo.permiso !== 'rw') return { error: 'lectura' };
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return { error: 'espacio' };
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
+        return { cuenta, esp, grupo, dir };
+      }
+      const volverADatos = (esp, grupo, carpeta, extra = {}) => {
+        const q = new URLSearchParams();
+        if (carpeta) q.set('folder', carpeta);
+        if (esp) q.set('espacio', esp);
+        if (grupo) q.set('grupo', grupo);
+        for (const [k, v] of Object.entries(extra)) q.set(k, v);
+        const cola = q.toString();
+        return `/panel/datos${cola ? '?' + cola : ''}`;
+      };
+      const nombreSimple = (nombre) => Boolean(nombre) && !/[/\\]/.test(nombre) && nombre !== '.' && nombre !== '..'
+        && !/\.\./.test(nombre) && nombre.length <= 120;
+
+      /* Crear un fichero vacío dentro de la carpeta en la que estás */
+      if (camino === '/panel/datos/nuevo' && req.method === 'POST') {
+        const datos = form(await leerCuerpo(req));
+        const d = await destinoDeDatos(datos);
+        if (d.error === 'sesion') return redirigir(res, ruta('/entrar'));
+        if (d.error === 'acceso') return json(res, 403, { error: 'no tienes acceso' });
+        if (d.error === 'lectura') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+        if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
+        const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
+        const nombre = String(datos.nombre || '').trim();
+        if (!carpeta) return redirigir(res, ruta('/panel'));
+        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        const rutaDoc = `${carpeta}/${nombre}`;
+        const tipo = String(datos.tipo || 'text/plain; charset=utf-8');
+        const r = await almacen.escribir(d.dir, rutaDoc, '', tipo);
+        if (r.conflicto === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' })));
+        await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'guardar', ruta: rutaDoc });
+        const q = new URLSearchParams({ ruta: rutaDoc });
+        if (d.esp) q.set('espacio', d.esp);
+        if (d.grupo) q.set('grupo', d.grupo);
+        return redirigir(res, ruta(`/panel/datos/ver?${q.toString()}`));
+      }
+
+      /* Crear una carpeta (aunque esté vacía) */
+      if (camino === '/panel/datos/carpeta' && req.method === 'POST') {
+        const datos = form(await leerCuerpo(req));
+        const d = await destinoDeDatos(datos);
+        if (d.error === 'sesion') return redirigir(res, ruta('/entrar'));
+        if (d.error === 'acceso') return json(res, 403, { error: 'no tienes acceso' });
+        if (d.error === 'lectura') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+        if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
+        const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
+        const nombre = String(datos.nombre || '').trim();
+        if (!carpeta) return redirigir(res, ruta('/panel'));
+        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        const r = await almacen.crearCarpeta(d.dir, `${carpeta}/${nombre}`);
+        if (r === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' })));
+        if (r !== 'creada') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'crear carpeta', ruta: `${carpeta}/${nombre}/` });
+        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'carpeta' })));
+      }
+
+      /* Borrar varios documentos elegidos de una vez */
+      if (camino === '/panel/datos/borrar-varios' && req.method === 'POST') {
+        const crudo = (await leerCuerpo(req)).toString('utf8');
+        const params = new URLSearchParams(crudo);
+        const d = await destinoDeDatos({ espacio: params.get('espacio'), grupo: params.get('grupo') });
+        if (d.error === 'sesion') return redirigir(res, ruta('/entrar'));
+        if (d.error === 'acceso') return json(res, 403, { error: 'no tienes acceso' });
+        if (d.error === 'lectura') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+        if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
+        const carpeta = String(params.get('carpeta') || '').trim().replace(/^\/+|\/+$/g, '');
+        const rutas = params.getAll('rutas').map((x) => String(x || '').trim().replace(/^\/+/, ''))
+          .filter((x) => x && !/(^|\/)\.\.(\/|$)/.test(x));
+        for (const rutaDoc of rutas) {
+          await almacen.borrar(d.dir, rutaDoc);
+          await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'borrar', ruta: rutaDoc });
+        }
+        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, rutas.length ? { aviso: 'borrados' } : {})));
+      }
+
       if (camino === '/panel/datos/guardar' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -2017,7 +2111,14 @@ if (camino === '/panel/app') {
           await almacen.borrar(dir, rutaDoc);
           await almacen.anotar({ direccion: dir, quien: cuenta.usuario, app: 'panel', accion: 'borrar', ruta: rutaDoc });
         }
-        return redirigir(res, ruta(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`));
+        /* Volver a la carpeta de la que salía el documento, no a una vista vacía. */
+        const carpetaDe = rutaDoc.includes('/') ? rutaDoc.split('/')[0] : '';
+        const q = new URLSearchParams();
+        if (carpetaDe) q.set('folder', carpetaDe);
+        if (esp) q.set('espacio', esp);
+        if (grupo) q.set('grupo', grupo);
+        const cola = q.toString();
+        return redirigir(res, ruta(`/panel/datos${cola ? '?' + cola : ''}`));
       }
 
       /* ----------------------------------------------------------- administración */

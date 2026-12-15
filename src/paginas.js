@@ -2036,14 +2036,14 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [] } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '' } = {}) {
   const carpeta = String(app.modulo || '');
   const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
   const volverCarpeta = `panel#carpeta-${encodeURIComponent(carpeta)}`;
   const verApps = `panel?vista=app`;
   const volverGrupo = grupo ? 'panel/grupos' : '';
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
-  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`;
+  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}`;
 
   return pagina(`${app.nombre || app.modulo} · ${espacio || 'por defecto'}`, `
     <div class="mb-4">
@@ -2066,10 +2066,50 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
          href="panel/app?app=${encodeURIComponent(app.modulo || '')}">
         ⇄ Mover o fusionar con otra carpeta</a>
     </div>
+    ${aviso ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
+      ${{ nombre: 'Ese nombre no vale (sin barras ni «..»).', existe: 'Ya existe algo con ese nombre.',
+        carpeta: 'Carpeta creada.', borrados: 'Documentos borrados.' }[aviso] || 'No se pudo hacer.'}</div>` : ''}
+    ${subcarpetas.length ? `<section class="caja mb-3">
+      <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Carpetas</h2>
+      <div class="flex flex-wrap gap-2">
+        ${subcarpetas.map((sub) => `<a class="pastilla mono" href="panel/datos?folder=${encodeURIComponent(`${carpeta}/${sub}`)}&espacio=${encodeURIComponent(espacio)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}">${esc(sub)}/</a>`).join('')}
+      </div>
+    </section>` : ''}
+    <section class="caja mb-3">
+      <div class="flex flex-wrap items-end gap-4">
+        <form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="grupo" value="${esc(grupo)}">
+          <input type="hidden" name="carpeta" value="${esc(carpeta)}">
+          <div>
+            <label class="etiqueta" for="nuevo-nombre">Nuevo fichero</label>
+            <input class="campo" id="nuevo-nombre" name="nombre" placeholder="nota.txt" required>
+          </div>
+          <button class="boton-suave px-3 py-1 text-xs">Crear</button>
+        </form>
+        <form method="post" action="panel/datos/carpeta" class="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="grupo" value="${esc(grupo)}">
+          <input type="hidden" name="carpeta" value="${esc(carpeta)}">
+          <div>
+            <label class="etiqueta" for="nueva-carpeta">Nueva carpeta</label>
+            <input class="campo" id="nueva-carpeta" name="nombre" placeholder="viajes" required>
+          </div>
+          <button class="boton-suave px-3 py-1 text-xs">Crear carpeta</button>
+        </form>
+      </div>
+      <p class="mt-1 text-xs text-tenue">El fichero se crea vacío y se abre para editarlo.</p>
+    </section>
+    ${docs.length ? `<div class="mb-2 flex flex-wrap items-center gap-3">
+      <label class="flex items-center gap-1 text-xs text-tenue">
+        <input type="checkbox" id="sel-todos"> Seleccionar todos</label>
+      <button type="button" id="borrar-sel" class="boton-peligro px-3 py-1 text-xs">Borrar seleccionados</button>
+    </div>` : ''}
     <ul class="caja divide-y divide-borde p-0">
       ${docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
         <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
           <div class="min-w-0">
+            <input type="checkbox" class="sel-doc mr-1 align-middle" value="${esc(d.path)}" aria-label="Seleccionar ${esc(d.path)}">
             <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}"
                title="${esc(d.path)}">${esc(d.path.slice(String(app.modulo || '').length + 1) || d.path)}</a>
             <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
@@ -2084,7 +2124,29 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
             </form>
           </div>
         </li>`).join('')}
-    </ul>`, {
+    </ul>
+    <script>
+    (function () {
+      var todos = document.getElementById('sel-todos');
+      var boton = document.getElementById('borrar-sel');
+      var casillas = function () { return document.querySelectorAll('.sel-doc'); };
+      if (todos) todos.addEventListener('change', function () {
+        casillas().forEach(function (c) { c.checked = todos.checked; });
+      });
+      if (boton) boton.addEventListener('click', function () {
+        var rutas = Array.prototype.filter.call(casillas(), function (c) { return c.checked; })
+          .map(function (c) { return c.value; });
+        if (!rutas.length) { alert('Marca algun fichero primero.'); return; }
+        if (!confirm('Se borraran ' + rutas.length + ' fichero' + (rutas.length === 1 ? '' : 's') + '. Seguro?')) return;
+        var f = document.createElement('form');
+        f.method = 'post'; f.action = 'panel/datos/borrar-varios';
+        var pon = function (n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); };
+        pon('espacio', ${JSON.stringify(espacio)}); pon('grupo', ${JSON.stringify(grupo)}); pon('carpeta', ${JSON.stringify(carpeta)});
+        rutas.forEach(function (r) { pon('rutas', r); });
+        document.body.appendChild(f); f.submit();
+      });
+    })();
+    </script>`, {
     raiz,
     nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
   });
@@ -2430,8 +2492,11 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
   }).join('') : `<tr><td colspan="${conAlmacen ? 7 : 6}" class="py-6 text-center text-sm text-tenue">
       ${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</td></tr>`;
 
-  return `
-  <section class="caja mt-4">
+  return pagina('Registro de operaciones', `
+  <div class="mb-4">
+    <a class="text-sm text-acento hover:underline" href="panel/grupos">← Almacenes compartidos</a>
+  </div>
+  <section class="caja">
     <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h2 class="font-semibold">Registro de operaciones</h2>
@@ -2454,5 +2519,8 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
         <tbody>${filas}</tbody>
       </table>
     </div>
-  </section>`;
+  </section>`, {
+    raiz,
+    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+  });
 }

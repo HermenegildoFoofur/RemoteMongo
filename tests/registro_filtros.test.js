@@ -37,6 +37,8 @@ const ver = async (a, qs) => {
 test('registro: ofrece los filtros de carpeta, app, conexión y quién', async () => {
   const a = await arrancar();
   const html = await ver(a, 'direccion=herme');
+  assert.match(html, /<!doctype html/, 'es una pagina entera, con estilos');
+  assert.match(html, /tailwind\.css/);
   assert.match(html, /name="carpeta"/);
   assert.match(html, /name="app"/);
   assert.match(html, /name="conexion"/);
