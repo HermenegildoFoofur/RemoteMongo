@@ -835,7 +835,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                     </div>
                   </div>
                   <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                          @click="desconectarAdmin(u.usuario, a.ids, a.nombre)">Desconectar</button>
+                          @click="desconectarAdmin(a.ids, a.nombre)">Desconectar</button>
                 </li>
               </ul>
               <p v-else class="text-xs text-tenue">Ninguna app conectada.</p>
