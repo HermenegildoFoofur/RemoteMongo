@@ -273,7 +273,10 @@ Con el proxy y la ruta de instalación de por medio, delante va lo de siempre:
 - GET y HEAD sin `Authorization` → 200 si existe, 404 si no.
 - PUT, DELETE o cualquier otra escritura sin token → 401.
 - Solo es pública la carpeta `public/` exacta: `publico/` o `public-2/` no se abren.
-- Para escribir ahí, la app pide el scope `public:rw` (o `public:r` si solo va a leer).
+- El scope de un módulo vale para su carpeta privada **y** para su pública, como dice el
+  protocolo: `quemo:rw` deja leer y escribir en `quemo/…` y en `public/quemo/…`.
+- `public:rw` (o `public:r`) vale para toda la carpeta pública, sea cual sea el módulo.
+- Los listados también son públicos: `…/public/` y `…/public/quemo/` se ven sin token.
 - Lo que se guarda en `public/` no se puede ocultar después: si dejas de querer que sea
   público, borra el documento o muévelo fuera de esa carpeta.
 

@@ -24,10 +24,16 @@ export const analizarScopes = (texto) =>
 
 /** Comprueba si unos scopes concedidos permiten leer/escribir un path concreto. */
 export function permite(scopes, ruta, { escribir = false } = {}) {
-  const primera = String(ruta || '').replace(/^\/+/, '').split('/')[0];
-  if (!primera) return false;
+  /* El protocolo remoteStorage dice que el scope de un módulo vale para su carpeta privada
+     y también para la pública: «quemo:rw» da acceso a /quemo/… y a /public/quemo/… .
+     En public/… también vale el scope «public», que cubre toda la carpeta pública. */
+  const partes = String(ruta || '').replace(/^\/+/, '').split('/');
+  if (!partes[0]) return false;
+  const categorias = partes[0] === 'public'
+    ? ['public', ...(partes[1] ? [partes[1]] : [])]
+    : [partes[0]];
   for (const s of scopes) {
-    if (s.comodin || s.categoria === primera) {
+    if (s.comodin || categorias.includes(s.categoria)) {
       if (escribir ? s.escritura : s.lectura) return true;
     }
   }

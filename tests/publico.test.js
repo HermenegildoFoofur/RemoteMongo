@@ -122,3 +122,66 @@ test('public: también en almacenes compartidos (grupo y grupo+almacén)', async
   assert.equal(ok.status, 200);
   await a.cerrar();
 });
+
+test('public: el scope del módulo cubre su carpeta privada y su pública', async () => {
+  const a = await arrancar();
+  const notas = await a.tokenPara('herme', 'notas:rw');
+  const cab = { Authorization: `Bearer ${notas}` };
+
+  // con notas:rw se escribe y se lee en public/notas/
+  const put = await fetch(`${a.base}/storage/herme/public/notas/a.json`, {
+    method: 'PUT', headers: { ...cab, 'Content-Type': 'application/json' }, body: '{"ok":1}',
+  });
+  assert.equal(put.status, 200, 'notas:rw escribe en public/notas/');
+  assert.equal((await fetch(`${a.base}/storage/herme/public/notas/a.json`, { headers: cab })).status, 200);
+
+  // y también en /notas/, como siempre
+  const priv = await fetch(`${a.base}/storage/herme/notas/b.json`, {
+    method: 'PUT', headers: { ...cab, 'Content-Type': 'application/json' }, body: '{"ok":2}',
+  });
+  assert.equal(priv.status, 200);
+
+  // no alcanza a escribir en otra categoría pública (leerla es libre para todos)
+  const otra = await fetch(`${a.base}/storage/herme/public/otra/c.json`, {
+    method: 'PUT', headers: { ...cab, 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(otra.status, 403);
+
+  // listar public/ es libre para cualquiera (también la raíz)
+  const raiz = await fetch(`${a.base}/storage/herme/public/`, { headers: cab });
+  assert.equal(raiz.status, 200);
+  // y public/notas/ también
+  const suya = await fetch(`${a.base}/storage/herme/public/notas/`, { headers: cab });
+  assert.equal(suya.status, 200);
+  const cuerpo = await suya.json();
+  assert.ok(cuerpo.items['a.json']);
+
+  // solo lectura no escribe en la pública
+  const lee = await a.tokenPara('herme', 'notas:r');
+  const noEscribe = await fetch(`${a.base}/storage/herme/public/notas/d.json`, {
+    method: 'PUT', headers: { Authorization: `Bearer ${lee}`, 'Content-Type': 'application/json' }, body: '{}',
+  });
+  assert.equal(noEscribe.status, 403);
+  await a.cerrar();
+});
+
+test('public: los listados de carpetas se ven sin token (raíz, subcarpeta y grupo)', async () => {
+  const a = await arrancar();
+  await a.almacen.escribir('herme', 'public/notas/a.json', '{"a":1}', 'application/json');
+  await a.almacen.escribir('herme', 'public/notas/b.json', '{"b":2}', 'application/json');
+  await a.almacen.escribir('familia+casa', 'public/avisos/x.json', '{"x":1}', 'application/json');
+
+  const raiz = await (await fetch(`${a.base}/storage/herme/public/`)).json();
+  assert.ok(raiz.folders && 'notas' in raiz.folders, 'la raíz de public/ enseña sus carpetas sin token');
+
+  const sub = await fetch(`${a.base}/storage/herme/public/notas/`);
+  assert.equal(sub.status, 200, 'la subcarpeta también se lista sin token');
+  const cuerpo = await sub.json();
+  assert.ok(cuerpo.items['a.json'] && cuerpo.items['b.json']);
+
+  const delGrupo = await fetch(`${a.base}/storage/familia%2Bcasa/public/`);
+  assert.equal(delGrupo.status, 200);
+  const datos = await delGrupo.json();
+  assert.ok(datos.folders && 'avisos' in datos.folders);
+  await a.cerrar();
+});
