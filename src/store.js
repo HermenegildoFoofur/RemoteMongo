@@ -29,6 +29,32 @@ const idToken = () => randomBytes(12).toString('hex');
 const trocear = (direccion) => partirDireccion(direccion);
 
 /** Grupos antiguos: miembros con permiso global y espacios como lista. */
+/** Permiso de una cuenta en un almacén de grupo.
+ *  - Miembro del grupo: lo de siempre (escritura o solo lectura).
+ *  - Cualquier otra cuenta del servidor: lo que diga la apertura del almacén
+ *    ('lectura' o 'escritura'); con 'nadie' (o sin valor) queda fuera.
+ *  Siempre hay que estar autenticado: esto solo dice qué puede hacer una cuenta
+ *  que ya ha entrado con su contraseña o paskey. */
+function permisoSegunAlmacen(g, espacio, usuario) {
+  if (!g) return null;
+  const usu = String(usuario || '').toLowerCase();
+  const almacen = (g.almacenes || {})[String(espacio || '').toLowerCase()];
+  if (!almacen) return null;
+  if ((g.miembros || []).includes(usu)) return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
+  if (almacen.abierto === 'escritura') return 'rw';
+  if (almacen.abierto === 'lectura') return 'r';
+  return null;
+}
+
+/* ¿Quién puede cambiar la apertura? El creador del grupo o el del almacén. */
+function puedeAbrir(g, espacio, usuario) {
+  if (!g) return false;
+  const usu = String(usuario || '').toLowerCase();
+  const almacen = (g.almacenes || {})[String(espacio || '').toLowerCase()];
+  if (!almacen) return false;
+  return g.creador === usu || almacen.creador === usu;
+}
+
 function normalizaGrupo(g) {
   if (!g) return g;
   const grupo = { ...g };
@@ -61,6 +87,7 @@ export class AlmacenMongo {
     this.recuperaciones = db.collection(COLECCIONES.recuperaciones);
     this.credenciales = db.collection('credenciales');
     this.grupos = db.collection('grupos');
+    this.ops = db.collection('operaciones');
   }
 
   /** Índices: el path es único por usuario y almacén; los listados van por prefijo. */
@@ -373,14 +400,54 @@ export class AlmacenMongo {
     await this.grupos.updateOne({ nombre: g.nombre }, { $set: { almacenes } });
     return true;
   }
-  async permisoEnAlmacen(nombre, espacio, usuario) {
+  /** Abrir un almacén de grupo a cualquier cuenta del servidor (o cerrarlo). */
+  async setApertura(nombre, espacio, abierto) {
     const g = await this.grupo(nombre);
-    if (!g) return null;
-    const usu = String(usuario).toLowerCase();
-    if (!g.miembros.includes(usu)) return null;
-    const almacen = g.almacenes[String(espacio || '').toLowerCase()];
-    if (!almacen) return null;
-    return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
+    const e = String(espacio || '').toLowerCase();
+    const val = ['lectura', 'escritura'].includes(abierto) ? abierto : 'nadie';
+    if (!g || !g.almacenes[e]) return false;
+    const almacenes = { ...g.almacenes, [e]: { ...g.almacenes[e], abierto: val } };
+    await this.grupos.updateOne({ nombre: trocear(nombre).cuenta },
+      { $set: { almacenes, espacios: Object.keys(almacenes).filter((x) => x) } });
+    return true;
+  }
+  /* --------------------------------------------------- registro de operaciones */
+  /** Anota una operación de escritura y poda: se guardan las últimas 300 por almacén. */
+  async anotar({ direccion, quien, app, accion, ruta, bytes = 0 }) {
+    const doc = {
+      fecha: new Date().toISOString(), direccion: String(direccion || '').toLowerCase(),
+      quien: String(quien || '').toLowerCase(), app: String(app || '').slice(0, 80),
+      accion: String(accion || '').slice(0, 20), ruta: String(ruta || '').slice(0, 400),
+      bytes: Number(bytes) || 0,
+    };
+    await this.ops.insertOne(doc);
+    await this.podarOperaciones(doc.direccion);
+    return doc;
+  }
+  async podarOperaciones(direccion, tope = 300) {
+    const n = await this.ops.countDocuments({ direccion });
+    if (n <= tope) return;
+    const viejas = await this.ops.find({ direccion }, { projection: { _id: 1 } })
+      .sort({ fecha: 1 }).limit(n - tope).toArray();
+    if (viejas.length) await this.ops.deleteMany({ _id: { $in: viejas.map((v) => v._id) } });
+  }
+  async operacionesDe(direccion, limite = 100) {
+    return this.ops.find({ direccion: String(direccion || '').toLowerCase() }, { projection: { _id: 0 } })
+      .sort({ fecha: -1 }).limit(limite).toArray();
+  }
+  /** Apunta quién usó un almacén abierto: las cuentas de este servidor que aprobaron apps. */
+  async usuariosDeAlmacen(nombre, espacio, miembros) {
+    const dir = String(espacio ? `${nombre}+${espacio}` : nombre).toLowerCase();
+    const tokens = await this.listarTokens(dir);
+    const deApps = [...new Set(tokens.map((t) => t.aprobadoPor).filter(Boolean))];
+    const fuera = deApps.filter((u) => !miembros.includes(u));
+    return { todos: deApps, ajenos: fuera };
+  }
+  async borrarOperaciones(direccion) {
+    await this.ops.deleteMany({ direccion: String(direccion || '').toLowerCase() });
+  }
+  async permisoEnAlmacen(nombre, espacio, usuario) {
+    return permisoSegunAlmacen(await this.grupo(nombre), espacio, usuario);
   }
   async borrarAlmacenGrupo(nombre, espacio) {
     const g = await this.grupo(nombre);
@@ -455,7 +522,7 @@ export class AlmacenMongo {
   }
 
   /* ----------------------------------------------------------------- tokens */
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor }) {
     const usu = String(usuario).toLowerCase();
     const nombreApp = app || 'app';
     /* Cada autorización estrena token y el anterior SIGUE VALIENDO: si se renovaba en el mismo
@@ -482,6 +549,7 @@ export class AlmacenMongo {
          sin estos dos campos el panel no podía enseñar ni renombrar nada */
       etiqueta: etiqueta || '', dispositivo: String(dispositivo || '').trim(),
       cliente: String(cliente || '').trim(),
+      aprobadoPor: String(aprobadoPor || '').trim(),
     });
     return id;
   }
@@ -570,6 +638,7 @@ export class AlmacenMemoria {
     this.recuperaciones = new Map();
     this.credenciales = new Map();
     this.grupos = new Map();
+    this.ops = [];
   }
 
   static async preparar(cifrador = null) { return new AlmacenMemoria(cifrador); }
@@ -857,14 +926,54 @@ export class AlmacenMemoria {
     g.almacenes = { ...normal.almacenes, [e]: { creador: normal.almacenes[e].creador, escritura: lista } };
     return true;
   }
+  async setApertura(nombre, espacio, abierto) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    const e = String(espacio || '').toLowerCase();
+    const val = ['lectura', 'escritura'].includes(abierto) ? abierto : 'nadie';
+    const normal = g ? normalizaGrupo(g) : null;
+    if (!normal || !normal.almacenes[e]) return false;
+    g.almacenes = { ...normal.almacenes, [e]: { ...normal.almacenes[e], abierto: val } };
+    g.espacios = Object.keys(g.almacenes).filter((x) => x);
+    return true;
+  }
+  async anotar({ direccion, quien, app, accion, ruta, bytes = 0 }) {
+    const doc = {
+      fecha: new Date().toISOString(), direccion: String(direccion || '').toLowerCase(),
+      quien: String(quien || '').toLowerCase(), app: String(app || '').slice(0, 80),
+      accion: String(accion || '').slice(0, 20), ruta: String(ruta || '').slice(0, 400),
+      bytes: Number(bytes) || 0,
+    };
+    this.ops.push(doc);
+    const deEsta = this.ops.filter((o) => o.direccion === doc.direccion);
+    if (deEsta.length > 300) {
+      const sobran = new Set(deEsta.slice(0, deEsta.length - 300));
+      this.ops = this.ops.filter((o) => !sobran.has(o));
+    }
+    return doc;
+  }
+  async podarOperaciones(direccion, tope = 300) {
+    const deEsta = this.ops.filter((o) => o.direccion === String(direccion || '').toLowerCase());
+    if (deEsta.length > tope) {
+      const sobran = new Set(deEsta.slice(0, deEsta.length - tope));
+      this.ops = this.ops.filter((o) => !sobran.has(o));
+    }
+  }
+  async operacionesDe(direccion, limite = 100) {
+    return this.ops.filter((o) => o.direccion === String(direccion || '').toLowerCase())
+      .slice(-limite).reverse();
+  }
+  async usuariosDeAlmacen(nombre, espacio, miembros) {
+    const dir = String(espacio ? `${nombre}+${espacio}` : nombre).toLowerCase();
+    const tokens = await this.listarTokens(dir);
+    const deApps = [...new Set(tokens.map((t) => t.aprobadoPor).filter(Boolean))];
+    return { todos: deApps, ajenos: deApps.filter((u) => !miembros.includes(u)) };
+  }
+  async borrarOperaciones(direccion) {
+    const d = String(direccion || '').toLowerCase();
+    this.ops = this.ops.filter((o) => o.direccion !== d);
+  }
   async permisoEnAlmacen(nombre, espacio, usuario) {
-    const g = await this.grupo(nombre);
-    if (!g) return null;
-    const usu = String(usuario).toLowerCase();
-    if (!g.miembros.includes(usu)) return null;
-    const almacen = g.almacenes[String(espacio || '').toLowerCase()];
-    if (!almacen) return null;
-    return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
+    return permisoSegunAlmacen(await this.grupo(nombre), espacio, usuario);
   }
   async borrarAlmacenGrupo(nombre, espacio) {
     const g = this.grupos.get(trocear(nombre).cuenta);
@@ -897,7 +1006,7 @@ export class AlmacenMemoria {
     this.grupos.delete(n);
   }
 
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor }) {
     /* El mismo navegador reconectando la misma app reemplaza su conexión anterior. */
     const quien = String(cliente || '').trim();
     for (const [k, t] of this.tokens.entries()) {
@@ -908,6 +1017,9 @@ export class AlmacenMemoria {
     this.tokens.set(id, {
       id, huella: huellaToken(token), usuario: String(usuario).toLowerCase(), scope, app: app || 'app',
       etiqueta: etiqueta || '', dispositivo: dispositivo || '', cliente: String(cliente || '').trim(),
+      /* quién entró en la pantalla de permisos y dijo que sí: en un almacén abierto es
+         la única forma de saber qué persona hay detrás de cada app */
+      aprobadoPor: String(aprobadoPor || '').trim(),
       creado: new Date().toISOString(), caduca: caduca || null,
     });
     return id;

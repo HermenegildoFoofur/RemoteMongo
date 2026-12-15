@@ -2079,6 +2079,11 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       const direccion = espacio ? `${g.nombre}+${espacio}@${g.dominio}` : `${g.nombre}@${g.dominio}`;
       const mio = datos.creador === usuario;
       const escriben = datos.escritura || [];
+      const abierto = datos.abierto || 'nadie';
+      const dirCorta = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+      const usan = (datos.usuarios && datos.usuarios.todos) || [];
+      const etiquetaApertura = abierto === 'escritura' ? 'cualquiera puede leer y escribir'
+        : abierto === 'lectura' ? 'cualquiera puede leer' : 'solo miembros del grupo';
       return `
       <li class="py-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -2094,6 +2099,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
           <div class="flex flex-wrap items-center gap-1">
             <a class="boton-suave px-2 py-0.5 text-xs"
                href="panel/carpetas?espacio=${encodeURIComponent(espacio)}&grupo=${encodeURIComponent(g.nombre)}">Ver carpetas</a>
+            <a class="boton-suave px-2 py-0.5 text-xs"
+               href="panel/registro?direccion=${encodeURIComponent(dirCorta)}">Registro</a>
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
               onsubmit="return confirm('Se borrará este almacén del grupo y sus datos. ¿Seguro?')">
               <input type="hidden" name="grupo" value="${esc(g.nombre)}">
@@ -2101,6 +2108,25 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
               <button class="boton-peligro px-2 py-0.5 text-xs"${espacio ? '' : ' disabled title="El almacén de por defecto no se borra"'}>Borrar</button>
             </form>` : ''}
           </div>
+        </div>
+        <div class="mt-2 rounded-lg border border-borde bg-superficie-2 px-3 py-2">
+          ${mio ? `<form method="post" action="panel/grupo/abierto" class="m-0 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+            <input type="hidden" name="espacio" value="${esc(espacio)}">
+            <label class="text-xs text-tenue">Quién puede entrar:</label>
+            <select name="abierto" class="campo px-2 py-1 text-xs">
+              <option value="nadie"${abierto === 'nadie' ? ' selected' : ''}>Solo miembros del grupo</option>
+              <option value="lectura"${abierto === 'lectura' ? ' selected' : ''}>Cualquier cuenta: solo leer</option>
+              <option value="escritura"${abierto === 'escritura' ? ' selected' : ''}>Cualquier cuenta: leer y escribir</option>
+            </select>
+            <button class="boton-suave px-2 py-0.5 text-xs">Guardar</button>
+          </form>
+          <p class="mt-1 text-xs text-tenue">«Cualquier cuenta» es cualquiera de este servidor, y tiene que
+            entrar con su contraseña o passkey para autorizar la app. Aquí verás quién la ha autorizado.</p>`
+          : `<p class="text-xs text-tenue">Quién puede entrar: <strong>${esc(etiquetaApertura)}</strong></p>`}
+          <p class="mt-1 text-xs text-tenue">Usado por:
+            ${usan.length ? usan.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ')
+              : '<span class="text-tenue">nadie de momento (ninguna app autorizada por una cuenta)</span>'}</p>
         </div>
         ${mio ? `<details class="mt-2">
           <summary class="cursor-pointer text-xs text-acento">Quién puede escribir aquí</summary>
@@ -2316,3 +2342,50 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
 }
 
 export { kb, esc };
+
+/* ------------------------------------------------------ registro de operaciones */
+/**
+ * Últimas operaciones de escritura de un almacén: quién, con qué app y sobre qué ruta.
+ * Se guardan las 300 últimas; las de borrar van marcadas para verlas de un vistazo.
+ */
+export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300 } = {}) {
+  const colores = {
+    borrar: 'text-peligro font-semibold', 'borrar carpeta': 'text-peligro font-semibold',
+    'borrar almacén': 'text-peligro font-semibold', guardar: 'text-texto', importar: 'text-acento',
+  };
+  const filas = ops.length ? ops.map((o) => {
+    const cuando = String(o.fecha || '').replace('T', ' ').slice(0, 19);
+    const quiEn = o.quien || (o.app === 'panel' ? usuario : '—');
+    return `
+      <tr class="border-t border-borde">
+        <td class="whitespace-nowrap py-1 pr-2 text-xs text-tenue">${esc(cuando)}</td>
+        <td class="py-1 pr-2 text-xs mono">${esc(quiEn)}</td>
+        <td class="py-1 pr-2 text-xs">${esc(o.app || '')}</td>
+        <td class="py-1 pr-2 text-xs ${colores[o.accion] || ''}">${esc(o.accion || '')}</td>
+        <td class="py-1 text-xs mono break-all">${esc(o.ruta || '')}</td>
+      </tr>`;
+  }).join('') : `<tr><td colspan="5" class="py-6 text-center text-sm text-tenue">
+      Todavía no hay operaciones anotadas en este almacén.</td></tr>`;
+
+  return `
+  <section class="caja mt-4">
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h2 class="font-semibold">Registro de operaciones</h2>
+        <p class="text-sm text-tenue"><span class="mono">${esc(nombre || direccion)}</span>
+          · las ${limite} últimas escrituras y borrados</p>
+      </div>
+      <a class="boton-suave px-2 py-0.5 text-xs" href="panel/grupos">Volver a grupos</a>
+    </div>
+    <p class="mt-1 text-xs text-tenue">«Quién» es la cuenta que autorizó la app (o la que hizo la operación
+      desde el panel). Las de borrar salen en rojo.</p>
+    <div class="mt-3 overflow-x-auto">
+      <table class="w-full text-left">
+        <thead><tr class="text-xs uppercase tracking-wide text-tenue">
+          <th class="pr-2">Cuándo</th><th class="pr-2">Quién</th><th class="pr-2">App</th>
+          <th class="pr-2">Acción</th><th>Ruta</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table>
+    </div>
+  </section>`;
+}
