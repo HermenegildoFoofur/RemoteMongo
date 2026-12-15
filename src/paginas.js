@@ -945,7 +945,9 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                         class="flex flex-wrap items-center justify-between gap-2 rounded border border-borde px-2 py-1">
                       <span class="text-xs">
                         <span class="mono">{{ d.dispositivo || 'dispositivo sin nombre' }}</span>
-                        <span class="text-tenue"> · {{ cuando(d.creado) }}</span>
+                        <span class="text-tenue"> · {{ cuando(d.creado) }}
+                          <template v-if="d.aprobadoPor"> · conectada por <span class="mono">{{ d.aprobadoPor }}</span></template>
+                          <template v-else> · sin usuario anotado (autorizada antes de v0.65)</template></span>
                       </span>
                       <button v-if="a.n > 1" type="button" class="boton-suave px-2 py-0.5 text-xs"
                               @click="desconectarAdmin([d.id], d.dispositivo || 'este dispositivo')">

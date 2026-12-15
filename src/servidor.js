@@ -1393,18 +1393,14 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const almacenes = [];
         for (const e of nombres) {
           const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
-          const documentos = [];
-          for (const d of await almacen.todoDe(dir)) {
-            const modulo = String(d.path).split('/')[0];
-            if (modulos.length && !modulos.includes(modulo)) continue;
-            const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
-            const bytes = Buffer.from(d.contenido, 'base64');
-            documentos.push({
-              ruta: d.path, tipo: d.tipo, fecha: d.fecha,
-              contenido: texto ? bytes.toString('utf8') : { base64: d.contenido },
-            });
+          /* Se salta lo que no se descifre (documentos de otra clave) en vez de fallar entero. */
+          const copia = await documentosParaCopiaConAviso(almacen, dir);
+          const vale = (d) => !modulos.length || modulos.includes(String(d.ruta).split('/')[0]);
+          const documentos = copia.documentos.filter(vale);
+          const ilegibles = copia.ilegibles.filter((r) => vale({ ruta: r }));
+          if (documentos.length || ilegibles.length) {
+            almacenes.push({ almacen: dir, documentos, ...(ilegibles.length ? { ilegibles } : {}) });
           }
-          if (documentos.length) almacenes.push({ almacen: dir, documentos });
         }
         const nombre = (pedida || 'todo').replace(/[^a-z0-9._-]+/gi, '-').toLowerCase();
         const cuerpo = JSON.stringify({
@@ -2136,7 +2132,7 @@ export function configDeInstalacion(instalacion, { cifrador = null, cifrado = fa
 }
 
 /** Los documentos de un almacén, listos para la copia (en claro y en texto o base64). */
-async function documentosParaCopia(almacen, dir) {
+async function documentosParaCopiaConAviso(almacen, dir) {
   const aDocumento = (d) => {
     const texto = /^(text\/|application\/(json|javascript|xml|ld\+json))/i.test(d.tipo || '');
     const bytes = Buffer.from(d.contenido, 'base64');
@@ -2146,24 +2142,30 @@ async function documentosParaCopia(almacen, dir) {
     };
   };
   try {
-    return (await almacen.todoDe(dir)).map(aDocumento);
+    return { documentos: (await almacen.todoDe(dir)).map(aDocumento), ilegibles: [] };
   } catch {
     /* Algún documento no se descifra con la clave de este servidor (pasa al mover la base
-       sin su state/). Se copian los que sí y se omiten los demás, sin tumbar la copia. */
-    const salida = [];
+       sin su state/ o al cambiar de clave). Se copian los que sí y se dicen los que no. */
+    const documentos = [];
+    const ilegibles = [];
     for (const d of await almacen.listadoDe(dir).catch(() => [])) {
       try {
         const doc = await almacen.leer(dir, d.path);
         if (!doc) continue;
         const cuerpo = Buffer.isBuffer(doc.cuerpo) ? doc.cuerpo : Buffer.from(doc.cuerpo);
-        salida.push(aDocumento({
+        documentos.push(aDocumento({
           path: d.path, tipo: doc.tipo || d.tipo, fecha: doc.fecha || d.fecha,
           contenido: cuerpo.toString('base64'),
         }));
-      } catch { /* ilegible: se omite */ }
+      } catch { ilegibles.push(d.path); }
     }
-    return salida;
+    return { documentos, ilegibles };
   }
+}
+
+/** Los documentos de un almacén en claro, saltándose los que no se descifren. */
+async function documentosParaCopia(almacen, dir) {
+  return (await documentosParaCopiaConAviso(almacen, dir)).documentos;
 }
 
 /** La copia completa de una cuenta: sus almacenes y los de grupo a los que tiene acceso. */
@@ -2171,16 +2173,18 @@ async function exportacionDe({ almacen, cuenta, servidor }) {
   const almacenes = [];
   for (const e of ['', ...(cuenta.espacios || [])]) {
     const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
-    almacenes.push({ almacen: dir, documentos: await documentosParaCopia(almacen, dir) });
+    const { documentos, ilegibles } = await documentosParaCopiaConAviso(almacen, dir);
+    almacenes.push({ almacen: dir, documentos, ...(ilegibles.length ? { ilegibles } : {}) });
   }
   for (const g of await almacen.gruposDe(cuenta.usuario)) {
     for (const espacio of Object.keys(g.almacenes || {})) {
       const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
       const permiso = await almacen.permisoEnAlmacen(g.nombre, espacio, cuenta.usuario);
       if (!permiso) continue;
+      const { documentos, ilegibles } = await documentosParaCopiaConAviso(almacen, dir);
       almacenes.push({
         almacen: dir, grupo: g.nombre, soloLectura: permiso !== 'rw',
-        documentos: await documentosParaCopia(almacen, dir),
+        documentos, ...(ilegibles.length ? { ilegibles } : {}),
       });
     }
   }
