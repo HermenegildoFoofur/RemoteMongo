@@ -892,17 +892,25 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const usuario = decodeURIComponent(barra === -1 ? resto : resto.slice(0, barra)).toLowerCase();
         const ruta = normal(barra === -1 ? '' : resto.slice(barra + 1), camino.endsWith('/'));
 
-        const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1];
-        const datosToken = token ? await almacen.token(token) : null;
-        if (!datosToken) {
-          return json(res, 401, { error: 'falta el token' });
-        }
-        if (datosToken.usuario !== usuario) return json(res, 403, { error: 'el token no es de esa cuenta' });
+        /* /public: se lee sin token; escribir sigue pidiendo token con permiso.
+           Vale para cuentas, almacenes propios y almacenes de grupo (grupo o grupo+almacén). */
+        const enPublico = ruta === 'public' || ruta.startsWith('public/');
+        const lecturaLibre = enPublico && (req.method === 'GET' || req.method === 'HEAD');
 
-        const scopes = analizarScopes(datosToken.scope);
-        const escribir = req.method === 'PUT' || req.method === 'DELETE';
-        if (req.method !== 'HEAD' && !permite(scopes, ruta, { escribir })) {
-          return json(res, 403, { error: 'el permiso no alcanza a esa carpeta' });
+        const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1];
+        let datosToken = null;
+        if (!lecturaLibre) {
+          datosToken = token ? await almacen.token(token) : null;
+          if (!datosToken) {
+            return json(res, 401, { error: 'falta el token' });
+          }
+          if (datosToken.usuario !== usuario) return json(res, 403, { error: 'el token no es de esa cuenta' });
+
+          const scopes = analizarScopes(datosToken.scope);
+          const escribir = req.method === 'PUT' || req.method === 'DELETE';
+          if (req.method !== 'HEAD' && !permite(scopes, ruta, { escribir })) {
+            return json(res, 403, { error: 'el permiso no alcanza a esa carpeta' });
+          }
         }
 
         const esCarpeta = camino.endsWith('/') || ruta === '';
@@ -949,7 +957,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             return res.end();
           }
           await almacen.anotar({
-            direccion: usuario, quien: datosToken.aprobadoPor || '', app: datosToken.etiqueta || datosToken.app || 'app',
+            direccion: usuario, quien: (datosToken && datosToken.aprobadoPor) || '',
+            app: (datosToken && (datosToken.etiqueta || datosToken.app)) || 'app',
             accion: 'guardar', ruta, bytes: cuerpo.length,
           });
           res.writeHead(200, { ...CABECERAS_CORS, ETag: r.etag, 'Content-Length': 0 });
@@ -961,7 +970,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           if (r.falta) return json(res, 404, { error: 'no existe' });
           if (r.conflicto) return json(res, 412, { error: 'el ETag no cuadra' });
           await almacen.anotar({
-            direccion: usuario, quien: datosToken.aprobadoPor || '', app: datosToken.etiqueta || datosToken.app || 'app',
+            direccion: usuario, quien: (datosToken && datosToken.aprobadoPor) || '',
+            app: (datosToken && (datosToken.etiqueta || datosToken.app)) || 'app',
             accion: 'borrar', ruta,
           });
           res.writeHead(200, CABECERAS_CORS);

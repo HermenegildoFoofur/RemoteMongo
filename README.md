@@ -249,6 +249,34 @@ Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como
   almacén no abre el otro ni con `*:rw`.
 - Apps, conexiones y datos, **por almacén**; se crean y se borran desde `/panel`.
 
+## Carpeta pública: `public/`
+
+Cada cuenta y cada almacén compartido tienen su carpeta `public/`, que se puede **leer sin
+token**. El resto del almacén sigue pidiendo permiso como siempre. Escribir en `public/` sí
+necesita token, con un permiso que llegue a esa carpeta.
+
+```text
+https://tudominio/storage/<cuenta>/public/           ← listado, sin token
+https://tudominio/storage/<cuenta>/public/aviso.txt   ← documento, sin token
+```
+
+En almacenes compartidos la dirección es la del almacén:
+
+```text
+https://tudominio/storage/<grupo>/public/
+https://tudominio/storage/<grupo>+<almacen>/public/
+```
+
+Con el proxy y la ruta de instalación de por medio, delante va lo de siempre:
+`https://tudominio/remotemongo/storage/<cuenta>/public/`.
+
+- GET y HEAD sin `Authorization` → 200 si existe, 404 si no.
+- PUT, DELETE o cualquier otra escritura sin token → 401.
+- Solo es pública la carpeta `public/` exacta: `publico/` o `public-2/` no se abren.
+- Para escribir ahí, la app pide el scope `public:rw` (o `public:r` si solo va a leer).
+- Lo que se guarda en `public/` no se puede ocultar después: si dejas de querer que sea
+  público, borra el documento o muévelo fuera de esa carpeta.
+
 ## Almacenes compartidos
 
 Además de las cuentas, un grupo es **otra dirección** del servidor: `familia@midominio.net`. Sirve
