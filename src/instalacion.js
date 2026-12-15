@@ -106,6 +106,9 @@ export function claveDeCifrado(datos = null) {
   if (datos && datos.claveCifrado) return datos.claveCifrado;
   const nueva = nuevaClave();
   guardarAjustes({ claveCifrado: nueva });
+  /* Se marca para que /salud lo diga: si esto pasa en cada arranque, el estado
+     (o la variable RM_CLAVE_CIFRADO) no se está conservando. */
+  if (datos) datos.claveNueva = true;
   return nueva;
 }
 

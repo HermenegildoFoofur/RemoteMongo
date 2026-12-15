@@ -1001,6 +1001,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           cifrado: Boolean(ajustes.cifrado), dominio: ajustes.dominio || null,
           clave: huella,
           claveDe: process.env.RM_CLAVE_CIFRADO ? 'entorno' : 'estado',
+          claveNueva: Boolean(ajustes.claveNueva),
           arrancado: ARRANQUE,
         });
       }
@@ -2373,6 +2374,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 
   const config = configDeInstalacion(instalacion, { cifrador });
   if (instalacion.claveHuella) config.claveHuella = instalacion.claveHuella;
+  if (instalacion.claveNueva) config.claveNueva = true;
 
   const servidor = crearServidor({ almacen, config, conectarMongo });
   servidor.listen(config.puerto, '0.0.0.0', () => {
