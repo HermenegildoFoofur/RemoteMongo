@@ -2026,7 +2026,11 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
           <a class="mono break-all font-medium text-acento hover:underline" href="${enlace(c)}">${esc(c.carpeta)}</a>
           <p class="mt-1 text-xs text-tenue">${c.documentos} documento${c.documentos === 1 ? '' : 's'} · ${kb(c.bytes)}</p>
         </div>
-        <a class="boton-suave px-3 py-1 text-xs" href="${enlace(c)}">Ver datos</a>
+        <span class="flex flex-wrap items-center gap-1">
+          <a class="boton-suave px-3 py-1 text-xs" href="${enlace(c)}">Ver datos</a>
+          <a class="boton-suave px-3 py-1 text-xs"
+             href="panel/registro?${grupo ? `grupo=${encodeURIComponent(grupo)}&espacio=${encodeURIComponent(espacio)}` : `direccion=${encodeURIComponent(espacio ? `${usuario}+${espacio}` : usuario)}`}&carpeta=${encodeURIComponent(c.carpeta)}">Registro</a>
+        </span>
       </li>`).join('')}
     </ul>` : '<div class="caja mt-4 text-sm text-tenue">Este almacén todavía no tiene carpetas.</div>'}
   `);
@@ -2249,6 +2253,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                   <input type="hidden" name="grupo" value="${esc(g.nombre)}">
                   <input type="hidden" name="ids" value="${esc(d.id)}">
                   <button class="boton-suave px-2 py-0.5 text-xs">Quitar</button></form>` : ''}
+                <a class="text-xs text-acento underline"
+                   href="panel/registro?grupo=${encodeURIComponent(g.nombre)}&conexion=${encodeURIComponent(d.id)}">Registro</a>
               </li>`).join('')}
             </ul>
           </li>`).join('')}
@@ -2375,27 +2381,54 @@ export { kb, esc };
  * Últimas operaciones de escritura de un almacén: quién, con qué app y sobre qué ruta.
  * Se guardan las 300 últimas; las de borrar van marcadas para verlas de un vistazo.
  */
-export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false } = {}) {
+export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false, filtros = {}, opciones = {}, base = {} } = {}) {
   const extra = conAlmacen ? '<th class="pr-2">Almacén</th>' : '';
   const celdaAlmacen = (o) => (conAlmacen ? `<td class="py-1 pr-2 text-xs mono">${esc(o.direccion || '')}</td>` : '');
   const colores = {
     borrar: 'text-peligro font-semibold', 'borrar carpeta': 'text-peligro font-semibold',
     'borrar almacén': 'text-peligro font-semibold', guardar: 'text-texto', importar: 'text-acento',
   };
+  const hayFiltro = Object.values(filtros).some(Boolean);
+  const conBase = (mas = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries({ ...base, ...mas })) if (v) p.set(k, v);
+    return `panel/registro?${p.toString()}`;
+  };
+  const sel = (campo, etiqueta, actual, lista) => `
+    <label class="flex flex-col gap-1 text-xs text-tenue">${etiqueta}
+      <select name="${campo}" class="campo px-2 py-1 text-xs">
+        <option value="">Cualquiera</option>
+        ${lista.map((o) => `<option value="${esc(o.valor)}"${o.valor === actual ? ' selected' : ''}>${esc(o.texto)}</option>`).join('')}
+      </select>
+    </label>`;
+  const formFiltros = `
+    <form method="get" action="panel/registro" class="mt-3 flex flex-wrap items-end gap-2">
+      ${Object.entries(base).filter(([, v]) => v).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('')}
+      ${sel('carpeta', 'Carpeta', filtros.carpeta || '', (opciones.carpetas || []).map((c) => ({ valor: c, texto: c })))}
+      ${sel('app', 'App', filtros.app || '', (opciones.apps || []).map((a) => ({ valor: a, texto: a })))}
+      ${sel('conexion', 'Conexión', filtros.conexion || '', (opciones.conexiones || []).map((c) => ({ valor: c.id, texto: c.texto })))}
+      ${sel('quien', 'Quién', filtros.quien || '', (opciones.quienes || []).map((u) => ({ valor: u, texto: u })))}
+      <button class="boton-suave px-3 py-1 text-xs">Filtrar</button>
+      ${hayFiltro ? `<a class="text-xs text-acento underline" href="${esc(conBase())}">Quitar filtros</a>` : ''}
+    </form>`;
   const filas = ops.length ? ops.map((o) => {
     const cuando = String(o.fecha || '').replace('T', ' ').slice(0, 19);
     const quiEn = o.quien || (o.app === 'panel' ? usuario : '—');
+    const conexion = o.dispositivo || o.conexion
+      ? `<td class="py-1 pr-2 text-xs text-tenue">${esc(o.dispositivo || '')}${o.dispositivo ? ` · ${esc(o.conexion || '')}` : esc(o.conexion || '')}</td>`
+      : '';
     return `
       <tr class="border-t border-borde">
         <td class="whitespace-nowrap py-1 pr-2 text-xs text-tenue">${esc(cuando)}</td>
         ${celdaAlmacen(o)}
         <td class="py-1 pr-2 text-xs mono">${esc(quiEn)}</td>
         <td class="py-1 pr-2 text-xs">${esc(o.app || '')}</td>
+        ${conexion}
         <td class="py-1 pr-2 text-xs ${colores[o.accion] || ''}">${esc(o.accion || '')}</td>
         <td class="py-1 text-xs mono break-all">${esc(o.ruta || '')}</td>
       </tr>`;
-  }).join('') : `<tr><td colspan="${conAlmacen ? 6 : 5}" class="py-6 text-center text-sm text-tenue">
-      Todavía no hay operaciones anotadas en este almacén.</td></tr>`;
+  }).join('') : `<tr><td colspan="${conAlmacen ? 7 : 6}" class="py-6 text-center text-sm text-tenue">
+      ${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</td></tr>`;
 
   return `
   <section class="caja mt-4">
@@ -2403,17 +2436,21 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
       <div>
         <h2 class="font-semibold">Registro de operaciones</h2>
         <p class="text-sm text-tenue"><span class="mono">${esc(nombre || direccion)}</span>
-          · las ${limite} últimas escrituras y borrados</p>
+          · las ${limite} últimas escrituras y borrados${hayFiltro ? ' (filtrado)' : ''}</p>
       </div>
-      <a class="boton-suave px-2 py-0.5 text-xs" href="panel/grupos">Volver a grupos</a>
+      <div class="flex flex-wrap gap-1">
+        <a class="boton-suave px-2 py-0.5 text-xs" href="${esc(conBase())}">Ver todo</a>
+        <a class="boton-suave px-2 py-0.5 text-xs" href="panel/grupos">Volver a grupos</a>
+      </div>
     </div>
     <p class="mt-1 text-xs text-tenue">«Quién» es la cuenta que autorizó la app (o la que hizo la operación
-      desde el panel). Las de borrar salen en rojo.</p>
+      desde el panel). Las de borrar salen en rojo. Se guardan las 300 últimas por almacén.</p>
+    ${formFiltros}
     <div class="mt-3 overflow-x-auto">
       <table class="w-full text-left">
         <thead><tr class="text-xs uppercase tracking-wide text-tenue">
           <th class="pr-2">Cuándo</th>${extra}<th class="pr-2">Quién</th><th class="pr-2">App</th>
-          <th class="pr-2">Acción</th><th>Ruta</th></tr></thead>
+          <th class="pr-2">Conexión</th><th class="pr-2">Acción</th><th>Ruta</th></tr></thead>
         <tbody>${filas}</tbody>
       </table>
     </div>

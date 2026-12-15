@@ -432,12 +432,14 @@ export class AlmacenMongo {
   }
   /* --------------------------------------------------- registro de operaciones */
   /** Anota una operación de escritura y poda: se guardan las últimas 300 por almacén. */
-  async anotar({ direccion, quien, app, accion, ruta, bytes = 0 }) {
+  async anotar({ direccion, quien, app, accion, ruta, bytes = 0, dispositivo = '', conexion = '' }) {
     const doc = {
       fecha: new Date().toISOString(), direccion: String(direccion || '').toLowerCase(),
       quien: String(quien || '').toLowerCase(), app: String(app || '').slice(0, 80),
       accion: String(accion || '').slice(0, 20), ruta: String(ruta || '').slice(0, 400),
       bytes: Number(bytes) || 0,
+      dispositivo: String(dispositivo || '').slice(0, 80),
+      conexion: String(conexion || '').slice(0, 60),
     };
     await this.ops.insertOne(doc);
     await this.podarOperaciones(doc.direccion);
@@ -978,12 +980,14 @@ export class AlmacenMemoria {
     g.espacios = Object.keys(g.almacenes).filter((x) => x);
     return true;
   }
-  async anotar({ direccion, quien, app, accion, ruta, bytes = 0 }) {
+  async anotar({ direccion, quien, app, accion, ruta, bytes = 0, dispositivo = '', conexion = '' }) {
     const doc = {
       fecha: new Date().toISOString(), direccion: String(direccion || '').toLowerCase(),
       quien: String(quien || '').toLowerCase(), app: String(app || '').slice(0, 80),
       accion: String(accion || '').slice(0, 20), ruta: String(ruta || '').slice(0, 400),
       bytes: Number(bytes) || 0,
+      dispositivo: String(dispositivo || '').slice(0, 80),
+      conexion: String(conexion || '').slice(0, 60),
     };
     this.ops.push(doc);
     const deEsta = this.ops.filter((o) => o.direccion === doc.direccion);

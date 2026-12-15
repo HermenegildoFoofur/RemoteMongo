@@ -963,6 +963,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             direccion: usuario, quien: (datosToken && datosToken.aprobadoPor) || '',
             app: (datosToken && (datosToken.etiqueta || datosToken.app)) || 'app',
             accion: 'guardar', ruta, bytes: cuerpo.length,
+            dispositivo: (datosToken && datosToken.dispositivo) || '',
+            conexion: (datosToken && datosToken.id) || '',
           });
           res.writeHead(200, { ...CABECERAS_CORS, ETag: r.etag, 'Content-Length': 0 });
           return res.end();
@@ -976,6 +978,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             direccion: usuario, quien: (datosToken && datosToken.aprobadoPor) || '',
             app: (datosToken && (datosToken.etiqueta || datosToken.app)) || 'app',
             accion: 'borrar', ruta,
+            dispositivo: (datosToken && datosToken.dispositivo) || '',
+            conexion: (datosToken && datosToken.id) || '',
           });
           res.writeHead(200, CABECERAS_CORS);
           return res.end();
@@ -1547,51 +1551,81 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
 
-        /* Por grupo: junta lo de todos sus almacenes y se lo enseña al creador. */
         const pedidoGrupo = String(url.searchParams.get('grupo') || '').trim().toLowerCase();
+        const direccion = String(url.searchParams.get('direccion') || '').trim().toLowerCase();
+        let nombreMostrar = '';
+        let base = {};
+        let conAlmacen = false;
+        let todas = [];
+
         if (pedidoGrupo) {
+          /* Por grupo: lo de todos sus almacenes, para el creador (o administración). */
           const g = await almacen.grupo(pedidoGrupo);
           if (!g) return redirigir(res, ruta('/panel/grupos'));
           if (g.creador !== cuenta.usuario && cuenta.rol !== 'admin') return redirigir(res, ruta('/panel/grupos'));
-          const juntas = [];
           for (const espacio of Object.keys(g.almacenes || {})) {
             const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
-            const suyas = await almacen.operacionesDe(dir, 100);
-            juntas.push(...suyas.map((o) => ({ ...o, direccion: dir })));
+            const suyas = await almacen.operacionesDe(dir, 300);
+            todas.push(...suyas.map((o) => ({ ...o, direccion: dir })));
           }
-          juntas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
-          return respuesta(res, 200, registro({
-            usuario: cuenta.usuario, raiz: raizPeticion, direccion: pedidoGrupo,
-            nombre: `${g.nombre} (todos los almacenes)`, ops: juntas.slice(0, 100),
-            conAlmacen: true, limite: 100,
-          }));
+          const soloAlmacen = String(url.searchParams.get('espacio') || '').toLowerCase();
+          if (soloAlmacen) todas = todas.filter((o) => o.direccion === `${g.nombre}+${soloAlmacen}`);
+          nombreMostrar = soloAlmacen ? `${g.nombre}+${soloAlmacen}` : `${g.nombre} (todos los almacenes)`;
+          base = soloAlmacen ? { grupo: g.nombre, espacio: soloAlmacen } : { grupo: g.nombre };
+          conAlmacen = true;
+        } else if (direccion) {
+          const { cuenta: nombre, espacio } = partirDireccion(direccion);
+          let permitido = false;
+          if (nombre) {
+            const usu = await almacen.usuario(nombre);
+            if (usu) permitido = cuenta.usuario === nombre || cuenta.rol === 'admin';
+            else {
+              const g = await almacen.grupo(nombre);
+              const alm = g && (g.almacenes || {})[espacio];
+              permitido = Boolean(g && (g.creador === cuenta.usuario || (alm && alm.creador === cuenta.usuario)
+                || cuenta.rol === 'admin'));
+            }
+          }
+          if (!permitido) return redirigir(res, ruta('/panel/grupos'));
+          todas = await almacen.operacionesDe(direccion, 300);
+          nombreMostrar = direccion;
+          base = { direccion };
+        } else if (cuenta.rol === 'admin') {
+          todas = await almacen.operacionesGlobales(300);
+          nombreMostrar = 'todos los almacenes';
+          conAlmacen = true;
+        } else {
+          return redirigir(res, ruta('/panel/grupos'));
         }
 
-        const direccion = String(url.searchParams.get('direccion') || '').trim().toLowerCase();
-        if (!direccion && cuenta.rol === 'admin') {
-          const ops = await almacen.operacionesGlobales(100);
-          return respuesta(res, 200, registro({
-            usuario: cuenta.usuario, raiz: raizPeticion, direccion: '',
-            nombre: 'todos los almacenes', ops, conAlmacen: true, limite: 100,
-          }));
-        }
-        const { cuenta: nombre, espacio } = partirDireccion(direccion);
-        let permitido = false;
-        if (nombre) {
-          const usu = await almacen.usuario(nombre);
-          if (usu) {
-            permitido = cuenta.usuario === nombre || cuenta.rol === 'admin';
-          } else {
-            const g = await almacen.grupo(nombre);
-            const alm = g && (g.almacenes || {})[espacio];
-            permitido = Boolean(g && (g.creador === cuenta.usuario || (alm && alm.creador === cuenta.usuario)
-              || cuenta.rol === 'admin'));
-          }
-        }
-        if (!permitido) return redirigir(res, ruta('/panel/grupos'));
-        const ops = nombre ? await almacen.operacionesDe(direccion, 100) : [];
+        todas.sort((x, y) => String(y.fecha).localeCompare(String(x.fecha)));
+
+        /* Filtros: carpeta (el módulo, la primera parte de la ruta), app, conexión y quién. */
+        const filtros = {
+          carpeta: String(url.searchParams.get('carpeta') || '').trim(),
+          app: String(url.searchParams.get('app') || '').trim(),
+          conexion: String(url.searchParams.get('conexion') || '').trim(),
+          quien: String(url.searchParams.get('quien') || '').trim().toLowerCase(),
+        };
+        const carpetaDe = (o) => String(o.ruta || '').split('/')[0];
+        const etiquetaConexion = (o) => `${o.dispositivo || 'dispositivo sin nombre'} · ${o.app || 'app'}${o.quien ? ` · ${o.quien}` : ''}`;
+        const opciones = {
+          carpetas: [...new Set(todas.map(carpetaDe).filter(Boolean))].sort(),
+          apps: [...new Set(todas.map((o) => o.app).filter(Boolean))].sort(),
+          conexiones: [...new Map(todas.filter((o) => o.conexion)
+            .map((o) => [o.conexion, etiquetaConexion(o)])).entries()]
+            .map(([id, texto]) => ({ id, texto })),
+          quienes: [...new Set(todas.map((o) => o.quien).filter(Boolean))].sort(),
+        };
+        const ops = todas.filter((o) => (!filtros.carpeta || carpetaDe(o) === filtros.carpeta)
+          && (!filtros.app || o.app === filtros.app)
+          && (!filtros.conexion || o.conexion === filtros.conexion)
+          && (!filtros.quien || o.quien === filtros.quien));
+
         return respuesta(res, 200, registro({
-          usuario: cuenta.usuario, raiz: raizPeticion, direccion, nombre: direccion, ops, limite: 100,
+          usuario: cuenta.usuario, raiz: raizPeticion, direccion: direccion || pedidoGrupo || '',
+          nombre: nombreMostrar, ops: ops.slice(0, 100), conAlmacen, limite: 100,
+          filtros, opciones, base,
         }));
       }
 
