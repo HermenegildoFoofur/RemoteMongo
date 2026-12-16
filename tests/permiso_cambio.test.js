@@ -105,3 +105,34 @@ test('permiso: en un grupo, la cuenta propia del miembro es la buena', async () 
   assert.doesNotMatch(html, /no es la cuenta de este permiso/, 'no le dice que está en la sesión equivocada');
   await a.cerrar();
 });
+
+test('permiso: un almacén compartido sin sesión pide usuario y contraseña', async () => {
+  const a = await arrancar();
+  await a.almacen.crearGrupo({ nombre: 'familia', creador: 'herme' });
+  const r = await fetch(`${a.base}/oauth/familia?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test&state=abc&code_challenge=xyz&code_challenge_method=S256`);
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /name="miembro"/, 'pide el usuario del miembro');
+  assert.match(html, /Tu usuario/);
+  assert.match(html, /name="clave"/, 'y la contraseña');
+  assert.match(html, /required[^>]*id="miembro"|id="miembro"[^>]*required/, 'el usuario es obligatorio');
+
+  const post = await fetch(`${a.base}/oauth/familia`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ scope: 'notas:rw', redirect: 'https://app.test/cb', app: 'https://app.test',
+      cliente: 'cli-1', dispositivo: 'Móvil', miembro: 'herme', clave: 'contrasena-larga' }),
+  });
+  assert.equal(post.status, 302, 'con usuario y contraseña buenos, aprueba');
+  const loc = post.headers.get('location') || '';
+  assert.match(loc, /access_token=/, 'y entrega el token');
+  await a.cerrar();
+});
+
+test('permiso: una cuenta normal no pide el campo usuario', async () => {
+  const a = await arrancar();
+  const r = await fetch(`${a.base}/oauth/herme?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test`);
+  const html = await r.text();
+  assert.doesNotMatch(html, /name="miembro"/);
+  await a.cerrar();
+});

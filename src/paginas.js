@@ -1183,7 +1183,15 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
               : `<p class="mt-1 text-xs text-tenue">La app está conectada a <span class="mono">${esc(usuario)}${dominio ? '@' + esc(dominio) : ''}</span>.
                   Si entras con otra cuenta, tendrás que poner <strong>la dirección de esa otra cuenta</strong>
                   en la aplicación: este permiso no sirve para ella.</p>`}
-          </div>` : `<div>
+          </div>` : `${esGrupo ? `<div>
+            <label class="etiqueta" for="miembro">Tu usuario</label>
+            <input class="campo font-mono" id="miembro" name="miembro" required
+                   autocomplete="username" autocapitalize="none" spellcheck="false"
+                   placeholder="tu-usuario">
+            <p class="ayuda">Es un almacén compartido: hace falta saber qué cuenta aprueba.
+              Tiene que ser miembro del grupo <strong>${esc(esGrupo)}</strong> o una cuenta con permiso en este almacén.</p>
+          </div>` : ''}
+          <div>
             <label class="etiqueta" for="clave">Tu contraseña</label>
             <input class="campo" id="clave" type="password" name="clave" autocomplete="current-password">
             <p class="ayuda">O aprueba con la huella, sin escribir nada.</p>
