@@ -91,3 +91,24 @@ test('datos: borrar uno y borrar varios vuelven a la carpeta', async () => {
   assert.ok(ops.filter((o) => o.accion === 'borrar').length >= 3, 'quedan anotados los borrados');
   await a.cerrar();
 });
+
+test('datos: borrar un documento de un almacén compartido manda el grupo y vuelve ahí', async () => {
+  const a = await arrancar();
+  await a.almacen.crearGrupo({ nombre: 'familia', creador: 'herme' });
+  await a.almacen.crearAlmacenGrupo('familia', 'casa', 'herme');
+  await a.almacen.escribir('familia+casa', 'quemo/compartido.json', '{"x":1}', 'application/json');
+
+  const html = await (await fetch(`${a.base}/panel/datos?folder=quemo&grupo=familia&espacio=casa`,
+    { headers: { cookie: a.cookie } })).text();
+  assert.match(html, /action="panel\/datos\/borrar"[\s\S]{0,300}name="grupo" value="familia"/,
+    'el formulario de borrar lleva el grupo');
+
+  const r = await a.post('/panel/datos/borrar', { espacio: 'casa', grupo: 'familia', ruta: 'quemo/compartido.json' });
+  assert.equal(r.status, 302);
+  const loc = r.headers.get('location') || '';
+  assert.match(loc, /folder=quemo/, 'vuelve a la carpeta');
+  assert.match(loc, /grupo=familia/, 'y al grupo, no al almacén propio');
+  assert.equal(await a.almacen.leer('familia+casa', 'quemo/compartido.json'), null, 'se borra de verdad');
+  assert.equal(await a.almacen.leer('herme', 'quemo/compartido.json'), null);
+  await a.cerrar();
+});

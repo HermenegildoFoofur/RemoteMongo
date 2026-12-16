@@ -2119,6 +2119,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
             <form method="post" action="panel/datos/borrar" class="m-0"
                   onsubmit="return confirm('Se borrará ${esc(d.path)}. ¿Seguro?')">
               <input type="hidden" name="espacio" value="${esc(espacio)}">
+              <input type="hidden" name="grupo" value="${esc(grupo)}">
               <input type="hidden" name="ruta" value="${esc(d.path)}">
               <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
             </form>
