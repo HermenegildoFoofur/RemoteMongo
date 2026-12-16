@@ -403,7 +403,7 @@ const fecha = (s) => String(s || '').slice(0, 10);
 /** Panel: las carpetas primero; dentro, sus almacenes y (secundario) las apps que las usan. */
 export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
   const nav = `${rol === 'admin' ? '<a class="text-acento" href="/admin">Administración</a>' : ''}
-    <a class="text-acento" href="/panel/passkeys">Passkeys</a>
+    <a class="text-acento" href="/panel/passkeys">Seguridad</a>
     <a class="text-acento" href="/salir">Salir</a>`;
   return pagina('Mi panel', `
     ${VUE}
@@ -1693,13 +1693,13 @@ const JS_PASSKEYS = `
 
 /** Página del panel con las passkeys de la cuenta. */
 export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '', tieneClave = false } = {}) {
-  return pagina('Passkeys', `
+  return pagina('Seguridad de la cuenta', `
     <div class="mx-auto max-w-2xl">
       <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 class="text-2xl font-semibold">Passkeys</h1>
-          <p class="mt-1 text-sm text-tenue">Entra sin escribir la contraseña, con la huella, la cara o el PIN
-            del dispositivo. Cada passkey queda atada a este servidor; la contraseña sigue funcionando.</p>
+          <h1 class="text-2xl font-semibold">Seguridad de la cuenta</h1>
+          <p class="mt-1 text-sm text-tenue">Cómo entras en este servidor: passkeys (huella, cara o PIN del
+            dispositivo), contraseña y recordatorio de contraseña.</p>
         </div>
         <a class="boton-suave text-xs" href="panel">← Mi panel</a>
       </div>
@@ -1709,7 +1709,9 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
 
       <section class="caja">
         <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">
-          Registradas (${credenciales.length})</h2>
+          Passkeys registradas (${credenciales.length})</h2>
+        <p class="mb-3 text-sm text-tenue">Entra sin escribir la contraseña: con la huella, la cara o el PIN del
+          dispositivo. Cada passkey queda atada a este servidor y la contraseña sigue funcionando.</p>
         ${credenciales.length ? `<ul class="divide-y divide-borde">
           ${credenciales.map((c) => `
             <li class="flex flex-wrap items-center justify-between gap-2 py-2">
