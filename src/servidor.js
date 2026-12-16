@@ -1215,7 +1215,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             apps: agruparApps(apps), totalBytes: total, espacios,
             cuota: u.cuota != null ? Number(u.cuota) : ajustes.cuotaBase,
             cuotaPropia: u.cuota != null,
-            correo: u.correo || '',
           });
         }
         /* Almacenes compartidos: quién es quién y cuánto ocupan. */
@@ -1275,20 +1274,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return respuesta(res, 200, paginaPasskeys({
           raiz: raizPeticion,
           credenciales: await almacen.credencialesDe(cuenta.usuario),
-          correo: (suya && suya.correo) || '',
           pista: (suya && suya.pista) || '',
           aviso: codigo === 'creada' ? 'Passkey añadida. Ya puedes entrar con ella.'
             : codigo === 'borrada' ? 'Passkey borrada.'
-              : codigo === 'correo' ? 'Correo de recuperación guardado.'
-                : codigo === 'correo-quitado' ? 'Correo de recuperación quitado.'
-                  : codigo === 'pista' ? 'Recordatorio de contraseña guardado.'
-                    : codigo === 'pista-quitada' ? 'Recordatorio de contraseña quitado.' : '',
-          error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.'
-            : codigo === 'correo' ? 'Ese correo no parece válido.' : '',
+              : codigo === 'pista' ? 'Recordatorio de contraseña guardado.'
+                : codigo === 'pista-quitada' ? 'Recordatorio de contraseña quitado.' : '',
+          error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.' : '',
         }));
       }
 
-      /* Correo de recuperación (opcional): se guarda en la cuenta; vacío lo quita. */
+      /* Recordatorio de contraseña (opcional): se guarda en la cuenta; vacío lo quita. */
       if (camino === '/panel/pista' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -1296,18 +1291,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         const pista = String(datos.pista || '').trim().slice(0, 200);
         await almacen.guardarPista(cuenta.usuario, pista);
         return redirigir(res, ruta(`/panel/passkeys?aviso=${pista ? 'pista' : 'pista-quitada'}`));
-      }
-
-      if (camino === '/panel/correo' && req.method === 'POST') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const datos = form(await leerCuerpo(req));
-        const correo = String(datos.correo || '').trim();
-        if (correo && (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(correo) || correo.length > 254)) {
-          return redirigir(res, ruta('/panel/passkeys?aviso=correo'));
-        }
-        await almacen.guardarCorreo(cuenta.usuario, correo);
-        return redirigir(res, ruta(`/panel/passkeys?aviso=${correo ? 'correo' : 'correo-quitado'}`));
       }
 
       if (camino === '/panel/passkeys/opciones') {
@@ -2299,7 +2282,6 @@ if (camino === '/panel/app') {
             apps: agruparApps(m.apps), totalBytes: m.totalBytes,
             cuota: u.cuota != null ? Number(u.cuota) : ajustes.cuotaBase,
             cuotaPropia: u.cuota != null,
-            correo: u.correo || '',
           });
         }
         return respuesta(res, 200, panelAdmin({ raiz: raizPeticion,

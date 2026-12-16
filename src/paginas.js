@@ -801,7 +801,6 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                   <span class="pastilla" :class="u.activo === false ? 'pastilla-mal' : 'pastilla-bien'">
                     {{ u.activo === false ? 'desactivada' : 'activa' }}</span>
                 </h2>
-                <p v-if="u.correo" class="mt-1 text-xs text-tenue">Correo: <span class="mono">{{ u.correo }}</span></p>
                 <p class="mt-1 text-xs text-tenue">
                   {{ u.apps.length }} {{ u.apps.length === 1 ? 'app' : 'apps' }} ·
                   {{ kb(u.totalBytes) }} de {{ kb(u.cuota) }}
@@ -1693,7 +1692,7 @@ const JS_PASSKEYS = `
 `;
 
 /** Página del panel con las passkeys de la cuenta. */
-export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', correo = '', pista = '' } = {}) {
+export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '' } = {}) {
   return pagina('Passkeys', `
     <div class="mx-auto max-w-2xl">
       <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -1734,28 +1733,6 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           </div>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
         </div>
-      </section>
-
-      ${correo ? '' : `<div class="mt-4 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2 text-sm text-acento">
-        Recomendable: añade un correo de recuperación. Si pierdes la contraseña y también la passkey,
-        es lo que te permite pedir ayuda para volver a entrar.</div>`}
-      <section class="caja mt-4">
-        <h2 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Correo de recuperación</h2>
-        <p class="text-sm text-tenue">Opcional, pero recomendable.<br>
-          <span class="text-xs">Ahora mismo se guarda en tu cuenta y lo ve administración para poder ayudarte;
-          el envío automático de correos todavía no está conectado.</span></p>
-        <form method="post" action="panel/correo" class="mt-3 flex flex-wrap items-end gap-2">
-          <div class="min-w-[14rem] flex-1">
-            <label class="etiqueta" for="correo">Tu correo</label>
-            <input class="campo" id="correo" type="email" name="correo" value="${esc(correo)}"
-                   placeholder="tu@ejemplo.org" maxlength="254" autocomplete="email">
-          </div>
-          <button class="boton-suave px-3 py-1 text-xs">Guardar correo</button>
-        </form>
-        ${correo ? `<form method="post" action="panel/correo" class="m-0 mt-2">
-          <input type="hidden" name="correo" value="">
-          <button class="boton-peligro px-3 py-1 text-xs">Quitar correo</button>
-        </form>` : ''}
       </section>
 
       <section class="caja mt-4">

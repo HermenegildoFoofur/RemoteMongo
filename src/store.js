@@ -381,14 +381,6 @@ export class AlmacenMongo {
     );
     return r.matchedCount > 0;
   }
-  /** Correo de recuperación (opcional). Vacío = quitarlo. */
-  async guardarCorreo(usuario, correo) {
-    const r = await this.usuarios.updateOne(
-      { usuario: trocear(usuario).cuenta },
-      { $set: { correo: String(correo || '').trim() } },
-    );
-    return r.matchedCount > 0;
-  }
   /** Recordatorio de contraseña (opcional). Vacío = quitarlo. */
   async guardarPista(usuario, pista) {
     const r = await this.usuarios.updateOne(
@@ -944,12 +936,6 @@ export class AlmacenMemoria {
     const u = this.usuarios.get(trocear(usuario).cuenta);
     if (!u) return false;
     u.hash = hash; u.sal = sal;
-    return true;
-  }
-  async guardarCorreo(usuario, correo) {
-    const u = this.usuarios.get(trocear(usuario).cuenta);
-    if (!u) return false;
-    u.correo = String(correo || '').trim();
     return true;
   }
   async guardarPista(usuario, pista) {
