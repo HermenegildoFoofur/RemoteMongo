@@ -81,3 +81,47 @@ test('clave: una cuenta creada con passkey puede añadir contraseña', async () 
   assert.match(despues, /Cambiar contraseña/);
   await a.cerrar();
 });
+
+test('clave: con la sesión abierta se puede poner una nueva sin saber la actual (enlace de 15 min)', async () => {
+  const a = await arrancar();
+  const r = await a.entrar('herme', 'contrasena-larga');
+  const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+
+  const html = await (await fetch(`${a.base}/panel/passkeys`, { headers: { cookie } })).text();
+  assert.match(html, /No me acuerdo de la actual/);
+  assert.match(html, /action="panel\/clave\/enlace"/);
+
+  const enlace = await fetch(`${a.base}/panel/clave/enlace`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie },
+  });
+  assert.equal(enlace.status, 302);
+  const loc = enlace.headers.get('location') || '';
+  assert.match(loc, /\/recuperar\?t=/);
+  const token = new URL(loc, a.base).searchParams.get('t');
+  assert.ok(token);
+
+  // la pantalla de nueva contraseña se abre con ese enlace
+  const form = await fetch(`${a.base}/recuperar?t=${token}`);
+  assert.equal(form.status, 200);
+  assert.match(await form.text(), /Nueva contraseña/);
+
+  // guardar la nueva
+  const guardar = await fetch(`${a.base}/recuperar`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ t: token, clave: 'olvidada-nueva-1', clave2: 'olvidada-nueva-1' }),
+  });
+  assert.equal(guardar.status, 302);
+  assert.match(guardar.headers.get('location') || '', /entrar\?aviso=/);
+  assert.equal((await a.entrar('herme', 'olvidada-nueva-1')).status, 302, 'entra con la nueva');
+
+  // el enlace ya no vale
+  const repetido = await fetch(`${a.base}/recuperar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ t: token, clave: 'otra-clave-99', clave2: 'otra-clave-99' }),
+  });
+  assert.equal(repetido.status, 400);
+  await a.cerrar();
+});

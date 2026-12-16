@@ -1290,6 +1290,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
 
       /* Recordatorio de contraseña (opcional): se guarda en la cuenta; vacío lo quita. */
       /* Cambiar la contraseña o añadirla (cuenta creada solo con passkey). */
+      /* «No me acuerdo de la actual»: con la sesión abierta se genera un enlace de un solo uso
+         (15 minutos) que lleva a la pantalla de poner una contraseña nueva sin saber la vieja. */
+      if (camino === '/panel/clave/enlace' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const enlace = randomBytes(24).toString('hex');
+        await almacen.guardarRecuperacion({ token: enlace, usuario: cuenta.usuario, caduca: Date.now() + 15 * 60 * 1000 });
+        return redirigir(res, ruta(`/recuperar?t=${enlace}`));
+      }
+
       if (camino === '/panel/clave' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));

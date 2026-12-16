@@ -1756,6 +1756,11 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           </div>
           <button class="boton-suave px-3 py-1 text-xs">${tieneClave ? 'Cambiar contraseña' : 'Añadir contraseña'}</button>
         </form>
+        ${tieneClave ? `<form method="post" action="panel/clave/enlace" class="m-0 mt-3 border-t border-borde pt-3">
+          <button class="boton-suave px-3 py-1 text-xs">No me acuerdo de la actual: poner una nueva con un enlace</button>
+          <p class="ayuda">Te lleva a una pantalla para escribir la nueva sin saber la de ahora.
+            El enlace sirve una sola vez y caduca en 15 minutos.</p>
+        </form>` : ''}
       </section>
 
       <section class="caja mt-4">
