@@ -1142,12 +1142,19 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 /* ------------------------------------------------------------- permiso OAuth */
 export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '' }) {
   const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
+  /* «adela+casa» = cuenta adela, almacén casa: la cabecera y el campo van con la cuenta. */
+  const usuarioBase = String(usuario || '').split('+')[0];
+  const almacenDe = String(espacio || '') || (String(usuario || '').includes('+') ? String(usuario).split('+')[1] : '');
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
       <div class="caja">
         <h1 class="text-xl font-semibold">Permiso para ${esc(app)}</h1>
         <p class="mt-1 text-sm text-tenue">La aplicación quiere acceder a tu cuenta
-          <strong class="text-texto">${esc(usuario)}</strong> en:</p>
+          <strong class="text-texto">${esc(usuarioBase)}</strong>${almacenDe && !esGrupo ? ` · almacén <span class="mono">${esc(almacenDe)}</span>` : ''} en:</p>
+        ${almacenDe && !almacenNuevo ? `<div class="mt-3 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm text-tenue">
+          El permiso vale <strong class="text-texto">solo para el almacén <span class="mono">${esc(almacenDe)}</span></strong>${esGrupo ? ` del grupo <strong>${esc(esGrupo)}</strong> y las personas que tengan acceso a él` : ' de tu cuenta'}:
+          el resto ${esGrupo ? 'del grupo' : 'de tu cuenta'} no se toca.
+        </div>` : ''}
         ${almacenNuevo ? `<div class="mt-3 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2 text-sm text-acento">
           El almacén <span class="mono">${esc(espacio)}</span> todavía no existe: si permites, se crea ahora
           y queda vacío, aparte del resto.</div>` : ''}
@@ -1190,7 +1197,12 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
                    placeholder="tu-usuario">
             <p class="ayuda">Es un almacén compartido: hace falta saber qué cuenta aprueba.
               Tiene que ser miembro del grupo <strong>${esc(esGrupo)}</strong> o una cuenta con permiso en este almacén.</p>
-          </div>` : ''}
+          </div>` : `<div>
+            <label class="etiqueta" for="usuario-fijo">Usuario</label>
+            <input class="campo font-mono opacity-70" id="usuario-fijo"
+                   value="${esc(usuarioBase)}${dominio ? '@' + esc(dominio) : ''}" readonly aria-readonly="true" tabindex="-1">
+            <p class="ayuda">La app está conectada a esta cuenta: no hay que escribirla.</p>
+          </div>`}
           <div>
             <label class="etiqueta" for="clave">Tu contraseña</label>
             <input class="campo" id="clave" type="password" name="clave" autocomplete="current-password">

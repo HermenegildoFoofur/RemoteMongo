@@ -59,6 +59,8 @@ test('permiso: sin sesión no hay enlace de cambiar, pero sí contraseña', asyn
   const html = await (await permiso(a.base, '')).text();
   assert.doesNotMatch(html, /cambiar de cuenta/);
   assert.match(html, /name="clave"/);
+  assert.match(html, /id="usuario-fijo"\s+value="herme@datos\.test"/, 'el usuario sale relleno');
+  assert.match(html, /readonly/, 'y sin poder editarlo');
   await a.cerrar();
 });
 
@@ -134,5 +136,60 @@ test('permiso: una cuenta normal no pide el campo usuario', async () => {
   const r = await fetch(`${a.base}/oauth/herme?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test`);
   const html = await r.text();
   assert.doesNotMatch(html, /name="miembro"/);
+  await a.cerrar();
+});
+
+test('permiso: usuario+almacen muestra el usuario y avisa del almacén concreto', async () => {
+  const a = await arrancar();
+  await a.almacen.crearEspacio('herme', 'casa');
+  const r = await fetch(`${a.base}/oauth/herme%2Bcasa?redirect_uri=${encodeURIComponent('https://app.test/cb')}&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test`);
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /<strong class="text-texto">herme<\/strong> · almacén <span class="mono">casa<\/span>/, 'la cabecera separa cuenta y almacén');
+  assert.match(html, /solo para el almacén/, 'dice que el permiso es de ese almacén');
+  assert.match(html, /id="usuario-fijo"\s+value="herme@datos\.test"/, 'el campo lleva solo la cuenta');
+  assert.doesNotMatch(html, /value="herme\+casa@datos\.test"/);
+  await a.cerrar();
+});
+
+test('permiso: la vuelta dice con qué cuenta se aprobó (rs_user) en los dos flujos', async () => {
+  const { createHash } = await import('node:crypto');
+  const a = await arrancar();
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+  const verifier = 'verificador-de-prueba-1234567890-abcdefghijkl';
+  const reto = createHash('sha256').update(verifier).digest('base64url');
+
+  // 1) flujo implícito (sin code_challenge): rs_user va en el fragmento
+  const imp = await fetch(`${a.base}/oauth/herme`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie },
+    body: new URLSearchParams({ scope: 'notas:rw', redirect: 'https://app.test/cb', app: 'https://app.test',
+      cliente: 'cli-1', dispositivo: 'Móvil' }),
+  });
+  assert.equal(imp.status, 302);
+  const frag = new URL(imp.headers.get('location') || 'https://x/#').hash;
+  assert.match(frag, /access_token=/);
+  assert.match(frag, /rs_user=herme/, 'el fragmento lleva la cuenta que aprobó');
+
+  // 2) PKCE: rs_user en la query de vuelta y en la respuesta del canje
+  const pk = await fetch(`${a.base}/oauth/herme`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie },
+    body: new URLSearchParams({ scope: 'notas:rw', redirect: 'https://app.test/cb', app: 'https://app.test',
+      cliente: 'cli-2', dispositivo: 'Móvil', reto, metodo: 'S256' }),
+  });
+  assert.equal(pk.status, 302);
+  const u = new URL(pk.headers.get('location'));
+  assert.equal(u.searchParams.get('rs_user'), 'herme');
+  const codigo = u.searchParams.get('code');
+  assert.ok(codigo);
+
+  const canje = await fetch(`${a.base}/oauth/token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: codigo, code_verifier: verifier }),
+  });
+  const datos = await canje.json();
+  assert.equal(datos.rs_user, 'herme', 'el canje también dice quién aprobó');
+  assert.ok(datos.access_token);
   await a.cerrar();
 });

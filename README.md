@@ -451,6 +451,22 @@ Los **permisos** son por categoría (la primera carpeta): `notas:rw`, `secretos:
 lleva **CORS abierto**, ETags para no pisar cambios, y los listados en JSON-LD como pide el
 borrador `draft-dejong-remotestorage-22`.
 
+## La cuenta que aprobó (`rs_user`)
+
+Cuando la app vuelve de la pantalla de permisos se le pasa un parámetro extra, fuera del
+estándar pero inocuo: `rs_user`, la cuenta de este servidor que dijo que sí. Útil sobre todo
+en almacenes compartidos (`grupo` o `usuario+almacen`), donde el permiso lo puede dar
+cualquier miembro o cualquier cuenta autorizada y la app no sabría quién fue.
+
+- Flujo implícito (token en el fragmento):
+  `#access_token=…&token_type=bearer&scope=…&state=…&rs_user=adela`
+- PKCE (código): en la query de vuelta (`?code=…&state=…&rs_user=adela`) y también en la
+  respuesta JSON de `/oauth/token`: `"rs_user": "adela"`.
+
+Las apps que no lo conozcan lo ignoran. En un almacén de grupo es la cuenta personal del
+miembro que aprobó; en una cuenta normal, la dueña; si se aprobó sin sesión (usuario y
+contraseña en la pantalla), es ese usuario.
+
 ## Configuración
 
 Todo por entorno o en un `.env` al lado del proyecto (ver `.env.example`):

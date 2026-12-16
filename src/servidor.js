@@ -846,6 +846,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             const u = new URL(destino);
             u.searchParams.set('code', codigo);
             if (datos.estado) u.searchParams.set('state', datos.estado);
+            /* Extra no estándar pero inocuo: qué cuenta de este servidor aprobó el permiso.
+               Las apps que no lo conozcan lo ignoran; las demás pueden enseñarlo. */
+            if (aprobador) u.searchParams.set('rs_user', aprobador);
             return redirigir(res, u.toString());
           }
           const token = nuevoToken();
@@ -856,7 +859,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           });
           const fragmento = `access_token=${encodeURIComponent(token)}`
             + `&token_type=bearer&scope=${encodeURIComponent(datos.scope)}`
-            + (datos.estado ? `&state=${encodeURIComponent(datos.estado)}` : '');
+            + (datos.estado ? `&state=${encodeURIComponent(datos.estado)}` : '')
+            + (aprobador ? `&rs_user=${encodeURIComponent(aprobador)}` : '');
           return redirigir(res, `${destino}${separador}${fragmento}`);
         }
       }
@@ -881,7 +885,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           aprobadoPor: guardado.aprobadoPor || '',
           etiqueta: guardado.etiqueta || etiquetaDeApp(datos.client_id || 'app', guardado.redirect),
         });
-        return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope });
+        return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope,
+          ...(guardado.aprobadoPor ? { rs_user: guardado.aprobadoPor } : {}) });
       }
 
       /* --------------------------------------------------------------- almacén */
