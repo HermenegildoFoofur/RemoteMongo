@@ -221,7 +221,7 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
 }
 
 /* ------------------------------------------------------------------ entrada */
-export function entrar({ error = '', abierto = true, aviso = '', raiz = '' } = {}) {
+export function entrar({ error = '', abierto = true, aviso = '', raiz = '', volver = '' } = {}) {
   return pagina('Entrar', `
     <div class="mx-auto max-w-sm">
       <h1 class="mb-4 text-2xl font-semibold">Entrar</h1>
@@ -229,6 +229,7 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '' } = {
         ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
         ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
         <form method="post" action="/entrar" class="space-y-4">
+          ${volver ? `<input type="hidden" name="volver" value="${esc(volver)}">` : ''}
           <div>
             <label class="etiqueta" for="usuario">Usuario</label>
             <input class="campo font-mono" id="usuario" name="usuario" required autocomplete="username">
@@ -239,14 +240,14 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '' } = {
           </div>
           <button class="boton-principal w-full">Entrar</button>
         </form>
-        ${abierto ? '<p class="mt-4 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta">Crear una</a></p>' : ''}
+        ${abierto ? `<p class="mt-4 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Crear una</a></p>` : ''}
         ${BOTON_PASSKEY}
       </div>
     </div>
     ${SCRIPT_PASSKEY}`, { raiz });
 }
 
-export function alta({ abierto = true, error = '', creada = null, raiz = '' } = {}) {
+export function alta({ abierto = true, error = '', creada = null, raiz = '', volver = '' } = {}) {
   if (creada) {
     return pagina('Cuenta creada', `
       <div class="mx-auto max-w-lg">
@@ -259,7 +260,8 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
           <p class="etiqueta">Dirección</p>
           <div class="dato mb-4">${esc(creada.direccion)}</div>
           <p class="etiqueta">Endpoint</p>
-          <a class="boton-principal w-full" href="/panel">Ir a mi panel</a>
+          ${volver ? `<a class="boton-principal w-full" href="${esc(volver)}">Volver a la aplicación</a>` : ''}
+          <a class="boton-${volver ? 'suave' : 'principal'} w-full" href="/panel">Ir a mi panel</a>
         </div>
       </div>`, { raiz });
   }
@@ -279,6 +281,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
       <div class="caja">
         ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
         <form method="post" action="/alta" class="space-y-4">
+          ${volver ? `<input type="hidden" name="volver" value="${esc(volver)}">` : ''}
           <div>
             <label class="etiqueta" for="usuario">Usuario</label>
             <input class="campo font-mono" id="usuario" name="usuario" required
@@ -293,7 +296,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '' } = 
           </div>
           <button class="boton-principal w-full">Crear cuenta</button>
         </form>
-        <p class="mt-4 text-sm text-tenue">¿Ya la tienes? <a class="boton-enlace text-acento" href="/entrar">Entrar</a></p>
+        <p class="mt-4 text-sm text-tenue">¿Ya la tienes? <a class="boton-enlace text-acento" href="/entrar${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Entrar</a></p>
       </div>
 
       <div class="caja mt-4">
@@ -1140,7 +1143,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '' }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '', abierto = true }) {
   const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
   /* «adela+casa» = cuenta adela, almacén casa: la cabecera y el campo van con la cuenta. */
   const usuarioBase = String(usuario || '').split('+')[0];
@@ -1148,7 +1151,7 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
   return pagina('Permiso', `
     <div class="mx-auto max-w-lg">
       <div class="caja">
-        <h1 class="text-xl font-semibold">Permiso para ${esc(app)}</h1>
+        <h1 class="break-words text-xl font-semibold [overflow-wrap:anywhere]">Permiso para ${esc(app)}</h1>
         <p class="mt-1 text-sm text-tenue">La aplicación quiere acceder a tu cuenta
           <strong class="text-texto">${esc(usuarioBase)}</strong>${almacenDe && !esGrupo ? ` · almacén <span class="mono">${esc(almacenDe)}</span>` : ''} en:</p>
         ${almacenDe && !almacenNuevo ? `<div class="mt-3 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm text-tenue">
@@ -1225,6 +1228,9 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
           <p id="aviso-permiso" class="mt-2 text-sm text-peligro"></p>
         </div>
         ${SCRIPT_PERMISO_PASSKEY}`}
+        ${conSesion ? '' : `<p class="mt-4 text-sm text-tenue">${abierto
+          ? `¿No tienes cuenta en este servidor? <a class="text-acento underline" href="/alta${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Crear una</a> y vuelves a esta pantalla.`
+          : 'No hay registro abierto: pide una cuenta a quien administre este servidor.'}</p>`}
       </div>
     </div>`, { raiz });
 }

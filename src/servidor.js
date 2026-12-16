@@ -769,7 +769,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             esGrupo: duenio.tipo === 'grupo' ? duenio.nombre : '',
             conSesion: sesionValida ? sesionPermiso.usuario : '',
             otraSesion: sesionPermiso && !sesionValida ? sesionPermiso.usuario : '',
-            volver: req.url, dominio: ajustes.dominio,
+            volver: req.url, dominio: ajustes.dominio, abierto: ajustes.registroAbierto,
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
@@ -1011,27 +1011,32 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         });
       }
 
+      /* Vuelta interna: solo rutas de este servidor (para regresar al permiso tras entrar o crear la cuenta). */
+      const volverPedido = (v) => { const x = String(v || ''); return /^\/(?![\/\\])/.test(x) ? x : ''; };
+
       if (camino === '/entrar') {
         if (req.method === 'GET') {
           return respuesta(res, 200, entrar({ raiz: raizPeticion,
             abierto: ajustes.registroAbierto, aviso: url.searchParams.get('aviso') || '',
+            volver: volverPedido(url.searchParams.get('volver')),
           }));
         }
         const datos = form(await leerCuerpo(req));
+        const volver = volverPedido(datos.volver);
         const cuenta = await almacen.usuario(String(datos.usuario || '').toLowerCase());
         if (cuenta && !cuenta.hash) {
-          return respuesta(res, 400, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto,
+          return respuesta(res, 400, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, volver,
             error: 'Esa cuenta no tiene contraseña: entra con su passkey.' }));
         }
         if (!cuenta || !claveCorrecta(datos.clave || '', cuenta)) {
-          return respuesta(res, 401, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Usuario o contraseña incorrectos.' }));
+          return respuesta(res, 401, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Usuario o contraseña incorrectos.', volver }));
         }
         if (cuenta.activo === false) {
-          return respuesta(res, 403, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Esa cuenta está desactivada.' }));
+          return respuesta(res, 403, entrar({ raiz: raizPeticion, abierto: ajustes.registroAbierto, error: 'Esa cuenta está desactivada.', volver }));
         }
         const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
         res.writeHead(302, conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }), {
-          Location: cuenta.rol === 'admin' ? ruta('/admin') : ruta('/panel'),
+          Location: volver || (cuenta.rol === 'admin' ? ruta('/admin') : ruta('/panel')),
         }));
         return res.end();
       }
@@ -1146,18 +1151,25 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       if (camino === '/alta') {
-        if (req.method === 'GET') return respuesta(res, 200, alta({ raiz: raizPeticion, abierto: ajustes.registroAbierto }));
+        if (req.method === 'GET') return respuesta(res, 200, alta({ raiz: raizPeticion, abierto: ajustes.registroAbierto,
+          volver: volverPedido(url.searchParams.get('volver')) }));
         if (!ajustes.registroAbierto) return respuesta(res, 403, alta({ raiz: raizPeticion, abierto: false }));
         const datos = form(await leerCuerpo(req));
+        const volver = volverPedido(datos.volver);
         const nombre = String(datos.usuario || '').toLowerCase().trim();
-        if (!usuarioValido(nombre)) return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'Usuario no válido.' }));
+        if (!usuarioValido(nombre)) return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'Usuario no válido.', volver }));
         if (!datos.clave || String(datos.clave).length < 8) {
-          return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'La contraseña debe tener al menos 8 caracteres.' }));
+          return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'La contraseña debe tener al menos 8 caracteres.', volver }));
         }
-        if (await almacen.usuario(nombre)) return respuesta(res, 409, alta({ raiz: raizPeticion, abierto: true, error: 'Ese usuario ya existe.' }));
+        if (await almacen.usuario(nombre)) return respuesta(res, 409, alta({ raiz: raizPeticion, abierto: true, error: 'Ese usuario ya existe.', volver }));
         const sal = crearSal();
         await almacen.crearUsuario({ usuario: nombre, hash: hashClave(datos.clave, sal), sal, rol: 'usuario' });
         const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
+        if (volver) {
+          /* Ya está dentro: de vuelta a la pantalla de permisos, que ahora le deja aprobar. */
+          res.writeHead(302, conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }), { Location: volver }));
+          return res.end();
+        }
         res.writeHead(200, conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' })));
         return res.end(alta({ raiz: raizPeticion,
           creada: { direccion: `${nombre}@${ajustes.dominio}` },

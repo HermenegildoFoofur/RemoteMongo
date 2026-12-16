@@ -193,3 +193,44 @@ test('permiso: la vuelta dice con qué cuenta se aprobó (rs_user) en los dos fl
   assert.ok(datos.access_token);
   await a.cerrar();
 });
+
+test('permiso: propone crear cuenta y vuelve a la pantalla tras crearla o entrar', async () => {
+  const a = await arrancar();
+  const oauth = '/oauth/herme?redirect_uri=https%3A%2F%2Fapp.test%2Fcb&scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test';
+
+  // sin sesión, el campo de contraseña va acompañado de «Crear una»
+  const html = await (await fetch(`${a.base}${oauth}`)).text();
+  assert.match(html, /href="(\/)?alta\?volver=/, 'enlaza al alta conservando la vuelta');
+  assert.match(html, /Crear una/);
+
+  // el alta conserva la vuelta y al crear la cuenta te manda de nuevo al permiso
+  const alta = await (await fetch(`${a.base}/alta?volver=${encodeURIComponent(oauth)}`)).text();
+  assert.match(alta, /name="volver"/);
+  const creada = await fetch(`${a.base}/alta`, {
+    ...formulario({ usuario: 'prueba', clave: 'clave-larga-1', volver: oauth }),
+  });
+  assert.equal(creada.status, 302);
+  assert.equal(creada.headers.get('location'), oauth, 'vuelve a la pantalla de permisos');
+  assert.match(creada.headers.get('set-cookie') || '', /rm_sesion=/, 'y ya va con la sesión abierta');
+
+  // entrar con una cuenta existente también respeta la vuelta
+  const ver = await (await fetch(`${a.base}/entrar?volver=${encodeURIComponent(oauth)}`)).text();
+  assert.match(ver, /name="volver"/);
+  const vuelta = await fetch(`${a.base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga', volver: oauth }) });
+  assert.equal(vuelta.status, 302);
+  assert.equal(vuelta.headers.get('location'), oauth);
+
+  // y una vuelta a otro sitio se ignora
+  const mala = await fetch(`${a.base}/entrar`, { ...formulario({ usuario: 'herme', clave: 'contrasena-larga', volver: '//evil.test/x' }) });
+  assert.equal(mala.headers.get('location'), '/admin');
+  await a.cerrar();
+});
+
+test('permiso: nombre de app muy largo sin romper la caja', async () => {
+  const a = await arrancar();
+  const largo = 'https://hermenegildofoofur.github.io/playgamic/una-ruta-muy-larga-que-no-cabe-en-la-pantalla-del-movil';
+  const html = await (await fetch(`${a.base}/oauth/herme?client_id=${encodeURIComponent(largo)}&scope=notas%3Arw&redirect_uri=${encodeURIComponent('https://app.test/cb')}`)).text();
+  assert.match(html, /break-words[^>]*>Permiso para/, 'el título parte el nombre');
+  assert.match(html, /overflow-wrap:anywhere/);
+  await a.cerrar();
+});
