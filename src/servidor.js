@@ -29,7 +29,7 @@ import {
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
-  passkeys as paginaPasskeys, permiso, recuperar, SCRIPT_PASSKEY,
+  passkeys as paginaPasskeys, permiso, recuperar, recordar, SCRIPT_PASSKEY,
   redirigir, respuesta,
   registro,
 } from './paginas.js';
@@ -1014,6 +1014,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       /* Vuelta interna: solo rutas de este servidor (para regresar al permiso tras entrar o crear la cuenta). */
       const volverPedido = (v) => { const x = String(v || ''); return /^\/(?![\/\\])/.test(x) ? x : ''; };
 
+      /* «¿No recuerdas la contraseña?»: enseña el recordatorio que guardó la persona.
+         Sin decir si el usuario existe o no: si no hay, el mensaje es el mismo. */
+      if (camino === '/recordar') {
+        if (req.method === 'GET') return respuesta(res, 200, recordar({ raiz: raizPeticion }));
+        const datos = form(await leerCuerpo(req));
+        const nombre = String(datos.usuario || '').trim().toLowerCase();
+        const suya = nombre ? await almacen.usuario(nombre) : null;
+        return respuesta(res, 200, recordar({ raiz: raizPeticion, usuario: nombre, buscado: true, pista: (suya && suya.pista) || '' }));
+      }
+
       if (camino === '/entrar') {
         if (req.method === 'GET') {
           return respuesta(res, 200, entrar({ raiz: raizPeticion,
@@ -1266,16 +1276,28 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           raiz: raizPeticion,
           credenciales: await almacen.credencialesDe(cuenta.usuario),
           correo: (suya && suya.correo) || '',
+          pista: (suya && suya.pista) || '',
           aviso: codigo === 'creada' ? 'Passkey añadida. Ya puedes entrar con ella.'
             : codigo === 'borrada' ? 'Passkey borrada.'
               : codigo === 'correo' ? 'Correo de recuperación guardado.'
-                : codigo === 'correo-quitado' ? 'Correo de recuperación quitado.' : '',
+                : codigo === 'correo-quitado' ? 'Correo de recuperación quitado.'
+                  : codigo === 'pista' ? 'Recordatorio de contraseña guardado.'
+                    : codigo === 'pista-quitada' ? 'Recordatorio de contraseña quitado.' : '',
           error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.'
             : codigo === 'correo' ? 'Ese correo no parece válido.' : '',
         }));
       }
 
       /* Correo de recuperación (opcional): se guarda en la cuenta; vacío lo quita. */
+      if (camino === '/panel/pista' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const pista = String(datos.pista || '').trim().slice(0, 200);
+        await almacen.guardarPista(cuenta.usuario, pista);
+        return redirigir(res, ruta(`/panel/passkeys?aviso=${pista ? 'pista' : 'pista-quitada'}`));
+      }
+
       if (camino === '/panel/correo' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));

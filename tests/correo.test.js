@@ -72,3 +72,46 @@ test('correo: administración lo ve en la ficha de la cuenta', async () => {
   assert.equal(datos.usuarios.find((u) => u.usuario === 'herme').correo, 'herme@example.org');
   await a.cerrar();
 });
+
+test('pista: recordatorio de contraseña en el perfil y en la pantalla de no acordarse', async () => {
+  const a = await arrancar();
+  const panel0 = await (await fetch(`${a.base}/panel/passkeys`, { headers: { cookie: a.cookie } })).text();
+  assert.match(panel0, /Recordatorio para la contraseña/);
+  assert.match(panel0, /action="panel\/pista"/);
+
+  const guardar = await a.post('/panel/pista', { pista: 'la canción que cantábamos en 2019' });
+  assert.match(guardar.headers.get('location') || '', /aviso=pista/);
+  assert.equal((await a.almacen.usuario('herme')).pista, 'la canción que cantábamos en 2019');
+
+  const panel = await (await fetch(`${a.base}/panel/passkeys`, { headers: { cookie: a.cookie } })).text();
+  assert.match(panel, /value="la canción que cantábamos en 2019"/);
+  assert.match(panel, /Quitar recordatorio/);
+
+  // la pantalla de entrar la ofrece
+  const entrar = await (await fetch(`${a.base}/entrar`)).text();
+  assert.match(entrar, /Pista de recordatorio/);
+  assert.match(entrar, /href="(\/)?recordar"/);
+
+  // /recordar: con el usuario bueno enseña la pista, sin sesión
+  const ver = await fetch(`${a.base}/recordar`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ usuario: 'herme' }),
+  });
+  assert.equal(ver.status, 200);
+  assert.match(await ver.text(), /la canción que cantábamos en 2019/);
+
+  // con uno que no existe, el mismo mensaje neutro
+  const nadie = await fetch(`${a.base}/recordar`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ usuario: 'nadie' }),
+  });
+  const htmlNadie = await nadie.text();
+  assert.match(htmlNadie, /No hay ningún recordatorio guardado/);
+  assert.doesNotMatch(htmlNadie, /la canción/);
+
+  // y se puede quitar
+  const quitar = await a.post('/panel/pista', { pista: '' });
+  assert.match(quitar.headers.get('location') || '', /aviso=pista-quitada/);
+  assert.equal((await a.almacen.usuario('herme')).pista, '');
+  await a.cerrar();
+});

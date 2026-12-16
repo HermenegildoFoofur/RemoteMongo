@@ -240,7 +240,9 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '', volv
           </div>
           <button class="boton-principal w-full">Entrar</button>
         </form>
-        ${abierto ? `<p class="mt-4 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Crear una</a></p>` : ''}
+        <p class="mt-4 text-sm text-tenue">¿No recuerdas la contraseña?
+          <a class="boton-enlace text-acento" href="/recordar">Pista de recordatorio</a></p>
+        ${abierto ? `<p class="mt-2 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Crear una</a></p>` : ''}
         ${BOTON_PASSKEY}
       </div>
     </div>
@@ -1236,6 +1238,34 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
     </div>`, { raiz });
 }
 
+/** «¿No recuerdas la contraseña?»: enseña el recordatorio que la persona guardó en su perfil. */
+export function recordar({ usuario = '', buscado = false, pista = '', raiz = '' } = {}) {
+  return pagina('No recuerdo la contraseña', `
+    <div class="mx-auto max-w-sm">
+      <h1 class="mb-2 text-2xl font-semibold">¿No recuerdas la contraseña?</h1>
+      <p class="mb-4 text-sm text-tenue">Escribe tu usuario y te enseño el recordatorio que hayas guardado.</p>
+      <div class="caja">
+        <form method="post" action="/recordar" class="space-y-4">
+          <div>
+            <label class="etiqueta" for="usuario">Usuario</label>
+            <input class="campo font-mono" id="usuario" name="usuario" required
+                   value="${esc(usuario)}" autocomplete="username" autocapitalize="none" spellcheck="false">
+          </div>
+          <button class="boton-principal w-full">Ver mi recordatorio</button>
+        </form>
+        ${buscado ? (pista
+          ? `<div class="mt-4 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2">
+              <div class="text-xs text-tenue">Recordatorio guardado:</div>
+              <div class="mt-1 break-words text-sm">${esc(pista)}</div>
+            </div>`
+          : `<div class="mt-4 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm text-tenue">
+              No hay ningún recordatorio guardado para ese usuario.</div>`) : ''}
+        <p class="mt-4 text-sm text-tenue">¿Ya te acuerdas?
+          <a class="text-acento underline" href="/entrar">Entrar</a></p>
+      </div>
+    </div>`, { raiz });
+}
+
 export function avisoPagina({ titulo, texto, enlace = '/', boton = 'Volver', raiz = '' }) {
   return pagina(titulo, `
     <div class="mx-auto max-w-md">
@@ -1663,7 +1693,7 @@ const JS_PASSKEYS = `
 `;
 
 /** Página del panel con las passkeys de la cuenta. */
-export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', correo = '' } = {}) {
+export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', correo = '', pista = '' } = {}) {
   return pagina('Passkeys', `
     <div class="mx-auto max-w-2xl">
       <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -1725,6 +1755,26 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
         ${correo ? `<form method="post" action="panel/correo" class="m-0 mt-2">
           <input type="hidden" name="correo" value="">
           <button class="boton-peligro px-3 py-1 text-xs">Quitar correo</button>
+        </form>` : ''}
+      </section>
+
+      <section class="caja mt-4">
+        <h2 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Recordatorio para la contraseña</h2>
+        <p class="text-sm text-tenue">Opcional. Una frase que te ayude a acordarte de la contraseña.</p>
+        <p class="mt-1 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-xs text-peligro">
+          Cualquiera que sepa tu usuario puede leerla desde la pantalla de entrar. No escribas
+          aquí la contraseña ni algo que la diga entera: algo que solo te sirva de pista a ti.</p>
+        <form method="post" action="panel/pista" class="mt-3 flex flex-wrap items-end gap-2">
+          <div class="min-w-[14rem] flex-1">
+            <label class="etiqueta" for="pista">Tu recordatorio</label>
+            <input class="campo" id="pista" name="pista" value="${esc(pista)}" maxlength="200"
+                   placeholder="p. ej. la canción que cantábamos en 2019" autocomplete="off">
+          </div>
+          <button class="boton-suave px-3 py-1 text-xs">Guardar recordatorio</button>
+        </form>
+        ${pista ? `<form method="post" action="panel/pista" class="m-0 mt-2">
+          <input type="hidden" name="pista" value="">
+          <button class="boton-peligro px-3 py-1 text-xs">Quitar recordatorio</button>
         </form>` : ''}
       </section>
     </div>

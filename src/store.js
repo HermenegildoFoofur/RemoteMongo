@@ -389,6 +389,14 @@ export class AlmacenMongo {
     );
     return r.matchedCount > 0;
   }
+  /** Recordatorio de contraseña (opcional). Vacío = quitarlo. */
+  async guardarPista(usuario, pista) {
+    const r = await this.usuarios.updateOne(
+      { usuario: trocear(usuario).cuenta },
+      { $set: { pista: String(pista || '').slice(0, 200) } },
+    );
+    return r.matchedCount > 0;
+  }
 
   /** Pone o cambia el nombre de un dispositivo ya conectado. */
   async renombrarToken(usuario, id, nombre) {
@@ -942,6 +950,12 @@ export class AlmacenMemoria {
     const u = this.usuarios.get(trocear(usuario).cuenta);
     if (!u) return false;
     u.correo = String(correo || '').trim();
+    return true;
+  }
+  async guardarPista(usuario, pista) {
+    const u = this.usuarios.get(trocear(usuario).cuenta);
+    if (!u) return false;
+    u.pista = String(pista || '').slice(0, 200);
     return true;
   }
 
