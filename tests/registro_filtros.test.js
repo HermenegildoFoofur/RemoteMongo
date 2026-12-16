@@ -38,6 +38,8 @@ test('registro: ofrece los filtros de carpeta, app, conexión y quién', async (
   const a = await arrancar();
   const html = await ver(a, 'direccion=herme');
   assert.match(html, /<!doctype html/, 'es una pagina entera, con estilos');
+  assert.match(html, /hidden overflow-x-auto sm:block/, 'la tabla solo en pantallas grandes');
+  assert.match(html, /space-y-2 sm:hidden/, 'y tarjetas en el movil');
   assert.match(html, /tailwind\.css/);
   assert.match(html, /name="carpeta"/);
   assert.match(html, /name="app"/);

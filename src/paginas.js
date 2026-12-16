@@ -2451,6 +2451,14 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     borrar: 'text-peligro font-semibold', 'borrar carpeta': 'text-peligro font-semibold',
     'borrar almacén': 'text-peligro font-semibold', guardar: 'text-texto', importar: 'text-acento',
   };
+  const cuandoDe = (iso) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso || '').replace('T', ' ').slice(0, 16);
+    try {
+      return new Intl.DateTimeFormat('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Madrid' }).format(d);
+    } catch { return String(iso || '').replace('T', ' ').slice(0, 16); }
+  };
   const hayFiltro = Object.values(filtros).some(Boolean);
   const conBase = (mas = {}) => {
     const p = new URLSearchParams();
@@ -2458,8 +2466,8 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     return `panel/registro?${p.toString()}`;
   };
   const sel = (campo, etiqueta, actual, lista) => `
-    <label class="flex flex-col gap-1 text-xs text-tenue">${etiqueta}
-      <select name="${campo}" class="campo px-2 py-1 text-xs">
+    <label class="flex w-full flex-col gap-1 text-xs text-tenue sm:w-auto">${etiqueta}
+      <select name="${campo}" class="campo w-full px-2 py-1 text-xs sm:w-auto">
         <option value="">Cualquiera</option>
         ${lista.map((o) => `<option value="${esc(o.valor)}"${o.valor === actual ? ' selected' : ''}>${esc(o.texto)}</option>`).join('')}
       </select>
@@ -2474,11 +2482,12 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
       <button class="boton-suave px-3 py-1 text-xs">Filtrar</button>
       ${hayFiltro ? `<a class="text-xs text-acento underline" href="${esc(conBase())}">Quitar filtros</a>` : ''}
     </form>`;
+
   const filas = ops.length ? ops.map((o) => {
-    const cuando = String(o.fecha || '').replace('T', ' ').slice(0, 19);
+    const cuando = cuandoDe(o.fecha);
     const quiEn = o.quien || (o.app === 'panel' ? usuario : '—');
     const conexion = o.dispositivo || o.conexion
-      ? `<td class="py-1 pr-2 text-xs text-tenue">${esc(o.dispositivo || '')}${o.dispositivo ? ` · ${esc(o.conexion || '')}` : esc(o.conexion || '')}</td>`
+      ? `<td class="py-1 pr-2 text-xs text-tenue">${esc(o.dispositivo || '')}${o.dispositivo && o.conexion ? ' · ' : ''}${esc(String(o.conexion || '').slice(0, 6))}</td>`
       : '';
     return `
       <tr class="border-t border-borde">
@@ -2492,6 +2501,25 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
       </tr>`;
   }).join('') : `<tr><td colspan="${conAlmacen ? 7 : 6}" class="py-6 text-center text-sm text-tenue">
       ${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</td></tr>`;
+
+  /* En el móvil, una tarjeta por operación en vez de una tabla de seis columnas. */
+  const tarjetas = ops.length ? ops.map((o) => {
+    const cuando = cuandoDe(o.fecha);
+    const quiEn = o.quien || (o.app === 'panel' ? usuario : '—');
+    const conexion = o.dispositivo || o.conexion
+      ? `<div class="mt-1 text-xs text-tenue">Conexión: <span class="mono">${esc(o.dispositivo || 'sin nombre')}</span>${o.conexion ? ` · <span class="mono">${esc(String(o.conexion).slice(0, 8))}</span>` : ''}</div>`
+      : '';
+    return `
+      <li class="rounded-lg border border-borde px-3 py-2">
+        <div class="flex items-start justify-between gap-2">
+          <span class="text-xs text-tenue">${esc(cuando)}</span>
+          <span class="text-xs ${colores[o.accion] || 'text-tenue'}">${esc(o.accion || '')}</span>
+        </div>
+        <div class="mt-1 break-all font-mono text-sm">${esc(o.ruta || '')}</div>
+        <div class="mt-1 text-xs text-tenue">${conAlmacen ? `Almacén: <span class="mono">${esc(o.direccion || '')}</span> · ` : ''}Quién: <span class="mono">${esc(quiEn)}</span> · App: ${esc(o.app || '')}</div>
+        ${conexion}
+      </li>`;
+  }).join('') : '';
 
   return pagina('Registro de operaciones', `
   <div class="mb-4">
@@ -2512,7 +2540,7 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     <p class="mt-1 text-xs text-tenue">«Quién» es la cuenta que autorizó la app (o la que hizo la operación
       desde el panel). Las de borrar salen en rojo. Se guardan las 300 últimas por almacén.</p>
     ${formFiltros}
-    <div class="mt-3 overflow-x-auto">
+    <div class="mt-3 hidden overflow-x-auto sm:block">
       <table class="w-full text-left">
         <thead><tr class="text-xs uppercase tracking-wide text-tenue">
           <th class="pr-2">Cuándo</th>${extra}<th class="pr-2">Quién</th><th class="pr-2">App</th>
@@ -2520,6 +2548,7 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
         <tbody>${filas}</tbody>
       </table>
     </div>
+    ${ops.length ? `<ul class="mt-3 space-y-2 sm:hidden">${tarjetas}</ul>` : `<p class="mt-4 text-center text-sm text-tenue">${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</p>`}
   </section>`, {
     raiz,
     nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
