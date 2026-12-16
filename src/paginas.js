@@ -1692,7 +1692,7 @@ const JS_PASSKEYS = `
 `;
 
 /** Página del panel con las passkeys de la cuenta. */
-export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '' } = {}) {
+export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '', tieneClave = false } = {}) {
   return pagina('Passkeys', `
     <div class="mx-auto max-w-2xl">
       <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -1733,6 +1733,29 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           </div>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
         </div>
+      </section>
+
+      <section class="caja mt-4">
+        <h2 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Contraseña</h2>
+        ${tieneClave
+          ? '<p class="text-sm text-tenue">Tienes contraseña. Puedes cambiarla cuando quieras: las passkeys siguen valiendo igual.</p>'
+          : '<p class="text-sm text-tenue">Todavía no tienes contraseña (la cuenta se creó con passkey). Puedes añadir una para entrar escribiéndola, además de con la passkey.</p>'}
+        <form method="post" action="panel/clave" class="mt-3 space-y-3">
+          ${tieneClave ? `<div>
+            <label class="etiqueta" for="actual">Contraseña actual</label>
+            <input class="campo" id="actual" type="password" name="actual" required autocomplete="current-password">
+          </div>` : ''}
+          <div>
+            <label class="etiqueta" for="nueva">${tieneClave ? 'Nueva contraseña' : 'Contraseña'}</label>
+            <input class="campo" id="nueva" type="password" name="nueva" required minlength="8" autocomplete="new-password">
+            <p class="ayuda">Mínimo 8 caracteres.</p>
+          </div>
+          <div>
+            <label class="etiqueta" for="nueva2">Repítela</label>
+            <input class="campo" id="nueva2" type="password" name="nueva2" required minlength="8" autocomplete="new-password">
+          </div>
+          <button class="boton-suave px-3 py-1 text-xs">${tieneClave ? 'Cambiar contraseña' : 'Añadir contraseña'}</button>
+        </form>
       </section>
 
       <section class="caja mt-4">

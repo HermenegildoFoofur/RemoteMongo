@@ -1275,15 +1275,39 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           raiz: raizPeticion,
           credenciales: await almacen.credencialesDe(cuenta.usuario),
           pista: (suya && suya.pista) || '',
+          tieneClave: Boolean(suya && suya.hash),
           aviso: codigo === 'creada' ? 'Passkey añadida. Ya puedes entrar con ella.'
             : codigo === 'borrada' ? 'Passkey borrada.'
               : codigo === 'pista' ? 'Recordatorio de contraseña guardado.'
-                : codigo === 'pista-quitada' ? 'Recordatorio de contraseña quitado.' : '',
-          error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.' : '',
+                : codigo === 'pista-quitada' ? 'Recordatorio de contraseña quitado.'
+                  : codigo === 'clave' ? 'Contraseña actualizada. Ya puedes entrar escribiéndola.' : '',
+          error: codigo === 'fallo' ? 'No se pudo comprobar la passkey. Prueba otra vez.'
+            : codigo === 'actual' ? 'La contraseña actual no es correcta.'
+              : codigo === 'corta' ? 'La contraseña nueva debe tener al menos 8 caracteres.'
+                : codigo === 'coinciden' ? 'Las dos contraseñas nuevas no coinciden.' : '',
         }));
       }
 
       /* Recordatorio de contraseña (opcional): se guarda en la cuenta; vacío lo quita. */
+      /* Cambiar la contraseña o añadirla (cuenta creada solo con passkey). */
+      if (camino === '/panel/clave' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const suya = await almacen.usuario(cuenta.usuario);
+        const datos = form(await leerCuerpo(req));
+        const volver = (codigo) => ruta(`/panel/passkeys?aviso=${codigo}`);
+        if (!suya) return redirigir(res, volver('fallo'));
+        if (suya.hash && !claveCorrecta(String(datos.actual || ''), suya)) {
+          return redirigir(res, volver('actual'));
+        }
+        const nueva = String(datos.nueva || '');
+        if (nueva.length < 8) return redirigir(res, volver('corta'));
+        if (nueva !== String(datos.nueva2 || '')) return redirigir(res, volver('coinciden'));
+        const sal = crearSal();
+        await almacen.cambiarClave(cuenta.usuario, hashClave(nueva, sal), sal);
+        return redirigir(res, volver('clave'));
+      }
+
       if (camino === '/panel/pista' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));

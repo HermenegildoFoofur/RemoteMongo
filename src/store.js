@@ -103,6 +103,8 @@ export class AlmacenMongo {
     await db.collection('credenciales').createIndex({ usuario: 1 });
     await db.collection('grupos').createIndex({ nombre: 1 }, { unique: true });
     await db.collection('grupos').createIndex({ 'miembros.usuario': 1 });
+    /* Limpieza única: el campo «correo» de recuperación se retiró sin llegar a usarse. */
+    await db.collection(COLECCIONES.usuarios).updateMany({ correo: { $exists: true } }, { $unset: { correo: '' } });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ caduca: 1 }, { expireAfterSeconds: 0 });
     return new AlmacenMongo(db, cifrador);
