@@ -2269,6 +2269,11 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
     const soyCreador = g.creador === usuario;
     const almacenes = Object.entries(g.almacenes || {});
     const otros = cuentas.filter((u) => !g.miembros.includes(u));
+    /* Quién puede crear almacenes nuevos: el creador y, de los miembros, todos salvo que
+       el creador haya puesto una lista (campo «crear»). */
+    const permitidosCrear = g.crear === undefined ? g.miembros : (g.crear || []);
+    const puedeCrear = (m) => m === g.creador || (g.miembros.includes(m) && permitidosCrear.includes(m));
+    const yoPuedoCrear = puedeCrear(usuario);
 
     const filaAlmacen = ([espacio, datos]) => {
       const direccion = espacio ? `${g.nombre}+${espacio}@${g.dominio}` : `${g.nombre}@${g.dominio}`;
@@ -2377,7 +2382,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       <h3 class="mb-1 text-xs font-semibold uppercase tracking-wide text-tenue">Almacenes</h3>
       <ul class="divide-y divide-borde">${almacenes.map(filaAlmacen).join('')}</ul>
 
-      <form method="post" action="panel/grupo/espacio" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
+      ${yoPuedoCrear ? `<form method="post" action="panel/grupo/espacio" class="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
         <input type="hidden" name="grupo" value="${esc(g.nombre)}">
         <div class="sm:max-w-[16rem]">
           <label class="etiqueta" for="e-${esc(g.nombre)}">Crear un almacén en el grupo</label>
@@ -2385,7 +2390,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                  pattern="[a-z0-9][a-z0-9._-]{0,31}" required>
         </div>
         <button class="boton-suave">Crear almacén</button>
-      </form>
+      </form>` : `<p class="mt-3 text-xs text-tenue">Solo el creador del grupo y los miembros que él
+        autorice pueden crear almacenes nuevos.</p>`}
 
       </div>
 
@@ -2439,6 +2445,23 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             <input type="hidden" name="grupo" value="${esc(g.nombre)}"><input type="hidden" name="miembro" value="${esc(m)}">
             <input type="hidden" name="accion" value="quitar">
             <button class="boton-peligro ml-1 px-1 py-0 text-[10px]">quitar</button></form>` : ''}</span>`).join('')}
+      </div>
+
+      <div class="mt-3 rounded-lg border border-borde bg-superficie-2 px-3 py-2">
+        <p class="text-xs text-tenue">Pueden crear almacenes nuevos:
+          ${[g.creador, ...g.miembros.filter((m) => m !== g.creador && puedeCrear(m))]
+            .map((m) => `<span class="mono">${esc(m)}</span>`).join(', ')}
+          ${g.miembros.some((m) => m !== g.creador && !puedeCrear(m))
+            ? ` · no pueden: ${g.miembros.filter((m) => m !== g.creador && !puedeCrear(m)).map((m) => `<span class="mono">${esc(m)}</span>`).join(', ')}` : ''}</p>
+        ${soyCreador && g.miembros.filter((m) => m !== g.creador).length ? `<div class="mt-2 flex flex-wrap gap-1">
+          ${g.miembros.filter((m) => m !== g.creador).map((m) => `<form method="post" action="panel/grupo/crear" class="m-0">
+            <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+            <input type="hidden" name="miembro" value="${esc(m)}">
+            <input type="hidden" name="si" value="${puedeCrear(m) ? '0' : '1'}">
+            <button class="boton-suave px-2 py-0.5 text-xs">${puedeCrear(m)
+              ? `Quitar crear a ${esc(m)}` : `Dejar crear a ${esc(m)}`}</button>
+          </form>`).join('')}
+        </div>` : ''}
       </div>
 
       ${soyCreador && otros.length ? `<form method="post" action="panel/grupo/miembro" class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">

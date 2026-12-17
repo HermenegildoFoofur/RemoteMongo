@@ -1558,12 +1558,13 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return respuesta(res, 200, paginaGrupos({
           usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
           grupos: conApps,
-          aviso: codigo === 'abierto' ? 'Quién puede entrar en el almacén: actualizado.'
+          aviso: codigo === 'crear' ? 'Quién puede crear almacenes: actualizado.'
+            : codigo === 'abierto' ? 'Quién puede entrar en el almacén: actualizado.'
             : codigo === 'creado' ? 'Grupo creado.' : codigo === 'miembro' ? 'Miembros actualizados.'
             : codigo === 'espacio' ? 'Almacén del grupo creado.' : '',
           error: codigo === 'ocupado' ? 'Ese nombre ya es de una cuenta o de otro grupo.'
             : codigo === 'nombre' ? 'El nombre no vale: minúsculas, números, punto, guion o guion bajo.'
-              : codigo === 'permiso' ? 'Solo el creador del grupo puede cambiar los miembros.' : '',
+              : codigo === 'permiso' ? 'Solo el creador del grupo puede cambiar los miembros y quién crea almacenes.' : '',
         }));
       }
 
@@ -1600,11 +1601,24 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const grupo = await almacen.grupo(datos.grupo);
-        if (!grupo || !grupo.miembros.includes(cuenta.usuario)) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        if (!grupo || !(await almacen.puedeCrearAlmacen(grupo.nombre, cuenta.usuario))) {
+          return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        }
         const espacio = String(datos.espacio || '').trim().toLowerCase();
         if (!espacioValido(espacio)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
         const creado = await almacen.crearAlmacenGrupo(grupo.nombre, espacio, cuenta.usuario);
         return redirigir(res, ruta(`/panel/grupos?aviso=${creado ? 'espacio' : 'ocupado'}`));
+      }
+
+      /* El creador del grupo decide quién de los miembros puede crear almacenes nuevos. */
+      if (camino === '/panel/grupo/crear' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        if (!grupo || grupo.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        await almacen.darCrearAlmacen(grupo.nombre, String(datos.miembro || ''), String(datos.si || '') === '1');
+        return redirigir(res, ruta('/panel/grupos?aviso=crear'));
       }
 
       /* Abrir el almacén a cualquier cuenta del servidor, o volver a solo miembros */

@@ -46,6 +46,17 @@ function permisoSegunAlmacen(g, espacio, usuario) {
   return null;
 }
 
+/** ¿Puede esta cuenta crear almacenes nuevos en el grupo?
+ *  El creador del grupo siempre; de los miembros, todos si el creador no ha dicho otra cosa
+ *  (campo «crear» sin definir), o solo los que él haya dejado en esa lista. */
+function puedeCrearEnGrupo(g, usuario) {
+  if (!g) return false;
+  const usu = String(usuario || '').toLowerCase();
+  if (g.creador === usu) return true;
+  if (!(g.miembros || []).includes(usu)) return false;
+  return g.crear === undefined ? true : (g.crear || []).includes(usu);
+}
+
 /* ¿Quién puede cambiar la apertura? El creador del grupo o el del almacén. */
 function puedeAbrir(g, espacio, usuario) {
   if (!g) return false;
@@ -464,7 +475,22 @@ export class AlmacenMongo {
     await this.grupos.updateOne({ nombre: g.nombre }, { $set: { almacenes } });
     return true;
   }
-  /** Abrir un almacén de grupo a cualquier cuenta del servidor (o cerrarlo). */
+  /** ¿Puede esta cuenta crear almacenes nuevos en el grupo? */
+  async puedeCrearAlmacen(nombre, usuario) {
+    return puedeCrearEnGrupo(await this.grupo(nombre), usuario);
+  }
+  /** El creador del grupo permite o quita a un miembro crear almacenes nuevos. */
+  async darCrearAlmacen(nombre, usuario, si = true) {
+    const g = await this.grupo(nombre);
+    if (!g) return false;
+    const usu = String(usuario || '').toLowerCase();
+    if (usu === g.creador || !(g.miembros || []).includes(usu)) return false;
+    const actual = g.crear === undefined ? [...g.miembros] : [...(g.crear || [])];
+    const lista = si ? [...new Set([...actual, usu])] : actual.filter((u) => u !== usu);
+    await this.grupos.updateOne({ nombre: g.nombre }, { $set: { crear: lista } });
+    return true;
+  }
+
   async setApertura(nombre, espacio, abierto) {
     const g = await this.grupo(nombre);
     const e = String(espacio || '').toLowerCase();
@@ -1045,6 +1071,21 @@ export class AlmacenMemoria {
     g.almacenes = { ...normal.almacenes, [e]: { creador: normal.almacenes[e].creador, escritura: lista } };
     return true;
   }
+    async puedeCrearAlmacen(nombre, usuario) {
+    return puedeCrearEnGrupo(normalizaGrupo(this.grupos.get(trocear(nombre).cuenta)), usuario);
+  }
+  async darCrearAlmacen(nombre, usuario, si = true) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g) return false;
+    const normal = normalizaGrupo(g);
+    const usu = String(usuario || '').toLowerCase();
+    if (usu === normal.creador || !normal.miembros.includes(usu)) return false;
+    const actual = normal.crear === undefined ? [...normal.miembros] : [...(normal.crear || [])];
+    const lista = si ? [...new Set([...actual, usu])] : actual.filter((u) => u !== usu);
+    g.crear = lista;
+    return true;
+  }
+
   async setApertura(nombre, espacio, abierto) {
     const g = this.grupos.get(trocear(nombre).cuenta);
     const e = String(espacio || '').toLowerCase();
