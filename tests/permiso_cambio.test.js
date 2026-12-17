@@ -234,3 +234,22 @@ test('permiso: nombre de app muy largo sin romper la caja', async () => {
   assert.match(html, /overflow-wrap:anywhere/);
   await a.cerrar();
 });
+
+test('alta: crear cuenta (también con passkey) desde el permiso deja volver a otorgarlo', async () => {
+  const a = await arrancar();
+  const volver = '/oauth/herme?scope=notas%3Arw&client_id=https%3A%2F%2Fapp.test';
+
+  const alta = await (await fetch(`${a.base}/alta?volver=${encodeURIComponent(volver)}`)).text();
+  assert.match(alta, /id="volver-alta" value="\/oauth\/herme/, 'el alta con passkey recuerda la vuelta');
+  assert.match(alta, /name="volver"/, 'y el alta con contraseña también');
+
+  await a.almacen.guardarRecuperacion({ token: 'tok-prueba-1', usuario: 'herme', caduca: Date.now() + 600000 });
+  const hecha = await (await fetch(`${a.base}/alta/hecha?t=tok-prueba-1&volver=${encodeURIComponent(volver)}`)).text();
+  assert.match(hecha, /Volver a otorgar permisos a la app/, 'botón para volver tras crear con passkey');
+  assert.match(hecha, /href="(\/)?oauth\/herme\?scope=notas%3Arw/, 'y lleva al permiso');
+
+  // sin vuelta, no aparece el botón
+  const sin = await (await fetch(`${a.base}/alta/hecha?t=tok-prueba-1`)).text();
+  assert.doesNotMatch(sin, /Volver a otorgar permisos a la app/);
+  await a.cerrar();
+});

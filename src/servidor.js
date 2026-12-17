@@ -1097,6 +1097,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           raiz: raizPeticion, usuario: nombre,
           enlace: `recuperar?t=${t}`,
           mostrado: `${raizPeticion}/recuperar?t=${t}`,
+          volver: volverPedido(url.searchParams.get('volver')),
         }));
       }
 
@@ -1149,7 +1150,9 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             token: enlace, usuario: nombre, caduca: Date.now() + 365 * 24 * 3600 * 1000,
           });
           const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
-          const url = `${base(req)}${raiz()}/alta/hecha?t=${enlace}`;
+          const volver = volverPedido(cuerpo && cuerpo.volver);
+          const url = `${base(req)}${raiz()}/alta/hecha?t=${enlace}`
+            + (volver ? `&volver=${encodeURIComponent(volver)}` : '');
           return json(res, 200, { ok: true, destino: url }, {
             'Set-Cookie': cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }),
           });

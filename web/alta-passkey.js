@@ -4,6 +4,9 @@
   if (!form) return;
   var boton = document.getElementById('boton-passkey');
   var aviso = document.getElementById('aviso-alta-passkey');
+  /* Si la cuenta se crea desde la pantalla de permisos de una app, se devuelve allí. */
+  var volverInput = document.getElementById('volver-alta');
+  var volver = volverInput ? String(volverInput.value || '') : '';
 
   function aBytes(v) {
     var s = String(v).replace(/-/g, '+').replace(/_/g, '/');
@@ -33,7 +36,7 @@
       var r = await fetch(raiz + 'alta/passkey/opciones', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario: usuario }),
+        body: JSON.stringify(volver ? { usuario: usuario, volver: volver } : { usuario: usuario }),
       });
       var opciones = await r.json().catch(function () { return {}; });
       if (!r.ok) throw new Error(opciones.error || 'no se pudo empezar');
@@ -65,7 +68,9 @@
       var fin = await fetch(raiz + 'alta/passkey', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ usuario: usuario, respuesta: respuesta, nombre: 'Passkey del dispositivo' }),
+        body: JSON.stringify(volver
+          ? { usuario: usuario, respuesta: respuesta, nombre: 'Passkey del dispositivo', volver: volver }
+          : { usuario: usuario, respuesta: respuesta, nombre: 'Passkey del dispositivo' }),
       });
       var datos = await fin.json().catch(function () { return {}; });
       if (!fin.ok) throw new Error(datos.error || 'no se pudo crear la cuenta');

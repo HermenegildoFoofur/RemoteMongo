@@ -306,6 +306,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
         <p class="mt-1 text-sm text-tenue">Con la huella o la cara del dispositivo. Te daré un enlace
           de recuperación: guárdalo, es la única forma de entrar si pierdes el aparato.</p>
         <form id="form-passkey" class="mt-3 space-y-3">
+          ${volver ? `<input type="hidden" id="volver-alta" value="${esc(volver)}">` : ''}
           <div>
             <label class="etiqueta" for="usuario-passkey">Usuario</label>
             <input class="campo font-mono" id="usuario-passkey" name="usuario" required
@@ -321,7 +322,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
 }
 
 /** Después de crear la cuenta con passkey: el enlace que sirve para poner contraseña. */
-export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz = '' } = {}) {
+export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz = '', volver = '' } = {}) {
   return pagina('Cuenta creada', `
     <div class="mx-auto max-w-lg">
       <div class="mb-4 text-center">
@@ -342,6 +343,8 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz 
 
         <p class="etiqueta mt-4">Enlace de recuperación</p>
         <div class="dato mb-2 break-all text-xs">${esc(mostrado || enlace)}</div>
+        ${volver ? `<a class="boton-principal mb-3 block w-full px-3 py-2 text-center text-sm" href="${esc(volver)}">
+          Volver a otorgar permisos a la app</a>` : ''}
         <div class="flex flex-wrap gap-2">
           <a class="boton-suave px-3 py-1 text-xs" href="${esc(enlace)}">Abrirlo ahora</a>
           <a class="boton-principal px-3 py-1 text-xs" href="panel">Ir a mi panel</a>
