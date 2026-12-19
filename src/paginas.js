@@ -1148,7 +1148,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '', abierto = true }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '', abierto = true, sinCuenta = false }) {
   const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
   /* «adela+casa» = cuenta adela, almacén casa: la cabecera y el campo van con la cuenta. */
   const usuarioBase = String(usuario || '').split('+')[0];
@@ -1173,7 +1173,7 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
         <ul class="mt-3 space-y-1">
           ${permisos.map((p) => `<li class="mono rounded-lg bg-superficie-2 px-3 py-2 text-sm">${esc(p)}</li>`).join('')}
         </ul>
-        <form method="post" action="/oauth/${esc(usuario)}" class="mt-5 space-y-4">
+        <form method="post" action="${sinCuenta ? '/oauth' : `/oauth/${esc(usuario)}`}" class="mt-5 space-y-4">
           <input type="hidden" name="scope" value="${esc(scope)}">
           <input type="hidden" name="redirect" value="${esc(redirect)}">
           <input type="hidden" name="estado" value="${esc(estado)}">

@@ -731,21 +731,27 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       /* Permiso sin nombrar cuenta en la URL: la app pide scopes a secas y aquí se entra
          (usuario+contraseña o passkey); después se sigue con la dirección de quien ha entrado.
          Los clientes remoteStorage estándar usan /oauth/<dirección>, que sigue igual. */
-      if (camino === '/oauth' || camino === '/oauth/') {
-        const sesionOAuth = await sesionDe(req);
-        if (sesionOAuth) {
-          const consulta = url.search ? `?${url.search.slice(1)}` : '';
-          return redirigir(res, ruta(`/oauth/${encodeURIComponent(sesionOAuth.usuario)}${consulta}`));
+      const oauthSinCuenta = camino === '/oauth' || camino === '/oauth/';
+      let sesionSinCuenta = null;
+      if (oauthSinCuenta) {
+        sesionSinCuenta = await sesionDe(req);
+        if (!sesionSinCuenta) {
+          if (req.method !== 'GET') {
+            return respuesta(res, 401, avisoPagina({ raiz: raizPeticion,
+              titulo: 'Entra en tu cuenta', texto: 'Para conceder el permiso, entra primero en tu cuenta.',
+              enlace: '/entrar', boton: 'Entrar',
+            }));
+          }
+          return respuesta(res, 200, entrar({ raiz: raizPeticion,
+            abierto: ajustes.registroAbierto,
+            aviso: 'Para conceder el permiso, entra en tu cuenta. Después volverás a la pantalla de permiso.',
+            volver: req.url,
+          }));
         }
-        return respuesta(res, 200, entrar({ raiz: raizPeticion,
-          abierto: ajustes.registroAbierto,
-          aviso: 'Para conceder el permiso, entra en tu cuenta. Después volverás a la pantalla de permiso.',
-          volver: req.url,
-        }));
       }
 
-      if (camino.startsWith('/oauth/') && camino !== '/oauth/token') {
-        let usuario = camino.split('/')[2] || '';
+      if ((camino.startsWith('/oauth/') && camino !== '/oauth/token') || oauthSinCuenta) {
+        let usuario = oauthSinCuenta ? String(sesionSinCuenta.usuario) : (camino.split('/')[2] || '');
         try { usuario = decodeURIComponent(usuario); } catch { /* se queda tal cual */ }
         const duenio = await resolverDuenio(usuario);
         const cuenta = duenio ? duenio.cuenta : null;
@@ -786,6 +792,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             conSesion: sesionValida ? sesionPermiso.usuario : '',
             otraSesion: sesionPermiso && !sesionValida ? sesionPermiso.usuario : '',
             volver: req.url, dominio: ajustes.dominio, abierto: ajustes.registroAbierto,
+            sinCuenta: oauthSinCuenta,
             usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
