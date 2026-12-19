@@ -1,16 +1,21 @@
 /** Permisos al estilo remoteStorage: «quemo:rw» = categoría quemo, lectura y escritura. */
 
-/** Convierte un scope en {categoria, lectura, escritura, comodin}. */
+/** Convierte un scope en {categoria, lectura, escritura, comodin, destino}.
+ *
+ * Además del scope estándar «quemo:rw» se admite, en la cuenta propia, «@destino/quemo:rw»:
+ * el mismo módulo pero en otro almacén (un grupo o un almacén con nombre de un grupo).
+ * El destino es la dirección sin dominio: «dracspadel» o «dracspadel+casa». */
 export function analizarScope(scope) {
   const limpio = String(scope || '').trim();
-  const m = /^([a-zA-Z0-9._-]+|\*):(r|rw|w)?$/.exec(limpio);
+  const m = /^(?:@([a-z0-9][a-z0-9._+-]*)\/)?([a-zA-Z0-9._-]+|\*):(r|rw|w)?$/.exec(limpio);
   if (!m) return null;
-  const modo = m[2] || 'r';
+  const modo = m[3] || 'r';
   return {
-    categoria: m[1],
+    categoria: m[2],
     lectura: modo === 'r' || modo === 'rw',
     escritura: modo === 'rw' || modo === 'w',
-    comodin: m[1] === '*',
+    comodin: m[2] === '*',
+    destino: (m[1] || '').toLowerCase(),
   };
 }
 
@@ -45,5 +50,5 @@ export function describirScope(scope) {
   const s = typeof scope === 'string' ? analizarScope(scope) : scope;
   if (!s) return String(scope);
   const permiso = s.lectura && s.escritura ? 'leer y escribir' : s.escritura ? 'escribir' : 'leer';
-  return `${s.categoria} (${permiso})`;
+  return `${s.destino ? `en ${s.destino}: ` : ''}${s.categoria} (${permiso})`;
 }

@@ -343,15 +343,18 @@ export class AlmacenMongo {
   }
 
   async resumenMetadatos(direccion) {
+    const dir = String(direccion).toLowerCase();
     const [tokens, uso] = await Promise.all([
-      this.tokens.find({ usuario: String(direccion).toLowerCase() }, { projection: { huella: 0, token: 0 } }).toArray(),
+      this.tokens.find({ $or: [{ usuario: dir }, { 'extra.direccion': dir }] }, { projection: { huella: 0, token: 0 } }).toArray(),
       this.uso(direccion),
     ]);
     const bytes = uso.reduce((s, c) => s + c.bytes, 0);
     return {
       usuario: direccion,
       apps: tokens.map((t) => ({
-        id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
+        id: t.id, app: t.app, etiqueta: t.etiqueta || '',
+        scope: t.usuario === dir ? (t.scopePedido || t.scope)
+          : ((t.extra || []).find((e) => e.direccion === dir) || {}).scope || t.scope,
         dispositivo: t.dispositivo || '', creado: t.creado,
         aprobadoPor: t.aprobadoPor || '',
       })),
@@ -614,7 +617,7 @@ export class AlmacenMongo {
   }
 
   /* ----------------------------------------------------------------- tokens */
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor, extra = [], scopePedido = '' }) {
     const usu = String(usuario).toLowerCase();
     const nombreApp = app || 'app';
     /* Cada autorización estrena token y el anterior SIGUE VALIENDO: si se renovaba en el mismo
@@ -642,6 +645,9 @@ export class AlmacenMongo {
       etiqueta: etiqueta || '', dispositivo: String(dispositivo || '').trim(),
       cliente: String(cliente || '').trim(),
       aprobadoPor: String(aprobadoPor || '').trim(),
+      /* accesos adicionales a almacenes compartidos pedidos en esta misma autorización */
+      extra: Array.isArray(extra) ? extra : [],
+      scopePedido: String(scopePedido || ''),
     });
     return id;
   }
@@ -655,8 +661,9 @@ export class AlmacenMongo {
   }
 
   async listarTokens(direccion) {
+    const dir = String(direccion).toLowerCase();
     return this.tokens
-      .find({ usuario: String(direccion).toLowerCase() }, { projection: { _id: 0, huella: 0, token: 0 } })
+      .find({ $or: [{ usuario: dir }, { 'extra.direccion': dir }] }, { projection: { _id: 0, huella: 0, token: 0 } })
       .sort({ creado: -1 })
       .toArray();
   }
@@ -664,9 +671,15 @@ export class AlmacenMongo {
   /** Revocar una conexión de un almacén de grupo (comprobando que es suya). */
   async revocarPorIdDeGrupo(grupo, id) {
     const n = String(grupo).toLowerCase();
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const r = await this.tokens.deleteOne({
       id: String(id),
-      $or: [{ usuario: n }, { usuario: new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\  /** Para administración: revocar por id sin saber de quién es. */')}\\+`) }],
+      $or: [
+        { usuario: n },
+        { usuario: new RegExp(`^${esc}\\+`) },
+        { 'extra.direccion': n },
+        { 'extra.direccion': new RegExp(`^${esc}\\+`) },
+      ],
     });
     return r.deletedCount > 0;
   }
@@ -932,9 +945,12 @@ export class AlmacenMemoria {
   async resumenMetadatos(direccion) {
     const uso = await this.uso(direccion);
     const etiqueta = String(direccion).toLowerCase();
-    const apps = [...this.tokens.values()].filter((t) => t.usuario === etiqueta)
+    const apps = [...this.tokens.values()]
+      .filter((t) => t.usuario === etiqueta || (t.extra || []).some((e) => e.direccion === etiqueta))
       .map((t) => ({
-        id: t.id, app: t.app, etiqueta: t.etiqueta || '', scope: t.scope,
+        id: t.id, app: t.app, etiqueta: t.etiqueta || '',
+        scope: t.usuario === etiqueta ? (t.scopePedido || t.scope)
+          : ((t.extra || []).find((e) => e.direccion === etiqueta) || {}).scope || t.scope,
         dispositivo: t.dispositivo || '', creado: t.creado,
         aprobadoPor: t.aprobadoPor || '',
       }));
@@ -1168,7 +1184,7 @@ export class AlmacenMemoria {
     this.grupos.delete(n);
   }
 
-  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor }) {
+  async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor, extra = [], scopePedido = '' }) {
     /* El mismo navegador reconectando la misma app reemplaza su conexión anterior. */
     const quien = String(cliente || '').trim();
     for (const [k, t] of this.tokens.entries()) {
@@ -1182,6 +1198,8 @@ export class AlmacenMemoria {
       /* quién entró en la pantalla de permisos y dijo que sí: en un almacén abierto es
          la única forma de saber qué persona hay detrás de cada app */
       aprobadoPor: String(aprobadoPor || '').trim(),
+      extra: Array.isArray(extra) ? extra : [],
+      scopePedido: String(scopePedido || ''),
       creado: new Date().toISOString(), caduca: caduca || null,
     });
     return id;
@@ -1195,7 +1213,8 @@ export class AlmacenMemoria {
   }
   async listarTokens(direccion) {
     const etiqueta = String(direccion).toLowerCase();
-    return [...this.tokens.values()].filter((t) => t.usuario === etiqueta)
+    return [...this.tokens.values()]
+      .filter((t) => t.usuario === etiqueta || (t.extra || []).some((e) => e.direccion === etiqueta))
       .map(({ huella, token, ...resto }) => resto);
   }
   async revocarPorIdDeGrupo(grupo, id) {
@@ -1203,6 +1222,9 @@ export class AlmacenMemoria {
     for (const [k, t] of this.tokens.entries()) {
       if (t.id !== String(id)) continue;
       if (t.usuario === n || String(t.usuario).startsWith(`${n}+`)) return this.tokens.delete(k);
+      if ((t.extra || []).some((e) => e.direccion === n || String(e.direccion).startsWith(`${n}+`))) {
+        return this.tokens.delete(k);
+      }
     }
     return false;
   }

@@ -467,6 +467,36 @@ Las apps que no lo conozcan lo ignoran. En un almacén de grupo es la cuenta per
 miembro que aprobó; en una cuenta normal, la dueña; si se aprobó sin sesión (usuario y
 contraseña en la pantalla), es ese usuario.
 
+## Permisos para otro almacén en la misma autorización (`@almacén/módulo`)
+
+Lo normal es que una app pida un módulo de su cuenta (`quemo:rw`) o de la dirección de un
+almacén compartido (`dracspadel@…`, `dracspadel+casa@…`). Pero a veces una app necesita, en
+una sola autorización, una carpeta propia y otra de un almacén compartido. El `scope` estándar
+solo nombra módulos dentro de la dirección del almacén, así que se admite una extensión
+compatible (las peticiones estándar no cambian):
+
+    scope=quemo:rw @dracspadel+casa/fotos:rw
+
+Se pide a la **cuenta propia** (no a la dirección de un grupo). Cada scope con `@` es un
+acceso adicional a ese almacén compartido:
+
+- `@dracspadel/fotos:rw` → almacén por defecto del grupo `dracspadel`, módulo `fotos`.
+- `@dracspadel+casa/fotos:rw` → almacén `casa` del grupo `dracspadel`, módulo `fotos`.
+- El almacén y el módulo son independientes: `@dracspadel+casa/fotos:rw` no exige que el
+  almacén se llame `fotos`.
+- Se admite `r`, `w` o `rw`; `*` vale como módulo comodín (dentro de ese almacén).
+
+Al conceder el permiso, el servidor comprueba que la cuenta aprobadora tiene acceso real a ese
+almacén compartido y que no concede escritura si allí solo tiene lectura; si no, responde 403 y
+no concede nada. La pantalla de permiso enseña aparte esos almacenes compartidos y avisa de que
+todo se aprueba junto.
+
+El token guarda el scope local en `scope` y los accesos adicionales en `extra`
+(`[{ direccion, scope }]`); en `/storage/<dirección>/…` vale para su cuenta con `scope` y para
+cada dirección de `extra` con el scope correspondiente (y para nada más). La conexión aparece
+en el panel de la cuenta y en el del almacén compartido; desconectarla desde cualquiera de los
+dos corta ambas partes.
+
 ## Configuración
 
 Todo por entorno o en un `.env` al lado del proyecto (ver `.env.example`):

@@ -757,6 +757,23 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const sesionPermiso = await sesionDe(req);
           const tokensCuenta = await almacen.listarTokens(usuario);
 
+          /* Scopes con destino (@almacén/módulo): qué almacén compartido pide la app y
+             si la sesión abierta tiene acceso a él. */
+          const compartidos = [];
+          for (const s of analizarScopes(scope).filter((x) => x.destino)) {
+            const { cuenta: g, espacio: e } = partirDireccion(s.destino);
+            const existe = g ? await almacen.grupo(g) : null;
+            const permisoTxt = s.lectura && s.escritura ? 'leer y escribir' : s.escritura ? 'escribir' : 'leer';
+            let aviso = '';
+            if (!existe) aviso = 'Ese almacén compartido no existe.';
+            else if (sesionPermiso) {
+              const p = await almacen.permisoEnAlmacen(g, e, sesionPermiso.usuario);
+              if (!p) aviso = `Tu cuenta ${sesionPermiso.usuario} no tiene acceso a ese almacén.`;
+              else if (p === 'r' && s.escritura) aviso = 'En ese almacén solo tienes lectura: no podrás conceder escritura.';
+            }
+            compartidos.push({ direccion: s.destino, grupo: g, almacen: e, modulo: s.categoria, permiso: permisoTxt, aviso });
+          }
+
           /* En un almacén compartido, la cuenta propia del miembro es la buena: no es
              «otra sesión». Vale cualquiera del grupo que tenga permiso en ese almacén. */
           let sesionValida = Boolean(sesionPermiso && sesionPermiso.usuario === usuario);
@@ -770,7 +787,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             conSesion: sesionValida ? sesionPermiso.usuario : '',
             otraSesion: sesionPermiso && !sesionValida ? sesionPermiso.usuario : '',
             volver: req.url, dominio: ajustes.dominio, abierto: ajustes.registroAbierto,
-            usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
+            usuario, scope, permisos, almacenNuevo, espacio: espacioPedido, compartidos,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
             estado: url.searchParams.get('state') || '',
@@ -783,7 +800,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const datos = form(await leerCuerpo(req));
           const sesionYa = await sesionDe(req);
           /* Persona que dice que sí: en un almacén abierto es lo único que dice quién usa la app. */
-          const aprobador = String((sesionYa && sesionYa.usuario) || datos.miembro || '').toLowerCase();
+          let aprobador = String((sesionYa && sesionYa.usuario) || datos.miembro || '').toLowerCase();
           let permisoGrupo = null;
           if (duenio.tipo === 'grupo') {
             const quien = sesionYa ? sesionYa.usuario : String(datos.miembro || '').toLowerCase();
@@ -832,6 +849,45 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             }));
           }
 
+          /* Scopes con destino (@grupo[+almacén]/módulo:rw): acceso extra a un almacén
+             compartido pedido desde la cuenta propia. Se comprueba que quien aprueba tiene
+             de verdad permiso en ese almacén, y que no concede escritura si solo lee. */
+          const modoDeScope = (s) => (s.lectura && s.escritura ? 'rw' : s.escritura ? 'w' : 'r');
+          const conDestino = scopes.filter((s) => s.destino);
+          const extras = [];
+          if (conDestino.length) {
+            if (duenio.tipo !== 'usuario' || espacioPedido) {
+              return respuesta(res, 400, avisoPagina({ raiz: raizPeticion,
+                titulo: 'Permisos no válidos',
+                texto: 'Los permisos «@almacén/módulo» solo se piden a la cuenta propia.',
+                enlace: '/', boton: 'Inicio',
+              }));
+            }
+            for (const s of conDestino) {
+              const { cuenta: g, espacio: e } = partirDireccion(s.destino);
+              const suyo = g ? await almacen.permisoEnAlmacen(g, e, cuenta.usuario) : null;
+              if (!suyo) {
+                return respuesta(res, 403, avisoPagina({ raiz: raizPeticion,
+                  titulo: 'Sin acceso a ese almacén compartido',
+                  texto: `La aplicación pide permiso sobre el almacén compartido ${s.destino}, pero tu cuenta ${cuenta.usuario} no tiene acceso a él. No se ha concedido nada.`,
+                  enlace: '/panel', boton: 'Mi panel',
+                }));
+              }
+              if (suyo === 'r' && s.escritura) {
+                return respuesta(res, 403, avisoPagina({ raiz: raizPeticion,
+                  titulo: 'Solo lectura en ese almacén',
+                  texto: `En el almacén compartido ${s.destino} solo puedes leer, así que no puedes conceder escritura sobre él.`,
+                  enlace: '/panel', boton: 'Mi panel',
+                }));
+              }
+              extras.push({ direccion: s.destino, scope: `${s.categoria}:${modoDeScope(s)}` });
+            }
+          }
+          /* Quien aprueba la cuenta propia es la propia cuenta, conste o no en la pantalla */
+          if (extras.length && !aprobador) aprobador = cuenta.usuario;
+          const scopeLocal = scopes.filter((s) => !s.destino).map((s) => `${s.categoria}:${modoDeScope(s)}`).join(' ');
+          const scopePedido = datos.scope;
+
           if (almacenNuevo) await almacen.crearEspacio(usuario, espacioPedido);
 
           const destino = datos.redirect || '';
@@ -839,7 +895,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           if (datos.reto) {
             const codigo = nuevoToken();
             codigos.set(codigo, {
-              usuario, scope: datos.scope, reto: datos.reto, redirect: datos.redirect,
+              usuario, scope: scopeLocal, extra: extras, scopePedido, reto: datos.reto, redirect: datos.redirect,
               dispositivo, cliente: String(datos.cliente || '').slice(0, 64), hasta: Date.now() + 5 * 60 * 1000,
               aprobadoPor: aprobador, etiqueta: etiquetaDeApp(datos.app, datos.redirect),
             });
@@ -853,7 +909,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           }
           const token = nuevoToken();
           await almacen.guardarToken({
-            token, usuario, scope: datos.scope, app: datos.app || 'app', caduca: null,
+            token, usuario, scope: scopeLocal, extra: extras, scopePedido, app: datos.app || 'app', caduca: null,
             etiqueta: etiquetaDeApp(datos.app, datos.redirect), dispositivo,
             cliente: String(datos.cliente || '').slice(0, 64), aprobadoPor: aprobador,
           });
@@ -884,6 +940,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           cliente: guardado.cliente || '',
           aprobadoPor: guardado.aprobadoPor || '',
           etiqueta: guardado.etiqueta || etiquetaDeApp(datos.client_id || 'app', guardado.redirect),
+          extra: guardado.extra || [],
+          scopePedido: guardado.scopePedido || guardado.scope || '',
         });
         return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope,
           ...(guardado.aprobadoPor ? { rs_user: guardado.aprobadoPor } : {}) });
@@ -912,9 +970,15 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           if (!datosToken) {
             return json(res, 401, { error: 'falta el token' });
           }
-          if (datosToken.usuario !== usuario) return json(res, 403, { error: 'el token no es de esa cuenta' });
-
-          const scopes = analizarScopes(datosToken.scope);
+          /* El token es del almacén pedido, o de la cuenta que aprobó un scope «@almacén/…» */
+          let scopes;
+          if (datosToken.usuario === usuario) {
+            scopes = analizarScopes(datosToken.scope);
+          } else {
+            const extra = (datosToken.extra || []).find((e) => e.direccion === usuario);
+            if (!extra) return json(res, 403, { error: 'el token no es de esa cuenta' });
+            scopes = analizarScopes(extra.scope);
+          }
           const escribir = req.method === 'PUT' || req.method === 'DELETE';
           if (req.method !== 'HEAD' && !permite(scopes, ruta, { escribir })) {
             return json(res, 403, { error: 'el permiso no alcanza a esa carpeta' });
