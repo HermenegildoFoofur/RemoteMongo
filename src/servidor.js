@@ -1833,39 +1833,112 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }));
       }
 
-      if (camino === '/panel/app/datos' || camino === '/panel/datos') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const modulo = String(url.searchParams.get('folder') || url.searchParams.get('app') || '').trim();
-        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
-        let dir;
-        if (grupo) {
-          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
-          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
-          dir = suyo.dir;
-        } else {
-          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        }
-        const docs = (await almacen.listadoDe(dir)).filter((d) => String(d.path).startsWith(`${modulo}/`));
-        /* En qué almacenes vive esta carpeta: es lo que el usuario necesita para navegar. */
+      /* Explorador de datos con rutas limpias, en español:
+         /datos/grupo/<grupo>/[espacio/<almacén>/]carpeta/<ruta...>
+         /datos/usuario/<usuario>/[espacio/<almacén>/]carpeta/<ruta...>
+         Las URLs con query (/panel/datos?folder=…&espacio=…&grupo=…) redirigen a estas. */
+      const urlDatos = (usuarioCuenta, { grupo = '', esp = '', carpeta = '' } = {}) => {
+        const base = grupo
+          ? `/datos/grupo/${encodeURIComponent(grupo)}`
+          : `/datos/usuario/${encodeURIComponent(usuarioCuenta)}`;
+        const conEsp = esp ? `/espacio/${encodeURIComponent(esp)}` : '';
+        const resto = String(carpeta || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+        return `${base}${conEsp}${resto ? `/carpeta/${resto}` : ''}`;
+      };
+
+      async function vistaDatos(res, cuenta, { grupo = '', esp = '', carpeta = '', dir, aviso = '' }) {
+        const listado = await almacen.listadoDe(dir);
+        const prefijo = carpeta ? `${carpeta}/` : '';
+        const docs = listado.filter((d) => {
+          const ruta = String(d.path || '');
+          if (!ruta.startsWith(prefijo)) return false;
+          return !ruta.slice(prefijo.length).includes('/');
+        });
+        const delListado = await almacen.listar(dir, carpeta);
+        const subcarpetas = Object.keys((delListado && delListado.carpetas) || {})
+          .sort((x, y) => x.localeCompare(y, 'es'));
         const candidatos = grupo ? Object.keys((await almacen.grupo(grupo)).almacenes || {})
           : ['', ...(cuenta.espacios || [])];
         const almacenes = [];
         for (const e of candidatos) {
-          const suyo = e ? `${grupo ? grupo : cuenta.usuario}+${e}` : (grupo || cuenta.usuario);
-          const listado = await almacen.listadoDe(suyo);
-          const n = Object.keys((listado && listado.items) || {})
-            .filter((r) => r.startsWith(`${modulo}/`)).length;
-          if (n || e === esp) almacenes.push({ espacio: e, docs: n, activo: e === esp });
+          const suyo = e ? `${grupo || cuenta.usuario}+${e}` : (grupo || cuenta.usuario);
+          const l = await almacen.listadoDe(suyo);
+          const n = Object.keys((l && l.items) || {}).filter((r) => {
+            if (prefijo && !r.startsWith(prefijo)) return false;
+            return !r.slice(prefijo.length).includes('/');
+          }).length;
+          if (n || e === esp) {
+            almacenes.push({ espacio: e, docs: n, activo: e === esp,
+              url: urlDatos(cuenta.usuario, { grupo, esp: e, carpeta }).replace(/^\//, '') });
+          }
         }
-        const delListado = await almacen.listar(dir, modulo);
-        const subcarpetas = Object.keys((delListado && delListado.carpetas) || {});
         return respuesta(res, 200, appDocumentos({
-          usuario: cuenta.usuario, app: { modulo }, espacio: esp, docs, raiz: raizPeticion, grupo, almacenes,
-          subcarpetas, aviso: String(url.searchParams.get('aviso') || ''),
+          usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
+          grupo, almacenes, subcarpetas, aviso,
+          baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
+          baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
         }));
+      }
+
+      if (camino === '/panel/app/datos' || camino === '/panel/datos') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const modulo = String(url.searchParams.get('folder') || url.searchParams.get('app') || '')
+          .trim().replace(/^\/+|\/+$/g, '');
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        return redirigir(res, ruta(urlDatos(cuenta.usuario, { grupo, esp, carpeta: modulo })));
+      }
+
+      if (camino === '/datos' || camino.startsWith('/datos/')) {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const trozos = camino.slice('/datos'.length).split('/').filter(Boolean).map((x) => {
+          try { return decodeURIComponent(x); } catch { return x; }
+        });
+        const tipo = String(trozos[0] || '').toLowerCase();
+        const nombre = String(trozos[1] || '').toLowerCase();
+        let resto = trozos.slice(2);
+        let esp = '';
+        if (resto[0] === 'espacio') {
+          esp = String(resto[1] || '').toLowerCase();
+          resto = resto.slice(2);
+        }
+        /* La carpeta (y sus subcarpetas) va detrás de «carpeta»; sin eso es la raíz del almacén. */
+        let carpeta = '';
+        let sobra = false;
+        if (resto.length) {
+          if (resto[0] === 'carpeta') carpeta = resto.slice(1).join('/');
+          else sobra = true;
+        }
+        if (sobra || carpeta !== carpeta.replace(/^\/+|\/+$/g, '') || /(^|\/)\.\.(\/|$)/.test(carpeta)) {
+          return json(res, 400, { error: 'ruta no válida' });
+        }
+        const aviso = String(url.searchParams.get('aviso') || '');
+        let grupo = '';
+        let dir;
+        let tipoReal = '';
+        if (tipo === 'grupo') {
+          grupo = nombre;
+          tipoReal = 'grupo';
+          if (!grupo) return redirigir(res, ruta(`/datos/usuario/${encodeURIComponent(cuenta.usuario)}/carpeta`));
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
+          dir = suyo.dir;
+        } else if (tipo === 'usuario') {
+          tipoReal = 'usuario';
+          if (!nombre || nombre !== cuenta.usuario) return json(res, 403, { error: 'esa no es tu cuenta' });
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        } else {
+          return redirigir(res, ruta(`/datos/usuario/${encodeURIComponent(cuenta.usuario)}/carpeta`));
+        }
+        /* Se normaliza la ruta en la URL: mayúsculas, barras sobrantes... */
+        const canonica = urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, '');
+        const pedida = camino.replace(/^\/+/, '');
+        if (pedida !== canonica) return redirigir(res, ruta(`/${canonica}`));
+        void tipoReal;
+        return await vistaDatos(res, cuenta, { grupo, esp, carpeta, dir, aviso });
       }
 
       if (camino === '/panel/app/mover' && req.method === 'POST') {

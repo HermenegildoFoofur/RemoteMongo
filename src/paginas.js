@@ -2145,46 +2145,53 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '' } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '' } = {}) {
   const carpeta = String(app.modulo || '');
-  const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
-  const volverCarpeta = `panel#carpeta-${encodeURIComponent(carpeta)}`;
-  const verApps = `panel?vista=app`;
-  const volverGrupo = grupo ? 'panel/grupos' : '';
-  const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
+  const base = String(baseDatos || '');
+  const segmentos = carpeta.split('/').filter(Boolean);
+  /* Ruta de la raíz del almacén (sin la carpeta actual), para las migas. */
+  const raizBase = String(baseAlmacen || '');
+  const padre = segmentos.length > 1 ? base.split('/').slice(0, -1).join('/') : raizBase;
+  /* Los hijos de la raíz cuelgan de /carpeta/; los de una carpeta, directamente. */
+  const baseHijos = carpeta ? base : `${base}/carpeta`;
+  const nombrePadre = segmentos.length > 1 ? segmentos[segmentos.length - 2] : (grupo || usuario);
   const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}`;
+  const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
+  const volverGrupo = grupo ? 'panel/grupos' : '';
+  const nombreDoc = (d) => {
+    const p = String(d.path || '');
+    return carpeta && p.startsWith(`${carpeta}/`) ? p.slice(carpeta.length + 1) : p;
+  };
+  const avisos = { nombre: 'Ese nombre no vale (sin barras ni «..»).', existe: 'Ya existe algo con ese nombre.',
+    carpeta: 'Carpeta creada.', borrados: 'Documentos borrados.' };
 
-  return pagina(`${app.nombre || app.modulo} · ${espacio || 'por defecto'}`, `
+  return pagina(`${carpeta || (grupo || usuario)}`, `
     <div class="mb-4">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
         <a class="text-acento hover:underline" href="${volverPanel}">← Mi panel</a>
-        <a class="text-acento hover:underline" href="${volverCarpeta}">Ver la carpeta en el panel</a>
-        <a class="text-acento hover:underline" href="${verApps}">Apps de esta carpeta</a>
         ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
+        <a class="text-acento hover:underline" href="panel?vista=app">Apps por carpeta</a>
       </div>
+      <h1 class="mt-2 text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
+      <p class="mt-1 text-sm text-tenue">${esc(grupo ? `Almacén compartido · ${grupo}${espacio ? '+' + espacio : ''}` : usuario)}${espacio ? ` · almacén «${esc(espacio)}»` : ''}</p>
       ${almacenes.length > 1 ? `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
-        <span class="text-tenue">Esta carpeta está en:</span>
+        <span class="text-tenue">Está en:</span>
         ${almacenes.map((a) => `<a class="pastilla ${a.activo ? 'pastilla-bien' : ''} mono"
-            href="panel/datos?folder=${encodeURIComponent(carpeta)}&espacio=${encodeURIComponent(a.espacio)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}"
-            >${a.espacio || 'por defecto'} · ${a.docs} doc${a.docs === 1 ? '' : 's'}</a>`).join('')}
+            href="${esc(a.url || `panel/datos?folder=${encodeURIComponent(carpeta)}&espacio=${encodeURIComponent(a.espacio)}`)}"
+            >${esc(a.espacio || 'por defecto')} · ${a.docs} doc${a.docs === 1 ? '' : 's'}</a>`).join('')}
       </div>` : ''}
-      <h1 class="mt-2 text-xl font-semibold">${esc(app.nombre || app.modulo)}
-        <span class="text-tenue">en ${esc(espacio ? `«${espacio}»` : 'el almacén por defecto')}</span></h1>
-      <p class="mt-1 text-sm text-tenue">${docs.length} documento${docs.length === 1 ? '' : 's'}</p>
-      <a class="boton-suave mt-3 inline-block text-xs"
-         href="panel/app?app=${encodeURIComponent(app.modulo || '')}">
-        ⇄ Mover o fusionar con otra carpeta</a>
-    </div>
-    ${aviso ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
-      ${{ nombre: 'Ese nombre no vale (sin barras ni «..»).', existe: 'Ya existe algo con ese nombre.',
-        carpeta: 'Carpeta creada.', borrados: 'Documentos borrados.' }[aviso] || 'No se pudo hacer.'}</div>` : ''}
-    ${subcarpetas.length ? `<section class="caja mb-3">
-      <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Carpetas</h2>
-      <div class="flex flex-wrap gap-2">
-        ${subcarpetas.map((sub) => `<a class="pastilla mono" href="panel/datos?folder=${encodeURIComponent(`${carpeta}/${sub}`)}&espacio=${encodeURIComponent(espacio)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}">${esc(sub)}/</a>`).join('')}
+      <div class="mt-2 flex flex-wrap items-center gap-1 text-xs">
+        <a class="text-acento hover:underline" href="${esc(raizBase || base || 'panel')}">${esc(grupo || usuario)}</a>
+        ${segmentos.map((s, i) => {
+          const hasta = `${raizBase}/carpeta/${segmentos.slice(0, i + 1).map(encodeURIComponent).join('/')}`;
+          return `<span class="text-tenue">/</span> <a class="text-acento hover:underline mono" href="${esc(hasta)}">${esc(s)}</a>`;
+        }).join('')}
       </div>
-    </section>` : ''}
-    <section class="caja mb-3">
+    </div>
+
+    ${aviso ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(avisos[aviso] || 'No se pudo hacer.')}</div>` : ''}
+
+    ${carpeta ? `<section class="caja mb-3">
       <div class="flex flex-wrap items-end gap-4">
         <form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
@@ -2208,22 +2215,30 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         </form>
       </div>
       <p class="mt-1 text-xs text-tenue">El fichero se crea vacío y se abre para editarlo.</p>
-    </section>
-    ${docs.length ? `<div class="mb-2 flex flex-wrap items-center gap-3">
-      <label class="flex items-center gap-1 text-xs text-tenue">
-        <input type="checkbox" id="sel-todos"> Seleccionar todos</label>
-      <button type="button" id="borrar-sel" class="boton-peligro px-3 py-1 text-xs">Borrar seleccionados</button>
-    </div>` : ''}
-    <ul class="caja divide-y divide-borde p-0">
-      ${docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
-        <li class="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+    </section>` : ''}
+
+    <section class="caja">
+      <ul class="divide-y divide-borde">
+        ${segmentos.length ? `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
+          <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline" href="${esc(padre)}">
+            <span aria-hidden="true">⬆️</span><span>Volver a la carpeta superior</span>
+            <span class="mono text-xs text-tenue">${esc(nombrePadre)}</span></a>
+        </li>` : ''}
+        ${subcarpetas.map((sub) => `<li class="py-2">
+          <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline"
+             href="${esc(baseHijos)}/${encodeURIComponent(sub)}">
+            <span aria-hidden="true">📁</span><span class="mono break-all">${esc(sub)}</span>
+          </a>
+        </li>`).join('')}
+        ${docs.length ? docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
+        <li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <div class="min-w-0">
             <input type="checkbox" class="sel-doc mr-1 align-middle" value="${esc(d.path)}" aria-label="Seleccionar ${esc(d.path)}">
             <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}"
-               title="${esc(d.path)}">${esc(d.path.slice(String(app.modulo || '').length + 1) || d.path)}</a>
-            <div class="text-xs text-tenue">${esc(d.tipo || '')} · ${kb(d.tamano || 0)}${d.fecha ? ' · ' + cuando(d.fecha) : ''}</div>
+               title="${esc(d.path)}">${esc(nombreDoc(d))}</a>
+            <span class="text-xs text-tenue"> · ${esc(d.tipo || '')} · ${kb(d.tamano || 0)}</span>
           </div>
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="flex flex-wrap items-center gap-2">
             <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
             <form method="post" action="panel/datos/borrar" class="m-0"
                   onsubmit="return confirm('Se borrará ${esc(d.path)}. ¿Seguro?')">
@@ -2233,8 +2248,15 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
               <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
             </form>
           </div>
-        </li>`).join('')}
-    </ul>
+        </li>`).join('') : ''}
+        ${!subcarpetas.length && !docs.length ? `<li class="py-6 text-center text-sm text-tenue">Esta carpeta está vacía.</li>` : ''}
+      </ul>
+      ${docs.length ? `<div class="mt-3 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
+        <label class="flex items-center gap-1 text-xs text-tenue">
+          <input type="checkbox" id="sel-todos"> Seleccionar todos</label>
+        <button type="button" id="borrar-sel" class="boton-peligro px-3 py-1 text-xs">Borrar seleccionados</button>
+      </div>` : ''}
+    </section>
     <script>
     (function () {
       var todos = document.getElementById('sel-todos');

@@ -77,7 +77,7 @@ test('apps: una carpeta sin datos se enseña vacía, sin romper', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const r = await fetch(`${base}/panel/app/datos?app=nada`, { headers: { cookie } });
   assert.equal(r.status, 200);
-  assert.match(await r.text(), /0 documentos/);
+  assert.match(await r.text(), /Esta carpeta está vacía/, 'la vista de datos la enseña vacía');
   await cerrar();
 });
 

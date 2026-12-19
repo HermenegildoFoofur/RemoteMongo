@@ -58,8 +58,8 @@ test('datos: crear fichero vacío y carpeta, y que la carpeta vacía se vea', as
   assert.equal(await a.almacen.crearCarpeta('herme', 'quemo/viajes'), 'existe', 'no se duplica');
 
   const html = await (await fetch(`${a.base}/panel/datos?folder=quemo`, { headers: { cookie: a.cookie } })).text();
-  assert.match(html, /viajes\//, 'la carpeta vacía sale en la vista');
-  assert.match(html, /folder=quemo%2Fviajes/, 'y enlaza dentro de ella');
+  assert.match(html, />viajes</, 'la carpeta vacía sale en la vista');
+  assert.match(html, /carpeta\/quemo\/viajes/, 'y enlaza dentro de ella');
 
   // nombre feo: no se crea
   const malo = await a.post('/panel/datos/nuevo', { espacio: '', grupo: '', carpeta: 'quemo', nombre: '../fuera.txt' });

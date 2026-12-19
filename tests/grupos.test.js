@@ -121,7 +121,9 @@ test('grupos: sin ser miembro no se entra ni se ve', async () => {
   // y sus documentos tampoco se abren
   const docs = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`,
     { headers: { cookie: cookiePrima }, redirect: "manual" });
-  assert.equal(docs.status, 404);
+  assert.equal(docs.status, 302, 'la URL vieja lleva a la nueva');
+  const nueva = await fetch(`${base}${docs.headers.get('location')}`, { headers: { cookie: cookiePrima }, redirect: 'manual' });
+  assert.equal(nueva.status, 404, 'y en la nueva no entra');
 
   const oauth = await fetch(`${base}/oauth/familia`, {
     ...formulario({ scope: 'notas:r', redirect: 'https://app.test/', app: 'https://app.test', dispositivo: 'X' }),
@@ -221,7 +223,9 @@ test('grupos: se pueden ver los documentos de un almacén compartido', async () 
   const cookiePrima = await entrar('prima', 'tercera-clave');
   const ajeno = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`,
     { headers: { cookie: cookiePrima }, redirect: 'manual' });
-  assert.equal(ajeno.status, 404, 'quien no es del grupo no entra');
+  assert.equal(ajeno.status, 302, 'la URL vieja lleva a la nueva');
+  const ajenaNueva = await fetch(`${base}${ajeno.headers.get('location')}`, { headers: { cookie: cookiePrima }, redirect: 'manual' });
+  assert.equal(ajenaNueva.status, 404, 'quien no es del grupo no entra');
   await cerrar();
 });
 
