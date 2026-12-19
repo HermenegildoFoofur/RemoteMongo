@@ -1853,6 +1853,9 @@ export const SCRIPT_PASSKEY = `
         const boton = document.getElementById('entrar-passkey');
         if (!boton) return;
         const aviso = document.getElementById('aviso-passkey');
+        /* Si venimos de una pantalla de permiso (o cualquier sitio con volver), se vuelve ahí */
+        const campoVolver = document.querySelector('input[name="volver"]');
+        const volver = campoVolver ? campoVolver.value : '';
         boton.addEventListener('click', async function () {
           aviso.textContent = '';
           boton.disabled = true;
@@ -1883,7 +1886,7 @@ export const SCRIPT_PASSKEY = `
             const comprobar = await fetch('entrar/passkeys', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ respuesta }),
+              body: JSON.stringify({ respuesta, volver }),
             });
             const datos = await comprobar.json().catch(() => ({}));
             if (!comprobar.ok) throw new Error(datos.error || 'no se pudo comprobar');

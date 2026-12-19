@@ -31,6 +31,7 @@ test('oauth sin usuario: pide entrar y concede a la cuenta con la que se entra',
   const html = await entra.text();
   assert.match(html, /Para conceder el permiso, entra en tu cuenta/);
   assert.match(html, /name="volver" value="\/oauth\?/);
+  assert.match(html, /JSON\.stringify\(\{ respuesta, volver \}\)/, 'la passkey también vuelve aquí');
   assert.doesNotMatch(html, /Permiso para/, 'aún no se ha concedido nada');
 
   // 2) al entrar vuelve al /oauth sin usuario

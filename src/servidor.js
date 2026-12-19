@@ -1468,8 +1468,11 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const cuenta = await almacen.usuario(credencial.usuario);
           if (!cuenta || cuenta.activo === false) return json(res, 403, { error: 'cuenta desactivada' });
           const sesion = crearSesion(ajustes.secreto, cuenta.usuario, cuenta.rol || 'usuario');
+          /* Con «volver» (p. ej. desde /oauth) se regresa ahí en vez de al panel */
+          const volver = [cuerpo && cuerpo.volver, url.searchParams.get('volver')]
+            .map((x) => String(x || '')).find((x) => /^\/(?![\/\\])/.test(x)) || '';
           return json(res, 200,
-            { ok: true, destino: con(cuenta.rol === 'admin' ? '/admin' : '/panel') },
+            { ok: true, destino: volver || con(cuenta.rol === 'admin' ? '/admin' : '/panel') },
             conCookie(cookieDe(sesion, { seguro: protocoloDe(req) === 'https' }), cookieReto('', true, protocoloDe(req))));
         } catch (err) {
           return json(res, 401, { error: 'no se pudo verificar: ' + err.message });
