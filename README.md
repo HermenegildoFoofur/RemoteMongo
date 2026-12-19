@@ -488,8 +488,8 @@ acceso adicional a ese almacén compartido:
 
 Al conceder el permiso, el servidor comprueba que la cuenta aprobadora tiene acceso real a ese
 almacén compartido y que no concede escritura si allí solo tiene lectura; si no, responde 403 y
-no concede nada. La pantalla de permiso enseña aparte esos almacenes compartidos y avisa de que
-todo se aprueba junto.
+no concede nada. La pantalla de permiso lo enseña en la propia lista de scopes, como
+«en dracspadel+casa: fotos (leer y escribir)».
 
 El token guarda el scope local en `scope` y los accesos adicionales en `extra`
 (`[{ direccion, scope }]`); en `/storage/<dirección>/…` vale para su cuenta con `scope` y para

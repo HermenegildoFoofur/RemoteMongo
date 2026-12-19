@@ -757,23 +757,6 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
           const sesionPermiso = await sesionDe(req);
           const tokensCuenta = await almacen.listarTokens(usuario);
 
-          /* Scopes con destino (@almacén/módulo): qué almacén compartido pide la app y
-             si la sesión abierta tiene acceso a él. */
-          const compartidos = [];
-          for (const s of analizarScopes(scope).filter((x) => x.destino)) {
-            const { cuenta: g, espacio: e } = partirDireccion(s.destino);
-            const existe = g ? await almacen.grupo(g) : null;
-            const permisoTxt = s.lectura && s.escritura ? 'leer y escribir' : s.escritura ? 'escribir' : 'leer';
-            let aviso = '';
-            if (!existe) aviso = 'Ese almacén compartido no existe.';
-            else if (sesionPermiso) {
-              const p = await almacen.permisoEnAlmacen(g, e, sesionPermiso.usuario);
-              if (!p) aviso = `Tu cuenta ${sesionPermiso.usuario} no tiene acceso a ese almacén.`;
-              else if (p === 'r' && s.escritura) aviso = 'En ese almacén solo tienes lectura: no podrás conceder escritura.';
-            }
-            compartidos.push({ direccion: s.destino, grupo: g, almacen: e, modulo: s.categoria, permiso: permisoTxt, aviso });
-          }
-
           /* En un almacén compartido, la cuenta propia del miembro es la buena: no es
              «otra sesión». Vale cualquiera del grupo que tenga permiso en ese almacén. */
           let sesionValida = Boolean(sesionPermiso && sesionPermiso.usuario === usuario);
@@ -787,7 +770,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             conSesion: sesionValida ? sesionPermiso.usuario : '',
             otraSesion: sesionPermiso && !sesionValida ? sesionPermiso.usuario : '',
             volver: req.url, dominio: ajustes.dominio, abierto: ajustes.registroAbierto,
-            usuario, scope, permisos, almacenNuevo, espacio: espacioPedido, compartidos,
+            usuario, scope, permisos, almacenNuevo, espacio: espacioPedido,
             app: url.searchParams.get('client_id') || 'una aplicación',
             redirect: url.searchParams.get('redirect_uri') || '',
             estado: url.searchParams.get('state') || '',

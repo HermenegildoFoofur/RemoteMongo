@@ -51,10 +51,9 @@ test('@almacén/módulo: una petición da la carpeta propia y la del almacén co
   // la pantalla de permiso lo enseña claro
   const cookie = await a.entrar('herme', 'contrasena-larga');
   const pantalla = await (await fetch(`${a.base}/oauth/herme?scope=${encodeURIComponent(scope)}&client_id=fotos`, { headers: { cookie } })).text();
-  assert.match(pantalla, /dracspadel\+casa/);
-  assert.match(pantalla, /módulo <span class="mono">fotos<\/span>/);
-  assert.match(pantalla, /Se aprueba todo junto/);
-  assert.doesNotMatch(pantalla, /no tiene acceso|solo tienes lectura/);
+  assert.match(pantalla, /en dracspadel\+casa: fotos \(leer y escribir\)/, 'el scope con destino sale en la lista');
+  assert.match(pantalla, /quemo \(leer y escribir\)/);
+  assert.doesNotMatch(pantalla, /Además|Se aprueba todo junto/, 'sin caja duplicada');
 
   const r = await a.pide('herme', { clave: 'contrasena-larga', scope, redirect: 'https://app.test/', app: 'fotos', dispositivo: 'Prueba' });
   assert.equal(r.status, 302);
@@ -106,9 +105,6 @@ test('@almacén/módulo: se exige permiso real en el almacén compartido y no se
   assert.match(await prima.text(), /no tiene acceso a él/);
 
   // hermano es miembro: lee el almacén, pero no escribe, así que no puede conceder escritura
-  const hermanoPag = await (await fetch(`${a.base}/oauth/herme?scope=${encodeURIComponent(scope)}&client_id=fotos`,
-    { headers: { cookie: await a.entrar('hermano', 'otra-contrasena') } })).text();
-  assert.match(hermanoPag, /no podrás conceder escritura/);
   const hermano = await a.pide('hermano', { clave: 'otra-contrasena', scope, redirect: 'https://app.test/', app: 'fotos', dispositivo: 'Prueba' });
   assert.equal(hermano.status, 403);
   assert.match(await hermano.text(), /solo puedes leer/);

@@ -1148,7 +1148,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
-export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '', abierto = true, compartidos = [] }) {
+export function permiso({ usuario, scope, permisos, app, redirect, estado, reto, metodo, espacio = '', almacenNuevo = false, raiz = '', conSesion = '', otraSesion = '', volver = '', dominio = '', dispositivo = '', esGrupo = '', abierto = true }) {
   const cambiar = volver ? `/salir?volver=${encodeURIComponent(volver)}` : '/salir';
   /* «adela+casa» = cuenta adela, almacén casa: la cabecera y el campo van con la cuenta. */
   const usuarioBase = String(usuario || '').split('+')[0];
@@ -1173,22 +1173,6 @@ export function permiso({ usuario, scope, permisos, app, redirect, estado, reto,
         <ul class="mt-3 space-y-1">
           ${permisos.map((p) => `<li class="mono rounded-lg bg-superficie-2 px-3 py-2 text-sm">${esc(p)}</li>`).join('')}
         </ul>
-        ${compartidos.length ? `<div class="mt-3 rounded-lg border border-acento/40 bg-acento/10 px-3 py-2 text-sm">
-          <p class="font-medium text-acento">Además, con tu cuenta pidió acceso a
-            ${compartidos.length === 1 ? 'un almacén compartido' : `${compartidos.length} almacenes compartidos`}:</p>
-          <ul class="mt-2 space-y-2">
-            ${compartidos.map((c) => `<li>
-              <span class="mono font-medium">${esc(c.direccion)}</span>
-              <span class="text-tenue">(grupo ${esc(c.grupo)}${c.almacen ? `, almacén ${esc(c.almacen)}` : ', almacén por defecto'})</span>:
-              módulo <span class="mono">${esc(c.modulo)}</span> (${esc(c.permiso)}).
-              ${c.aviso ? `<span class="block text-error">${esc(c.aviso)}</span>` : ''}
-            </li>`).join('')}
-          </ul>
-          <p class="mt-2 text-xs text-tenue">Se aprueba todo junto: esta conexión dará acceso a tu cuenta
-            y a ${compartidos.length === 1 ? 'ese almacén' : 'esos almacenes'}; si la desconectas, se cortan
-            todos. Solo se concede si tu cuenta tiene acceso a
-            ${compartidos.length === 1 ? 'ese almacén compartido' : 'esos almacenes compartidos'}.</p>
-        </div>` : ''}
         <form method="post" action="/oauth/${esc(usuario)}" class="mt-5 space-y-4">
           <input type="hidden" name="scope" value="${esc(scope)}">
           <input type="hidden" name="redirect" value="${esc(redirect)}">
