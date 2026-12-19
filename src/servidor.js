@@ -728,6 +728,22 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
       }
 
       /* --------------------------------------------------- permiso de una app */
+      /* Permiso sin nombrar cuenta en la URL: la app pide scopes a secas y aquí se entra
+         (usuario+contraseña o passkey); después se sigue con la dirección de quien ha entrado.
+         Los clientes remoteStorage estándar usan /oauth/<dirección>, que sigue igual. */
+      if (camino === '/oauth' || camino === '/oauth/') {
+        const sesionOAuth = await sesionDe(req);
+        if (sesionOAuth) {
+          const consulta = url.search ? `?${url.search.slice(1)}` : '';
+          return redirigir(res, ruta(`/oauth/${encodeURIComponent(sesionOAuth.usuario)}${consulta}`));
+        }
+        return respuesta(res, 200, entrar({ raiz: raizPeticion,
+          abierto: ajustes.registroAbierto,
+          aviso: 'Para conceder el permiso, entra en tu cuenta. Después volverás a la pantalla de permiso.',
+          volver: req.url,
+        }));
+      }
+
       if (camino.startsWith('/oauth/') && camino !== '/oauth/token') {
         let usuario = camino.split('/')[2] || '';
         try { usuario = decodeURIComponent(usuario); } catch { /* se queda tal cual */ }

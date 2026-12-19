@@ -477,8 +477,10 @@ compatible (las peticiones estándar no cambian):
 
     scope=quemo:rw @dracspadel+casa/fotos:rw
 
-Se pide a la **cuenta propia** (no a la dirección de un grupo). Cada scope con `@` es un
-acceso adicional a ese almacén compartido:
+Se pide a la **cuenta propia** (no a la dirección de un grupo). Puede pedirse en
+`/oauth/<cuenta>` (como siempre) o en `/oauth` sin nombrar cuenta: entonces la pantalla pide
+entrar y concede a la cuenta con la que se entra. Cada scope con `@` es un acceso adicional a
+ese almacén compartido:
 
 - `@dracspadel/fotos:rw` → almacén por defecto del grupo `dracspadel`, módulo `fotos`.
 - `@dracspadel+casa/fotos:rw` → almacén `casa` del grupo `dracspadel`, módulo `fotos`.
