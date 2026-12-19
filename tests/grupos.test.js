@@ -367,7 +367,7 @@ test('grupos: de la app del grupo se va directo a sus documentos', async () => {
   });
 
   const html = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
-  assert.match(html, /panel\/carpetas\?espacio=&grupo=familia/,
+  assert.match(html, /datos\/grupo\/familia/,
     'los datos se abren desde la carpeta del almacén, no desde la app');
   assert.doesNotMatch(html, /panel\/apps\?grupo=/, 'ya no se enlaza la página vieja');
 
@@ -387,16 +387,20 @@ test('grupos: el almacén enseña sus carpetas y lleva a sus datos', async () =>
   await almacen.escribir('familia', 'notas/una.txt', Buffer.from('hola'), 'text/plain');
   await almacen.escribir('familia', 'recetas/dos.txt', Buffer.from('mas'), 'text/plain');
 
+  // la página vieja /panel/carpetas ya no existe: redirige al explorador de datos
+  const vieja = await fetch(`${base}/panel/carpetas?espacio=&grupo=familia`, { headers: { cookie: cookieHermano }, redirect: 'manual' });
+  assert.equal(vieja.status, 302);
+  assert.equal(vieja.headers.get('location'), '/datos/grupo/familia');
   const lista = await fetch(`${base}/panel/carpetas?espacio=&grupo=familia`, { headers: { cookie: cookieHermano } });
   assert.equal(lista.status, 200);
   const html = await lista.text();
   assert.match(html, /notas/, 'sale la carpeta notas');
   assert.match(html, /recetas/, 'y la carpeta recetas');
-  assert.match(html, /panel\/datos\?folder=notas&amp;espacio=&amp;grupo=familia|panel\/datos\?folder=notas&espacio=&grupo=familia/);
+  assert.match(html, /datos\/grupo\/familia\/carpeta\/notas/, 'enlaza a la carpeta en el explorador');
 
   // y la tarjeta del grupo ofrece Ver carpetas en cada almacén
   const grupos = await (await fetch(`${base}/panel/grupos`, { headers: { cookie: cookieJefa } })).text();
-  assert.match(grupos, /panel\/carpetas\?espacio=&grupo=familia/);
+  assert.match(grupos, /datos\/grupo\/familia/);
   await cerrar();
 });
 

@@ -116,3 +116,25 @@ test('explorador: cuenta propia con /datos/usuario/... y nadie más', async () =
   assert.equal(sinSesion.status, 302);
   await a.cerrar();
 });
+
+test('explorador: cada carpeta trae Ver registro, y el registro filtra por esa carpeta', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+  await a.almacen.anotar({ direccion: 'dracspadel', quien: 'herme', app: 'app.test', accion: 'guardar', ruta: 'cuadra/jugadores/j1.json' });
+  await a.almacen.anotar({ direccion: 'dracspadel', quien: 'herme', app: 'app.test', accion: 'guardar', ruta: 'cuadra/a.json' });
+
+  const html = await (await fetch(`${a.base}/datos/grupo/dracspadel/carpeta/cuadra`, { headers: { cookie } })).text();
+  assert.match(html, /panel\/registro\?direccion=dracspadel&carpeta=cuadra%2Fjugadores/, 'botón de registro en la subcarpeta');
+  assert.match(html, /panel\/registro\?direccion=dracspadel&carpeta=cuadra"/, 'y en la carpeta actual');
+  assert.match(html, /Registro de esta carpeta/);
+
+  const reg = await (await fetch(`${a.base}/panel/registro?direccion=dracspadel&carpeta=cuadra%2Fjugadores`, { headers: { cookie } })).text();
+  assert.match(reg, /jugadores\/j1\.json/, 'sale lo de jugadores');
+  assert.doesNotMatch(reg, /cuadra\/a\.json/, 'y no lo del resto de la carpeta padre');
+
+  // el botón de la tarjeta del grupo ya lleva al explorador
+  const grupos = await (await fetch(`${a.base}/panel/grupos`, { headers: { cookie } })).text();
+  assert.match(grupos, /datos\/grupo\/dracspadel/);
+  assert.doesNotMatch(grupos, /panel\/carpetas/);
+  await a.cerrar();
+});

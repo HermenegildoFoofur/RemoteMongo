@@ -2145,7 +2145,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '' } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '' } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2172,7 +2172,11 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
         <a class="text-acento hover:underline" href="panel?vista=app">Apps por carpeta</a>
       </div>
-      <h1 class="mt-2 text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <h1 class="text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
+        ${carpeta && direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
+           href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta)}">Registro de esta carpeta</a>` : ''}
+      </div>
       <p class="mt-1 text-sm text-tenue">${esc(grupo ? `Almacén compartido · ${grupo}${espacio ? '+' + espacio : ''}` : usuario)}${espacio ? ` · almacén «${esc(espacio)}»` : ''}</p>
       ${almacenes.length > 1 ? `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <span class="text-tenue">Está en:</span>
@@ -2224,11 +2228,13 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
             <span aria-hidden="true">⬆️</span><span>Volver a la carpeta superior</span>
             <span class="mono text-xs text-tenue">${esc(nombrePadre)}</span></a>
         </li>` : ''}
-        ${subcarpetas.map((sub) => `<li class="py-2">
+        ${subcarpetas.map((sub) => `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline"
              href="${esc(baseHijos)}/${encodeURIComponent(sub)}">
             <span aria-hidden="true">📁</span><span class="mono break-all">${esc(sub)}</span>
           </a>
+          ${direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
+             href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta ? `${carpeta}/${sub}` : sub)}">Registro</a>` : ''}
         </li>`).join('')}
         ${docs.length ? docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
         <li class="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -2323,7 +2329,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
           </div>
           <div class="flex flex-wrap items-center gap-1">
             <a class="boton-suave px-2 py-0.5 text-xs"
-               href="panel/carpetas?espacio=${encodeURIComponent(espacio)}&grupo=${encodeURIComponent(g.nombre)}">Ver carpetas</a>
+               href="datos/grupo/${encodeURIComponent(g.nombre)}${espacio ? '/espacio/' + encodeURIComponent(espacio) : ''}">Ver datos</a>
             <a class="boton-suave px-2 py-0.5 text-xs"
                href="panel/registro?direccion=${encodeURIComponent(dirCorta)}">Registro</a>
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"

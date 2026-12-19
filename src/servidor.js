@@ -1710,7 +1710,8 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
             .map(([id, texto]) => ({ id, texto })),
           quienes: [...new Set(todas.map((o) => o.quien).filter(Boolean))].sort(),
         };
-        const ops = todas.filter((o) => (!filtros.carpeta || carpetaDe(o) === filtros.carpeta)
+        const ops = todas.filter((o) => (!filtros.carpeta || o.ruta === filtros.carpeta
+          || String(o.ruta || '').startsWith(`${filtros.carpeta}/`))
           && (!filtros.app || o.app === filtros.app)
           && (!filtros.conexion || o.conexion === filtros.conexion)
           && (!filtros.quien || o.quien === filtros.quien));
@@ -1810,27 +1811,16 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         return redirigir(res, ruta(destino));
       }
 
+      /* La página vieja de carpetas ya no existe: es el explorador de datos. */
       if (camino === '/panel/carpetas') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
-        let dir;
-        if (grupo) {
-          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
-          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
-          dir = suyo.dir;
-        } else {
-          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
-        }
-        const m = await almacen.resumenMetadatos(dir);
-        const carpetas = (m.categorias || [])
-          .map((c) => ({ carpeta: c.categoria, documentos: c.documentos, bytes: c.bytes }))
-          .filter((c) => c.carpeta);
-        return respuesta(res, 200, carpetasDeAlmacen({
-          usuario: cuenta.usuario, espacio: esp, grupo, carpetas, raiz: raizPeticion,
-        }));
+        const base = grupo
+          ? `/datos/grupo/${encodeURIComponent(grupo)}`
+          : `/datos/usuario/${encodeURIComponent(cuenta.usuario)}`;
+        return redirigir(res, ruta(`${base}${esp ? `/espacio/${encodeURIComponent(esp)}` : ''}`));
       }
 
       /* Explorador de datos con rutas limpias, en español:
@@ -1874,7 +1864,7 @@ export function crearServidor({ almacen, config, conectarMongo = null }) {
         }
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
-          grupo, almacenes, subcarpetas, aviso,
+          grupo, almacenes, subcarpetas, aviso, direccion: dir,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
         }));
