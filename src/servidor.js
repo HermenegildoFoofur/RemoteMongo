@@ -7,7 +7,9 @@
 
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, unlinkSync } from 'node:fs';
+import path from 'node:path';
+import { Binary, EJSON } from 'bson';
 import { AlmacenMongo, AlmacenMemoria, normal } from './store.js';
 import { analizarScopes, permite } from './scopes.js';
 import {
@@ -21,11 +23,11 @@ import {
 } from './passkeys.js';
 import { fusionarTexto } from './mezcla.js';
 import {
-  guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE,
+  guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE, dirCopias,
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, altaConPasskey, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  alta, altaConPasskey, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, copiasAdmin, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -91,7 +93,81 @@ function rutaValida(valor) {
  * @param {object} opciones.config             {configurado, dominio, https, registroAbierto, secreto, mongoUrl, mongoDb}
  * @param {function} [opciones.conectarMongo]  async (url, db) => almacén (solo para la instalación)
  */
-export function crearServidor({ almacen, config, conectarMongo = null }) {
+/* ------------------------------------------------------------ copias de seguridad */
+/** Pasa los Buffer a Binary: así EJSON los guarda y los devuelve tal cual. */
+const aBson = (v) => {
+  if (Buffer.isBuffer(v)) return new Binary(v);
+  if (Array.isArray(v)) return v.map(aBson);
+  if (v && typeof v === 'object' && !(v instanceof Date) && !v._bsontype) {
+    const o = {};
+    for (const k of Object.keys(v)) o[k] = aBson(v[k]);
+    return o;
+  }
+  return v;
+};
+
+const nombreDeCopia = (d = new Date()) => `remotemongo-${d.toISOString().replace(/[:.]/g, '-')}.json`;
+
+/** Copia completa: la base tal cual (cifrada) más la clave que descifra. Se guardan 10. */
+export async function crearCopiaCompleta(almacen) {
+  const dir = dirCopias();
+  mkdirSync(dir, { recursive: true });
+  const inst = leerInstalacion();
+  const copia = {
+    formato: 'remotemongo-copia', version: 1, fecha: new Date().toISOString(),
+    dominio: inst.dominio || '', claveCifrado: inst.claveCifrado || '',
+    datos: await almacen.volcadoCrudo(),
+  };
+  const nombre = nombreDeCopia();
+  writeFileSync(path.join(dir, nombre), EJSON.stringify(aBson(copia), { relaxed: false }), { mode: 0o600 });
+  const todas = readdirSync(dir).filter((f) => /^remotemongo-.*\.json$/.test(f)).sort();
+  for (const vieja of todas.slice(0, Math.max(0, todas.length - 10))) {
+    try { unlinkSync(path.join(dir, vieja)); } catch { /* da igual */ }
+  }
+  return { nombre, fecha: copia.fecha };
+}
+
+export function listarCopias() {
+  try {
+    return readdirSync(dirCopias())
+      .filter((f) => /\.json$/.test(f))
+      .sort().reverse()
+      .map((f) => {
+        const s = statSync(path.join(dirCopias(), f));
+        return { nombre: f, tamano: s.size, fecha: s.mtime.toISOString() };
+      });
+  } catch { return []; }
+}
+
+/** Restaura una copia entera; si trae otra clave, se adopta (y hay que reiniciar). */
+export async function restaurarTextoDeCopia(almacen, texto) {
+  let obj;
+  try { obj = EJSON.parse(String(texto)); } catch { throw new Error('el fichero no es una copia válida'); }
+  if (!obj || obj.formato !== 'remotemongo-copia' || !obj.datos) {
+    throw new Error('no parece una copia de RemoteMongo');
+  }
+  await almacen.restaurarCrudo(obj.datos);
+  let clave = false;
+  const inst = leerInstalacion();
+  if (obj.claveCifrado && obj.claveCifrado !== inst.claveCifrado) {
+    guardarAjustes({ claveCifrado: obj.claveCifrado });
+    clave = true;
+  }
+  return { fecha: obj.fecha || '', documentos: (obj.datos.documentos || []).length, clave };
+}
+
+/** Al arrancar y cada pocas horas: si no hay copia de los últimos RM_COPIAS_DIAS (7), se hace. */
+export async function copiaSiToca(almacen) {
+  const dias = Number(process.env.RM_COPIAS_DIAS || 7);
+  const copias = listarCopias();
+  const ultima = copias.length ? new Date(copias[0].fecha).getTime() : 0;
+  if (Date.now() - ultima >= dias * 24 * 3600 * 1000) {
+    const r = await crearCopiaCompleta(almacen);
+    console.log(`remotemongo: copia de seguridad ${r.nombre}`);
+  }
+}
+
+export function crearServidor({ almacen, config, conectarMongo = null, reiniciar = null }) {
   const codigos = new Map();
   const ajustes = {
     ...config,
@@ -2394,6 +2470,67 @@ if (camino === '/panel/app') {
           return json(res, 200, resultado);
         }
 
+        /* Copias de seguridad completas: listar, crear, descargar, restaurar y subir */
+        if (camino === '/admin/copias' && req.method === 'GET') {
+          const aviso = String(url.searchParams.get('aviso') || '');
+          const textos = {
+            creada: 'Copia creada.',
+            restaurada: 'Copia restaurada. Si tenía otra clave de cifrado, el servidor se reinicia ahora.',
+            error: 'No se pudo restaurar esa copia.',
+          };
+          return respuesta(res, 200, copiasAdmin({ raiz: raizPeticion, copias: listarCopias(), aviso: textos[aviso] || '' }));
+        }
+        if (camino === '/admin/copias/crear' && req.method === 'POST') {
+          await crearCopiaCompleta(almacen);
+          return redirigir(res, ruta('/admin/copias?aviso=creada'));
+        }
+        if (camino === '/admin/copias/descargar' && req.method === 'GET') {
+          const nombre = String(url.searchParams.get('f') || '');
+          if (!/^[\w.-]+\.json$/.test(nombre)) return json(res, 400, { error: 'nombre no válido' });
+          let contenido;
+          try { contenido = readFileSync(path.join(dirCopias(), nombre)); } catch {
+            return json(res, 404, { error: 'no existe esa copia' });
+          }
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${nombre}"`,
+            'Cache-Control': 'no-store',
+          });
+          return res.end(contenido);
+        }
+        if (camino === '/admin/copias/restaurar' && req.method === 'POST') {
+          const crudo = (await leerCuerpo(req)).toString('utf8');
+          let cuerpo = null;
+          try { cuerpo = JSON.parse(crudo); } catch { /* quizá viene de un formulario */ }
+          let texto = '';
+          const leerDelServidor = (nombreBruto) => {
+            const nombre = String(nombreBruto || '');
+            if (!/^[\w.-]+\.json$/.test(nombre)) return { error: 'nombre no válido' };
+            try { return { texto: readFileSync(path.join(dirCopias(), nombre), 'utf8') }; } catch {
+              return { error: 'no existe esa copia' };
+            }
+          };
+          if (cuerpo && typeof cuerpo === 'object' && !cuerpo.formato) {
+            const r = leerDelServidor(cuerpo.nombre || cuerpo.ficha);
+            if (r.error) return json(res, r.error === 'no existe esa copia' ? 404 : 400, { error: r.error });
+            texto = r.texto;
+          } else if (cuerpo && cuerpo.formato) {
+            texto = crudo; /* la propia copia subida */
+          } else {
+            const datosForm = form(crudo);
+            const r = leerDelServidor(datosForm.ficha || datosForm.nombre);
+            if (r.error) return json(res, r.error === 'no existe esa copia' ? 404 : 400, { error: r.error });
+            texto = r.texto;
+          }
+          try {
+            const r = await restaurarTextoDeCopia(almacen, texto);
+            if (r.clave && reiniciar) setTimeout(() => reiniciar(), 400);
+            return json(res, 200, { ok: true, ...r });
+          } catch (err) {
+            return json(res, 400, { error: err.message });
+          }
+        }
+
         if (req.method === 'POST') {
           const datos = form(await leerCuerpo(req));
           if (camino === '/admin/borrar-usuario') {
@@ -2724,11 +2861,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (instalacion.claveHuella) config.claveHuella = instalacion.claveHuella;
   if (instalacion.claveNueva) config.claveNueva = true;
 
-  const servidor = crearServidor({ almacen, config, conectarMongo });
+  const servidor = crearServidor({ almacen, config, conectarMongo, reiniciar: () => {
+    console.log('remotemongo: reiniciando tras restaurar una copia con otra clave');
+    setTimeout(() => process.exit(0), 500);
+  } });
   servidor.listen(config.puerto, '0.0.0.0', () => {
     console.log(`remotemongo: :${config.puerto} · ${config.configurado ? config.dominio : 'SIN INSTALAR (/instalar)'}`
       + ` · cifrado ${cifrador.activo ? 'activo' : 'INACTIVO'}`);
   });
+  /* Copia automática: al arrancar si toca, y se vuelve a mirar cada 6 horas. */
+  if (instalacion.configurado) {
+    const avisar = (e) => console.error('remotemongo: la copia automática falló:', e.message);
+    copiaSiToca(almacen).catch(avisar);
+    setInterval(() => copiaSiToca(almacen).catch(avisar), 6 * 3600 * 1000).unref();
+  }
   for (const senal of ['SIGTERM', 'SIGINT']) {
     process.on(senal, () => servidor.close(() => process.exit(0)));
   }

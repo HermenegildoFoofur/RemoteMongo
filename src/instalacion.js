@@ -16,6 +16,9 @@ const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ruta = () => process.env.RM_INSTALACION || path.join(RAIZ, 'state', 'instalacion.json');
 export const FICHERO = ruta();
 
+/** Carpeta de las copias de seguridad: junto al fichero de instalación (state/copias), salvo RM_COPIAS. */
+export const dirCopias = () => process.env.RM_COPIAS || path.join(path.dirname(ruta()), 'copias');
+
 /** «/remotemongo/» → «/remotemongo»; «/» o vacío → «» (raíz). */
 export function normalizarRutaBase(valor) {
   let v = String(valor ?? '').trim();

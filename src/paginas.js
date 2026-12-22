@@ -776,6 +776,76 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
 }
 
 /** Administración: solo metadatos. Datos de api/admin; acciones por formulario. */
+/* ------------------------------------------------------- copias de seguridad */
+export function copiasAdmin({ copias = [], aviso = '', raiz = '' } = {}) {
+  const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
+  return pagina('Copias de seguridad', `
+    <div class="mx-auto max-w-2xl">
+      <a class="text-sm text-acento hover:underline" href="admin">← Administración</a>
+      <h1 class="mt-2 text-2xl font-semibold">Copias de seguridad</h1>
+      <p class="mt-1 text-sm text-tenue">Copia completa de la base y de la clave de cifrado. Se hace una
+        automáticamente cada 7 días (<span class="mono">RM_COPIAS_DIAS</span>) y se conservan las 10 últimas en
+        <span class="mono">state/copias</span>. Descárgala también fuera del servidor: si se pierde el volumen y
+        no hay copia, no se puede descifrar nada.</p>
+      ${aviso ? `<div class="mt-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
+      <form method="post" action="admin/copias/crear" class="mt-4">
+        <button class="boton-principal">💾 Hacer copia ahora</button>
+      </form>
+      <h2 class="mt-6 text-lg font-semibold">Copias en el servidor</h2>
+      ${copias.length ? `<ul class="mt-2 space-y-2">${copias.map((c) => `<li class="caja flex flex-wrap items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="mono break-all text-sm">${esc(c.nombre)}</div>
+          <div class="text-xs text-tenue">${esc(String(c.fecha).slice(0, 16).replace('T', ' '))} · ${kb(c.tamano)}</div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <a class="boton-suave px-3 py-1 text-xs" href="admin/copias/descargar?f=${encodeURIComponent(c.nombre)}">⬇️ Descargar</a>
+          <button type="button" class="boton-suave px-3 py-1 text-xs text-peligro" data-restaurar="${esc(c.nombre)}">↩️ Restaurar</button>
+        </div>
+      </li>`).join('')}</ul>` : '<p class="caja mt-2 text-sm text-tenue">Todavía no hay copias.</p>'}
+      <h2 class="mt-6 text-lg font-semibold">Restaurar desde un fichero</h2>
+      <div class="caja mt-2 space-y-3">
+        <input type="file" id="fichero-copia" accept=".json,application/json" class="block w-full text-sm">
+        <button type="button" id="restaurar-fichero" class="boton-suave">↩️ Subir y restaurar</button>
+        <p class="text-xs text-tenue">Restaurar sustituye <strong>todo</strong> lo que hay ahora (cuentas, documentos,
+          grupos, conexiones). Si la copia trae otra clave de cifrado, el servidor se reinicia solo.</p>
+      </div>
+      <script>
+        (function () {
+          async function restaurar(cuerpo, boton) {
+            if (!confirm('Se sustituirá todo el contenido actual por la copia. ¿Seguir?')) return;
+            const textoInicial = boton ? boton.textContent : '';
+            if (boton) { boton.disabled = true; boton.textContent = 'Restaurando…'; }
+            try {
+              const r = await fetch('admin/copias/restaurar', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+              });
+              const j = await r.json().catch(() => ({}));
+              if (!r.ok) throw new Error(j.error || 'no se pudo restaurar');
+              alert('Copia restaurada.' + (j.clave ? ' La clave ha cambiado: el servidor se está reiniciando.' : ''));
+              location.reload();
+            } catch (e) {
+              alert('Error: ' + e.message);
+              if (boton) { boton.disabled = false; boton.textContent = textoInicial; }
+            }
+          }
+          document.querySelectorAll('[data-restaurar]').forEach((b) => {
+            b.addEventListener('click', () => restaurar({ nombre: b.dataset.restaurar }, b));
+          });
+          const botonF = document.getElementById('restaurar-fichero');
+          if (botonF) botonF.addEventListener('click', async () => {
+            const f = document.getElementById('fichero-copia').files[0];
+            if (!f) { alert('Elige un fichero de copia.'); return; }
+            try {
+              await restaurar(JSON.parse(await f.text()), botonF);
+            } catch (e) {
+              alert('Ese fichero no es una copia válida: ' + e.message);
+            }
+          });
+        })();
+      </script>
+    </div>`, { raiz });
+}
+
 export function panelAdmin({ error = '', raiz = '' } = {}) {
   return pagina('Administración', `
     ${VUE}
@@ -788,6 +858,8 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
             ocupado. El contenido de las cuentas no se puede leer desde aquí.</p>
           <a class="boton-suave mt-2 inline-block px-3 py-1 text-xs" href="panel/registro">
             Registro de operaciones (todas las cuentas)</a>
+          <a class="boton-suave ml-1 mt-2 inline-block px-3 py-1 text-xs" href="admin/copias">
+            💾 Copias de seguridad</a>
         </div>
 
         <div v-if="error" class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">

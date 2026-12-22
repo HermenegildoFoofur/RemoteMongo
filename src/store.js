@@ -363,6 +363,26 @@ export class AlmacenMongo {
     };
   }
 
+  /* ------------------------------------------- copia y restauración completas */
+  /** Todas las colecciones tal cual (el contenido sigue cifrado) para una copia. */
+  async volcadoCrudo() {
+    const datos = {};
+    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones']) {
+      datos[c] = await this.db.collection(c).find({}).toArray();
+    }
+    return datos;
+  }
+
+  /** Sustituye el contenido de la base por el de una copia. La clave la gestiona quien llama. */
+  async restaurarCrudo(datos = {}) {
+    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones']) {
+      await this.db.collection(c).deleteMany({});
+      const lista = Array.isArray(datos[c]) ? datos[c] : [];
+      if (lista.length) await this.db.collection(c).insertMany(lista);
+    }
+    return true;
+  }
+
   async usuario(nombre) {
     return this.usuarios.findOne({ usuario: trocear(nombre).cuenta });
   }
@@ -961,6 +981,37 @@ export class AlmacenMemoria {
       totalBytes: uso.reduce((s, c) => s + c.bytes, 0),
     };
   }
+  async volcadoCrudo() {
+    const lista = (m) => [...m.values()].map((x) => ({ ...x }));
+    return {
+      documentos: lista(this.docs), usuarios: lista(this.usuarios), tokens: lista(this.tokens),
+      grupos: lista(this.grupos), credenciales: lista(this.credenciales),
+      operaciones: this.ops.map((o) => ({ ...o })),
+    };
+  }
+
+  async restaurarCrudo(datos = {}) {
+    const aBuffer = (v) => {
+      if (Buffer.isBuffer(v)) return v;
+      if (v && typeof v === 'object' && v.buffer) return Buffer.from(v.buffer);
+      return v;
+    };
+    this.docs.clear();
+    for (const d of datos.documentos || []) {
+      this.docs.set(this.clave(`${d.usuario}${d.espacio ? `+${d.espacio}` : ''}`, d.path), { ...d, cuerpo: aBuffer(d.cuerpo) });
+    }
+    this.usuarios.clear();
+    for (const u of datos.usuarios || []) this.usuarios.set(String(u.usuario).toLowerCase(), { ...u });
+    this.tokens.clear();
+    for (const t of datos.tokens || []) this.tokens.set(t.id, { ...t });
+    this.grupos.clear();
+    for (const g of datos.grupos || []) this.grupos.set(g.nombre, { ...g });
+    this.credenciales.clear();
+    for (const c of datos.credenciales || []) this.credenciales.set(c.id, { ...c });
+    this.ops = (datos.operaciones || []).map((o) => ({ ...o }));
+    return true;
+  }
+
   async usuario(nombre) { return this.usuarios.get(trocear(nombre).cuenta) || null; }
   async guardarRecuperacion({ token, usuario, caduca }) {
     this.recuperaciones.set(huellaToken(token), {

@@ -125,6 +125,21 @@ Para saber si la clave sigue siendo la misma, mira `/salud`: trae `clave` (una h
 `claveDe` (`estado` si sale del volumen, `entorno` si viene de `RM_CLAVE_CIFRADO`). Si esa
 huella cambia entre reinicios, algo está borrando el estado.
 
+### Copias de seguridad
+
+En «Administración → 💾 Copias de seguridad» («/admin/copias»):
+
+- **Hacer copia ahora**: copia completa de la base (tal cual, cifrada) y de la clave que la descifra; se guarda en
+  «state/copias» (volumen «rm-estado», permisos 600) y se conservan las 10 últimas.
+- **Automática**: al arrancar y cada 6 horas se comprueba si hay una copia de los últimos «RM_COPIAS_DIAS» días
+  (7 por defecto); si no, se hace una.
+- **Descargar**: para guardar la copia fuera del servidor («rm-estado» se puede perder).
+- **Restaurar**: desde la lista o subiendo un fichero «.json»; sustituye «todo« lo que hay (cuentas, documentos,
+  grupos, conexiones) y, si la copia trae otra clave de cifrado, la adopta y el servidor se reinicia solo.
+
+La copia lleva la clave de cifrado en claro: trátala como un secreto. Si el volumen se pierde y no hay copia
+descargada, no hay forma de descifrar los documentos.
+
 ### Detrás de un proxy con TLS
 
 El servidor **habla http siempre**: no sirve certificados, el TLS lo pone el proxy.
