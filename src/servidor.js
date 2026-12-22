@@ -2666,6 +2666,25 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const { MongoClient } = await import('mongodb');
   const instalacion = leerInstalacion();
 
+  /* Si no hay clave guardada (ni en el volumen ni en RM_CLAVE_CIFRADO) pero ya hay documentos
+     cifrados en la base, generar una nueva los dejaría ilegibles para siempre. Mejor no arrancar. */
+  if (instalacion.configurado && !instalacion.claveCifrado && !process.env.RM_CLAVE_CIFRADO) {
+    try {
+      const cliente = new MongoClient(instalacion.mongoUrl, { serverSelectionTimeoutMS: 5000 });
+      await cliente.connect();
+      const n = await cliente.db(instalacion.mongoDb).collection('documentos').countDocuments({});
+      await cliente.close();
+      if (n > 0) {
+        console.error(`remotemongo: hay ${n} documento(s) cifrados en la base y no encuentro la clave.`);
+        console.error('remotemongo: no arranco con una clave nueva (dejaría todo ilegible).');
+        console.error('remotemongo: recupera state/instalacion.json (volumen rm-estado) o pon RM_CLAVE_CIFRADO en el .env.');
+        process.exit(1);
+      }
+    } catch (err) {
+      console.error('remotemongo: no pude comprobar si hay documentos:', err.message);
+    }
+  }
+
   // La clave de cifrado vive en instalacion.json, nunca en MongoDB.
   const claveUsada = instalacion.configurado ? claveDeCifrado(instalacion) : null;
   const cifrador = crearCifrador(claveUsada);
