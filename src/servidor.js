@@ -1896,6 +1896,16 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         const datos = form(await leerCuerpo(req));
         const grupo = await almacen.grupo(datos.grupo);
         const espacio = String(datos.espacio || '').toLowerCase();
+        /* El almacén por defecto es el propio grupo: borrarlo es borrar el grupo entero. */
+        if (grupo && espacio === '') {
+          if (grupo.creador === cuenta.usuario) {
+            await almacen.anotar({
+              direccion: grupo.nombre, quien: cuenta.usuario, app: 'panel', accion: 'borrar grupo', ruta: '',
+            });
+            await almacen.borrarGrupo(grupo.nombre);
+          }
+          return redirigir(res, ruta('/panel/grupos'));
+        }
         const almacenDatos = grupo && (grupo.almacenes || {})[espacio];
         if (almacenDatos && almacenDatos.creador === cuenta.usuario) {
           await almacen.anotar({
@@ -2011,9 +2021,24 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
               url: urlDatos(cuenta.usuario, { grupo, esp: e, carpeta }).replace(/^\//, '') });
           }
         }
+        /* Borrar el almacén (o el grupo, si es el de por defecto) desde el explorador */
+        let borrar = null;
+        if (grupo) {
+          const g = await almacen.grupo(grupo);
+          const creador = esp ? (((g && g.almacenes) || {})[esp] || {}).creador : (g && g.creador);
+          if (g && creador === cuenta.usuario) {
+            borrar = {
+              grupo, espacio: esp,
+              etiqueta: esp ? 'Borrar almacén' : 'Borrar grupo',
+              texto: esp
+                ? 'Se borrará este almacén del grupo y sus datos. ¿Seguro?'
+                : 'Es el almacén por defecto: se borrará el grupo entero, con todos sus almacenes y datos. ¿Seguro?',
+            };
+          }
+        }
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
-          grupo, almacenes, subcarpetas, aviso, direccion: dir,
+          grupo, almacenes, subcarpetas, aviso, direccion: dir, borrar,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
         }));

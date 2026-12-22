@@ -35,6 +35,59 @@ const SCRIPT_TEMA = `<script>
   })();
 </script>`;
 
+/* Confirmación en dos pasos para lo que borra o toca datos: el primer clic pide «otra vez»,
+   el segundo hace. No usa dialogos nativos (que algunos navegadores dentro de apps ignoran). */
+const SCRIPT_CONFIRMAR = `<script>
+  (function () {
+    var armado = null;
+    function desarmar() {
+      if (!armado) return;
+      if (armado.form) armado.form.removeAttribute('data-confirmado');
+      if (armado.boton) {
+        if (armado.boton.getAttribute('data-texto') !== null) armado.boton.textContent = armado.boton.getAttribute('data-texto');
+        armado.boton.classList.remove('boton-principal');
+        armado.boton.classList.add('boton-peligro');
+      }
+      armado = null;
+    }
+    document.addEventListener('click', function (e) {
+      var boton = e.target && e.target.closest ? e.target.closest('form button') : null;
+      if (!boton || !boton.form) return;
+      var form = boton.form;
+      var pide = boton.classList.contains('boton-peligro') || boton.hasAttribute('data-confirmar') || form.hasAttribute('data-confirmar');
+      if (!pide) return;
+      if (form.getAttribute('data-confirmado') === 'si' && armado && armado.boton === boton) { desarmar(); return; }
+      e.preventDefault();
+      desarmar();
+      var msg = boton.getAttribute('data-confirmar') || form.getAttribute('data-confirmar') || '¿Seguro? Pulsa otra vez para confirmar';
+      boton.setAttribute('data-texto', boton.textContent);
+      boton.classList.remove('boton-peligro');
+      boton.classList.add('boton-principal');
+      boton.textContent = msg;
+      form.setAttribute('data-confirmado', 'si');
+      armado = { form: form, boton: boton };
+      setTimeout(desarmar, 8000);
+    }, true);
+    /* Para botones que no envían un formulario (acciones por JS): mismo «pulsa otra vez». */
+    window.confirmarEnDosPasos = function (boton, texto, accion) {
+      if (!boton) { accion(); return; }
+      if (boton.getAttribute('data-armado') === 'si') {
+        boton.removeAttribute('data-armado');
+        if (boton.getAttribute('data-texto') !== null) boton.textContent = boton.getAttribute('data-texto');
+        accion();
+        return;
+      }
+      boton.setAttribute('data-armado', 'si');
+      if (boton.getAttribute('data-texto') === null) boton.setAttribute('data-texto', boton.textContent);
+      boton.textContent = texto;
+      setTimeout(function () {
+        boton.removeAttribute('data-armado');
+        if (boton.getAttribute('data-texto') !== null) boton.textContent = boton.getAttribute('data-texto');
+      }, 8000);
+    };
+  })();
+</script>`;
+
 const SCRIPT_BOTON_TEMA = `<script>
   (function () {
     var boton = document.getElementById('tema');
@@ -92,6 +145,7 @@ ${cuerpo}
   · <a class="text-acento hover:underline" href="https://github.com/HermenegildoFoofur/RemoteMongo" target="_blank" rel="noopener">GitHub</a>
 </footer>
 ${SCRIPT_BOTON_TEMA}
+${SCRIPT_CONFIRMAR}
 </body></html>`;
   const valorBase = base || (raiz ? `${raiz}/` : '/');
   return relativizar(html).replace('__BASE__', valorBase);
@@ -473,7 +527,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                         @click="copiar(al.direccion, 'dir-' + al.espacio)">
                   {{ copiado['dir-' + al.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
                 <form v-if="al.espacio" method="post" action="panel/espacio" class="m-0"
-                      onsubmit="return confirm('Se borrará este almacén y todo lo que tenga dentro. ¿Seguro?')">
+                      data-confirmar="Se borrará este almacén y todo lo que tenga dentro.">
                   <input type="hidden" name="accion" value="borrar">
                   <input type="hidden" name="espacio" :value="al.espacio">
                   <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
@@ -558,7 +612,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                     </div>
                   </div>
                   <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                          @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre)">
+                          @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre, $event.target)">
                     Desconectar</button>
                 </li>
               </ul>
@@ -596,7 +650,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                  :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta)">
                 ⬇️ Descargar carpeta</a>
               <form method="post" action="panel/carpeta/borrar" class="m-0"
-                    onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ', sus documentos y los permisos de las apps que la usan. ¿Seguro?')">
+                    :data-confirmar="'Se borrará la carpeta ' + c.carpeta + ', sus documentos y los permisos de las apps que la usan.'">
                 <input type="hidden" name="carpeta" :value="c.carpeta">
                 <button class="boton-peligro px-3 py-1 text-xs">Borrar en todos</button>
               </form>
@@ -619,7 +673,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                    :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
                   ⬇️ Descargar este almacén</a>
                 <form v-if="al.documentos" method="post" action="panel/carpeta/borrar" class="m-0"
-                      onsubmit="return confirm('Se borrará la carpeta ' + c.carpeta + ' solo en el almacén ' + al.etiqueta + '. El resto de almacenes no se toca. ¿Seguro?')">
+                      :data-confirmar="'Se borrará la carpeta ' + c.carpeta + ' solo en el almacén ' + al.etiqueta + '. El resto de almacenes no se toca.'">
                   <input type="hidden" name="carpeta" :value="c.carpeta">
                   <input type="hidden" name="espacio" :value="al.espacio">
                   <button class="boton-peligro px-3 py-1 text-xs">Borrar aquí</button>
@@ -634,7 +688,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
             <p class="mt-2 text-xs text-tenue">Para cuando te equivocaste de almacén: elige de dónde a dónde y qué
               hacer con lo que ya exista en el destino.</p>
             <form method="post" action="panel/app/mover" class="mt-3 space-y-3"
-                  onsubmit="return confirm('Se tocarán los datos de esta carpeta en dos almacenes. ¿Seguir?')">
+                  data-confirmar="Se tocarán los datos de esta carpeta en dos almacenes.">
               <input type="hidden" name="app" :value="c.carpeta">
               <div class="grid gap-3 sm:grid-cols-2">
                 <div>
@@ -695,14 +749,14 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
                     <button type="button" class="boton-suave px-3 py-1 text-xs"
                             @click="renombrar(d)">Renombrar</button>
                     <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                            @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre)">
+                            @click="desconectar([d.id], (d.dispositivo || 'este dispositivo'), a.nombre, $event.target)">
                       Desconectar</button>
                   </div>
                 </li>
               </ul>
               <button v-if="a.dispositivos.length > 1" type="button"
                       class="boton-enlace mt-3 text-xs text-peligro"
-                      @click="desconectar(a.dispositivos.map((d) => d.id), a.nombre + ' en todos sus dispositivos')">
+                      @click="desconectar(a.dispositivos.map((d) => d.id), a.nombre + ' en todos sus dispositivos', $event.target)">
                 Desconectar todas las de esta app</button>
             </div>
           </details>
@@ -737,8 +791,10 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
           if (r.ok || r.redirected) location.reload();
           else alert('No se pudo renombrar.');
         },
-        async desconectar(ids, quien = 'la app') {
-          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
+        async desconectar(ids, quien = 'la app', boton = null) {
+          let listo = false;
+          window.confirmarEnDosPasos(boton, 'Pulsa otra vez: desconectar ' + quien, () => { listo = true; });
+          if (!listo) return;
           const cuerpo = new URLSearchParams();
           cuerpo.set('ids', (ids || []).join(','));
           const r = await fetch('panel/revocar', {
@@ -811,8 +867,11 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '' } = {}) {
       </div>
       <script>
         (function () {
-          async function restaurar(cuerpo, boton) {
-            if (!confirm('Se sustituirá todo el contenido actual por la copia. ¿Seguir?')) return;
+          function restaurar(cuerpo, boton) {
+            let listo = false;
+            window.confirmarEnDosPasos(boton, 'Pulsa otra vez: restaurar (se sustituye todo)', () => { listo = true; });
+            if (!listo) return;
+            (async function () {
             const textoInicial = boton ? boton.textContent : '';
             if (boton) { boton.disabled = true; boton.textContent = 'Restaurando…'; }
             try {
@@ -827,6 +886,7 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '' } = {}) {
               alert('Error: ' + e.message);
               if (boton) { boton.disabled = false; boton.textContent = textoInicial; }
             }
+            })();
           }
           document.querySelectorAll('[data-restaurar]').forEach((b) => {
             b.addEventListener('click', () => restaurar({ nombre: b.dataset.restaurar }, b));
@@ -895,7 +955,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                   {{ u.activo === false ? 'Activar' : 'Desactivar' }}</button>
               </form>
               <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                      @click="borrarUsuario(u.usuario)">Borrar cuenta</button>
+                      @click="borrarUsuario(u.usuario, $event.target)">Borrar cuenta</button>
               </div>
             </div>
 
@@ -922,7 +982,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                     </div>
                   </div>
                   <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                          @click="desconectarAdmin(a.ids, a.nombre)">Desconectar</button>
+                          @click="desconectarAdmin(a.ids, a.nombre, $event.target)">Desconectar</button>
                 </li>
               </ul>
               <p v-else class="text-xs text-tenue">Ninguna app conectada.</p>
@@ -1024,7 +1084,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                       <p class="mt-1 text-xs text-tenue" v-if="a.n > 1">{{ a.n }} conexiones</p>
                     </div>
                     <button type="button" class="boton-peligro px-3 py-1 text-xs"
-                            @click="desconectarAdmin(a.ids, a.nombre)">Desconectar</button>
+                            @click="desconectarAdmin(a.ids, a.nombre, $event.target)">Desconectar</button>
                   </div>
 
                   <ul class="mt-2 space-y-1">
@@ -1037,7 +1097,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
                           <template v-else> · sin usuario anotado (autorizada antes de v0.65)</template></span>
                       </span>
                       <button v-if="a.n > 1" type="button" class="boton-suave px-2 py-0.5 text-xs"
-                              @click="desconectarAdmin([d.id], d.dispositivo || 'este dispositivo')">
+                              @click="desconectarAdmin([d.id], d.dispositivo || 'este dispositivo', $event.target)">
                         Quitar</button>
                     </li>
                   </ul>
@@ -1154,9 +1214,10 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
             return new Date(fecha).toLocaleString('es-ES', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
           } catch { return ''; }
         },
-        async borrarUsuario(nombre) {
-          if (!confirm('Se borrará la cuenta ' + nombre + ' con TODOS sus documentos, apps y conexiones. '
-            + 'No se puede deshacer. ¿Seguir?')) return;
+        async borrarUsuario(nombre, boton = null) {
+          let listo = false;
+          window.confirmarEnDosPasos(boton, 'Pulsa otra vez: borrar la cuenta ' + nombre + ' y todo lo suyo', () => { listo = true; });
+          if (!listo) return;
           const cuerpo = new URLSearchParams();
           cuerpo.set('usuario', nombre);
           cuerpo.set('confirmar', '1');
@@ -1168,8 +1229,10 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
           if (r.ok || r.redirected) location.reload();
           else alert('No se pudo borrar la cuenta.');
         },
-        async desconectarAdmin(ids, quien = 'la app') {
-          if (!confirm('Se desconectará ' + quien + '. La app tendrá que pedir permiso otra vez. ¿Seguir?')) return;
+        async desconectarAdmin(ids, quien = 'la app', boton = null) {
+          let listo = false;
+          window.confirmarEnDosPasos(boton, 'Pulsa otra vez: desconectar ' + quien, () => { listo = true; });
+          if (!listo) return;
           const cuerpo = new URLSearchParams();
           cuerpo.set('ids', (ids || []).join(','));
           const r = await fetch('admin/revocar', {
@@ -1636,7 +1699,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', tipo = '', text
   const acciones = `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-4">
         <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
         <form method="post" action="panel/datos/borrar" class="m-0"
-              onsubmit="return confirm('Se borrará el documento y la app lo verá desaparecer. ¿Seguro?')">
+              data-confirmar="Se borrará el documento y la app lo verá desaparecer.">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="grupo" value="${esc(grupo)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
@@ -1796,7 +1859,7 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
                 <div class="text-xs text-tenue">desde ${esc(c.creado ? c.creado.slice(0, 10) : '')}</div>
               </div>
               <form method="post" action="panel/passkeys/borrar" class="m-0"
-                    onsubmit="return confirm('Se borrará esta passkey. ¿Seguro?')">
+                    data-confirmar="Se borrará esta passkey.">
                 <input type="hidden" name="id" value="${esc(c.id)}">
                 <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
               </form>
@@ -2153,7 +2216,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
       <p class="mt-1 text-sm text-tenue">Para cuando te equivocaste de almacén: elige de dónde a dónde, y qué hacer
         con lo que ya exista en el destino.</p>
       <form method="post" action="panel/app/mover" class="mt-3 space-y-3"
-            onsubmit="return confirm('Se tocarán datos de esta app en los dos almacenes. ¿Seguir?')">
+            data-confirmar="Se tocarán datos de esta app en los dos almacenes.">
         <input type="hidden" name="app" value="${esc(app.modulo)}">
         <div class="grid gap-3 sm:grid-cols-2">
           <div>
@@ -2221,7 +2284,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '' } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2252,6 +2315,12 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         <h1 class="text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
         ${carpeta && direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
            href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta)}">Registro de esta carpeta</a>` : ''}
+        ${borrar && !carpeta ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
+           data-confirmar="${esc(borrar.texto)}">
+          <input type="hidden" name="grupo" value="${esc(borrar.grupo)}">
+          <input type="hidden" name="espacio" value="${esc(borrar.espacio)}">
+          <button class="boton-peligro px-2 py-0.5 text-xs">${esc(borrar.etiqueta)}</button>
+        </form>` : ''}
       </div>
       <p class="mt-1 text-sm text-tenue">${esc(grupo ? `Almacén compartido · ${grupo}${espacio ? '+' + espacio : ''}` : usuario)}${espacio ? ` · almacén «${esc(espacio)}»` : ''}</p>
       ${almacenes.length > 1 ? `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -2323,7 +2392,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
           <div class="flex flex-wrap items-center gap-2">
             <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
             <form method="post" action="panel/datos/borrar" class="m-0"
-                  onsubmit="return confirm('Se borrará ${esc(d.path)}. ¿Seguro?')">
+                  data-confirmar="Se borrará ${esc(d.path)}.">
               <input type="hidden" name="espacio" value="${esc(espacio)}">
               <input type="hidden" name="grupo" value="${esc(grupo)}">
               <input type="hidden" name="ruta" value="${esc(d.path)}">
@@ -2347,11 +2416,18 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
       if (todos) todos.addEventListener('change', function () {
         casillas().forEach(function (c) { c.checked = todos.checked; });
       });
+      var armadoSel = false;
       if (boton) boton.addEventListener('click', function () {
         var rutas = Array.prototype.filter.call(casillas(), function (c) { return c.checked; })
           .map(function (c) { return c.value; });
         if (!rutas.length) { alert('Marca algun fichero primero.'); return; }
-        if (!confirm('Se borraran ' + rutas.length + ' fichero' + (rutas.length === 1 ? '' : 's') + '. Seguro?')) return;
+        if (!armadoSel) {
+          armadoSel = true;
+          boton.textContent = '¿Borrar ' + rutas.length + ' fichero' + (rutas.length === 1 ? '' : 's') + '? Pulsa otra vez';
+          setTimeout(function () { armadoSel = false; boton.textContent = 'Borrar seleccionados'; }, 8000);
+          return;
+        }
+        armadoSel = false;
         var f = document.createElement('form');
         f.method = 'post'; f.action = 'panel/datos/borrar-varios';
         var pon = function (n, v) { var i = document.createElement('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); };
@@ -2409,10 +2485,10 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             <a class="boton-suave px-2 py-0.5 text-xs"
                href="panel/registro?direccion=${encodeURIComponent(dirCorta)}">Registro</a>
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
-              onsubmit="return confirm('Se borrará este almacén del grupo y sus datos. ¿Seguro?')">
+              data-confirmar="${espacio ? 'Se borrará este almacén del grupo y sus datos.' : 'Es el almacén por defecto: se borrará el grupo entero, con todos sus almacenes y datos.'}">
               <input type="hidden" name="grupo" value="${esc(g.nombre)}">
               <input type="hidden" name="espacio" value="${esc(espacio)}">
-              <button class="boton-peligro px-2 py-0.5 text-xs"${espacio ? '' : ' disabled title="El almacén de por defecto no se borra"'}>Borrar</button>
+              <button class="boton-peligro px-2 py-0.5 text-xs">${espacio ? 'Borrar' : 'Borrar grupo'}</button>
             </form>` : ''}
           </div>
         </div>
@@ -2470,7 +2546,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             todos leen todos sus almacenes</div>
         </div>
         ${soyCreador ? `<form method="post" action="panel/grupo/borrar" class="m-0"
-              onsubmit="return confirm('Se borrará el grupo, sus almacenes y sus datos. ¿Seguro?')">
+              data-confirmar="Se borrará el grupo, sus almacenes y sus datos.">
           <input type="hidden" name="grupo" value="${esc(g.nombre)}">
           <button class="boton-peligro px-3 py-1 text-xs">Borrar grupo</button>
         </form>` : ''}
@@ -2516,7 +2592,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
               </div>
               <div class="flex flex-wrap items-center gap-1">
                 <form method="post" action="panel/grupo/revocar" class="m-0"
-                      onsubmit="return confirm('Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez. ¿Seguir?')">
+                      data-confirmar="Se desconectará ${esc(a.nombre || a.app).replace(/'/g, '')}. Tendrá que pedir permiso otra vez.">
                   <input type="hidden" name="grupo" value="${esc(g.nombre)}">
                   <input type="hidden" name="ids" value="${a.ids.join(',')}">
                   <button class="boton-peligro px-2 py-0.5 text-xs">Desconectar</button>
