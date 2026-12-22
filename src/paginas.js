@@ -89,6 +89,7 @@ ${cuerpo}
 <footer class="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs text-tenue">
   RemoteMongo${versionDeLaApp() ? ` <span class="mono">v${versionDeLaApp()}</span>` : ''}
   · remoteStorage sobre MongoDB
+  · <a class="text-acento hover:underline" href="https://github.com/HermenegildoFoofur/RemoteMongo" target="_blank" rel="noopener">GitHub</a>
 </footer>
 ${SCRIPT_BOTON_TEMA}
 </body></html>`;
