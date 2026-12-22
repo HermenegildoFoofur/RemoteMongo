@@ -1619,7 +1619,7 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
+export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '', anonimo = false } = {}) {
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
@@ -1665,7 +1665,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
             : /^application\/(javascript|ecmascript)/.test(tipoReal) ? 'JavaScript'
               : /(json|xml|yaml)/.test(tipoReal) ? tipoReal.split('/')[0] === 'application' ? 'Datos' : 'Texto'
                 : 'Texto';
-  const editable = !cifrado && !binario && !media;
+  const editable = !anonimo && !cifrado && !binario && !media;
 
   const aviso = cifrado
     ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -1704,22 +1704,26 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
           </div>
         </form>
       </div>`
-    : '';
+    : (anonimo && !cifrado && !binario && !media
+      ? `<div id="panel-datos" class="hidden">
+        <pre class="campo overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs">${esc(crudo)}</pre>
+      </div>`
+      : '');
 
   /* Descargar y borrar, siempre a la vista: da igual la pestaña que estés mirando. */
   const acciones = `<div class="mt-4 flex flex-wrap items-center gap-3 border-t border-borde pt-4">
         <a class="boton-suave text-xs" href="${descargar}">Descargar</a>
-        <form method="post" action="panel/datos/borrar" class="m-0"
+        ${anonimo ? '' : `<form method="post" action="panel/datos/borrar" class="m-0"
               data-confirmar="Se borrará el documento y la app lo verá desaparecer.">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="grupo" value="${esc(grupo)}">
           <input type="hidden" name="ruta" value="${esc(ruta)}">
           <button class="boton-peligro text-xs">Borrar documento</button>
-        </form>
+        </form>`}
       </div>`;
 
-  /* Solo hay dos pestañas cuando hay algo que enseñar en la segunda. */
-  const pestanas = media || !editable
+  /* Solo hay dos pestañas cuando hay algo que enseñar en la segunda (editable o lectura pública de texto). */
+  const pestanas = media || (!editable && !anonimo) || (anonimo && (cifrado || binario || media || !panelDatos))
     ? ''
     : `<div class="mb-3 flex gap-1 border-b border-borde" role="tablist">
       <button type="button" role="tab" data-panel="vista" aria-selected="true"
@@ -1727,7 +1731,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
         Vista</button>
       <button type="button" role="tab" data-panel="datos" aria-selected="false"
               class="pestana border-b-2 border-transparent px-3 py-2 text-sm text-tenue hover:text-texto">
-        ${esc(nombreDatos)} (editable)</button>
+        ${esc(nombreDatos)}${editable ? ' (editable)' : ''}</button>
     </div>`;
 
   const script = pestanas
@@ -1753,8 +1757,8 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
     </script>`
     : '';
 
-  /* Sustituir el archivo: siempre disponible, fuera de las pestañas. */
-  const sustituir = `<details class="caja mt-4 px-3 py-2">
+  /* Sustituir el archivo: siempre disponible (si hay sesión), fuera de las pestañas. */
+  const sustituir = anonimo ? '' : `<details class="caja mt-4 px-3 py-2">
       <summary class="cursor-pointer text-sm text-acento">Sustituir el contenido por un archivo</summary>
       <div class="mt-3 space-y-3">
         <input class="campo" type="file" id="archivo-sustituir">
@@ -1811,7 +1815,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
       ${acciones}
     </div>
     ${sustituir}
-    ${script}`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
+    ${script}`, { raiz, nav: anonimo ? null : `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
 }
 
 
@@ -2295,7 +2299,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true, anonimo = false } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2305,7 +2309,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
   /* Los hijos de la raíz cuelgan de /carpeta/; los de una carpeta, directamente. */
   const baseHijos = carpeta ? base : `${base}/carpeta`;
   const nombrePadre = segmentos.length > 1 ? segmentos[segmentos.length - 2] : (grupo || usuario);
-  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : ''}`;
+  const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : `&usuario=${encodeURIComponent(usuario)}`}`;
   const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
   const volverGrupo = grupo ? 'panel/grupos' : '';
   const nombreDoc = (d) => {
@@ -2318,9 +2322,9 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
   return pagina(`${carpeta || (grupo || usuario)}`, `
     <div class="mb-4">
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <a class="text-acento hover:underline" href="${volverPanel}">← Mi panel</a>
+        ${anonimo ? '<span class="pastilla">Solo lectura · carpeta pública</span>' : `<a class="text-acento hover:underline" href="${volverPanel}">← Mi panel</a>
         ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
-        <a class="text-acento hover:underline" href="panel?vista=app">Apps por carpeta</a>
+        <a class="text-acento hover:underline" href="panel?vista=app">Apps por carpeta</a>`}
       </div>
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <h1 class="text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
@@ -2358,7 +2362,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
 
     ${aviso ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(avisos[aviso] || 'No se pudo hacer.')}</div>` : ''}
 
-    ${carpeta ? `<section class="caja mb-3">
+    ${carpeta && !anonimo ? `<section class="caja mb-3">
       <div class="flex flex-wrap items-end gap-4">
         <form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
@@ -2411,25 +2415,25 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         ${docs.length ? docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
         <li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <div class="min-w-0">
-            <input type="checkbox" class="sel-doc mr-1 align-middle" value="${esc(d.path)}" aria-label="Seleccionar ${esc(d.path)}">
+            ${anonimo ? '' : `<input type="checkbox" class="sel-doc mr-1 align-middle" value="${esc(d.path)}" aria-label="Seleccionar ${esc(d.path)}">`}
             <a class="mono text-sm text-acento hover:underline" href="${enlace(d)}"
                title="${esc(d.path)}">${esc(nombreDoc(d))}</a>
             <span class="text-xs text-tenue"> · ${esc(d.tipo || '')} · ${kb(d.tamano || 0)}</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">Ver / editar</a>
-            <form method="post" action="panel/datos/borrar" class="m-0"
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlace(d)}">${anonimo ? 'Ver' : 'Ver / editar'}</a>
+            ${anonimo ? '' : `<form method="post" action="panel/datos/borrar" class="m-0"
                   data-confirmar="Se borrará ${esc(d.path)}.">
               <input type="hidden" name="espacio" value="${esc(espacio)}">
               <input type="hidden" name="grupo" value="${esc(grupo)}">
               <input type="hidden" name="ruta" value="${esc(d.path)}">
               <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
-            </form>
+            </form>`}
           </div>
         </li>`).join('') : ''}
         ${!subcarpetas.length && !docs.length ? `<li class="py-6 text-center text-sm text-tenue">Esta carpeta está vacía.</li>` : ''}
       </ul>
-      ${docs.length ? `<div class="mt-3 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
+      ${docs.length && !anonimo ? `<div class="mt-3 flex flex-wrap items-center gap-3 border-t border-borde pt-3">
         <label class="flex items-center gap-1 text-xs text-tenue">
           <input type="checkbox" id="sel-todos"> Seleccionar todos</label>
         <button type="button" id="borrar-sel" class="boton-peligro px-3 py-1 text-xs">Borrar seleccionados</button>

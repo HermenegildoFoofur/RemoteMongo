@@ -2021,11 +2021,14 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
               url: urlDatos(cuenta.usuario, { grupo, esp: e, carpeta }).replace(/^\//, '') });
           }
         }
+        /* Sin sesión (carpeta pública) es solo lectura: nada de crear, borrar ni registro */
+        const anonimo = Boolean(cuenta && cuenta.anonimo);
         /* Borrar el almacén (o el grupo, si es el de por defecto) desde el explorador */
         /* Quien puede borrar ficheros/carpetas: siempre en lo propio; en grupo, con escritura */
-        const puedeBorrar = grupo ? (await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario)) === 'rw' : true;
+        const puedeBorrar = anonimo ? false
+          : (grupo ? (await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario)) === 'rw' : true);
         let borrar = null;
-        if (grupo) {
+        if (grupo && !anonimo) {
           const g = await almacen.grupo(grupo);
           const creador = esp ? (((g && g.almacenes) || {})[esp] || {}).creador : (g && g.creador);
           if (g && creador === cuenta.usuario) {
@@ -2040,7 +2043,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
-          grupo, almacenes, subcarpetas, aviso, direccion: dir, borrar, puedeBorrar,
+          grupo, almacenes, subcarpetas, aviso, anonimo, direccion: anonimo ? '' : dir, borrar, puedeBorrar,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
         }));
@@ -2057,8 +2060,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
       }
 
       if (camino === '/datos' || camino.startsWith('/datos/')) {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        let cuenta = await sesionDe(req);
         const trozos = camino.slice('/datos'.length).split('/').filter(Boolean).map((x) => {
           try { return decodeURIComponent(x); } catch { return x; }
         });
@@ -2080,30 +2082,49 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         if (sobra || carpeta !== carpeta.replace(/^\/+|\/+$/g, '') || /(^|\/)\.\.(\/|$)/.test(carpeta)) {
           return json(res, 400, { error: 'ruta no válida' });
         }
+        /* Lo público (public/… y lo que cuelga) se lee sin sesión; el resto pide entrar. */
+        const esPublica = carpeta === 'public' || carpeta.startsWith('public/');
+        let anonimo = false;
+        if (!cuenta) {
+          if (!esPublica) return redirigir(res, ruta('/entrar'));
+          anonimo = true;
+        }
         const aviso = String(url.searchParams.get('aviso') || '');
         let grupo = '';
         let dir;
-        let tipoReal = '';
         if (tipo === 'grupo') {
           grupo = nombre;
-          tipoReal = 'grupo';
-          if (!grupo) return redirigir(res, ruta(`/datos/usuario/${encodeURIComponent(cuenta.usuario)}/carpeta`));
-          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
-          if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
-          dir = suyo.dir;
+          if (!grupo) return redirigir(res, ruta('/entrar'));
+          if (anonimo) {
+            const g = await almacen.grupo(grupo);
+            if (!g || (esp && !((g.almacenes || {})[esp]))) {
+              return json(res, 404, { error: 'no existe ese almacén compartido' });
+            }
+            dir = esp ? `${grupo}+${esp}` : grupo;
+            cuenta = { usuario: '', espacios: [], anonimo: true };
+          } else {
+            const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+            if (!suyo) return json(res, 404, { error: 'no tienes acceso a ese almacén compartido' });
+            dir = suyo.dir;
+          }
         } else if (tipo === 'usuario') {
-          tipoReal = 'usuario';
-          if (!nombre || nombre !== cuenta.usuario) return json(res, 403, { error: 'esa no es tu cuenta' });
-          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          if (anonimo) {
+            const u = nombre ? await almacen.usuario(nombre) : null;
+            if (!u) return json(res, 404, { error: 'no existe esa cuenta' });
+            if (esp && !(u.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+            cuenta = { usuario: u.usuario, espacios: u.espacios || [], anonimo: true };
+          } else {
+            if (!nombre || nombre !== cuenta.usuario) return json(res, 403, { error: 'esa no es tu cuenta' });
+            if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          }
           dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
         } else {
-          return redirigir(res, ruta(`/datos/usuario/${encodeURIComponent(cuenta.usuario)}/carpeta`));
+          return redirigir(res, ruta('/entrar'));
         }
         /* Se normaliza la ruta en la URL: mayúsculas, barras sobrantes... */
-        const canonica = urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, '');
+        const canonica = urlDatos(cuenta.usuario || nombre, { grupo, esp, carpeta }).replace(/^\//, '');
         const pedida = camino.replace(/^\/+/, '');
         if (pedida !== canonica) return redirigir(res, ruta(`/${canonica}`));
-        void tipoReal;
         return await vistaDatos(res, cuenta, { grupo, esp, carpeta, dir, aviso });
       }
 
@@ -2187,19 +2208,40 @@ if (camino === '/panel/app') {
       }
 
       if (camino === '/panel/datos/ver') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        let cuenta = await sesionDe(req);
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        const rutaDoc = String(url.searchParams.get('ruta') || '');
+        const rutaDoc = String(url.searchParams.get('ruta') || '').replace(/^\/+/, '');
         const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        const usuarioParam = String(url.searchParams.get('usuario') || '').toLowerCase();
+        const esPublicoDoc = rutaDoc === 'public' || rutaDoc.startsWith('public/');
+        const anonimo = !cuenta && esPublicoDoc;
+        if (!cuenta && !anonimo) return redirigir(res, ruta('/entrar'));
         let dir;
+        let usuarioDueno = '';
         if (grupo) {
-          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
-          if (!suyo) return json(res, 403, { error: 'no tienes acceso a ese almacén compartido' });
-          dir = suyo.dir;
+          if (anonimo) {
+            const g = await almacen.grupo(grupo);
+            if (!g || (esp && !((g.almacenes || {})[esp]))) {
+              return json(res, 404, { error: 'no existe ese almacén compartido' });
+            }
+            dir = esp ? `${grupo}+${esp}` : grupo;
+            cuenta = { usuario: '', espacios: [], anonimo: true };
+          } else {
+            const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+            if (!suyo) return json(res, 403, { error: 'no tienes acceso a ese almacén compartido' });
+            dir = suyo.dir;
+          }
         } else {
-          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+          /* Carpeta pública de una cuenta: el enlace lleva «usuario» para verse sin sesión */
+          const duenoNombre = usuarioParam || (cuenta ? cuenta.usuario : '');
+          const u = duenoNombre ? await almacen.usuario(duenoNombre) : null;
+          if (!u) return json(res, 404, { error: 'no existe esa cuenta' });
+          const esMia = Boolean(cuenta && !cuenta.anonimo && cuenta.usuario === u.usuario);
+          if (!anonimo && !esMia && !esPublicoDoc) return json(res, 403, { error: 'no puedes ver ese documento' });
+          if (esp && !(u.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          if (anonimo) cuenta = { usuario: u.usuario, espacios: u.espacios || [], anonimo: true };
+          usuarioDueno = u.usuario;
+          dir = esp ? `${u.usuario}+${esp}` : u.usuario;
         }
         let doc = null;
         let ilegible = false;
@@ -2219,7 +2261,7 @@ if (camino === '/panel/app') {
             enlace: '/panel', boton: 'Mi panel',
           }));
         }
-        if (!doc && !grupo && rutaDoc) {
+        if (!doc && !grupo && rutaDoc && !anonimo && !usuarioParam) {
           /* Enlaces viejos sin grupo: el documento puede vivir en un almacén compartido. */
           const sitios = await buscarEnMisGrupos(cuenta, rutaDoc);
           if (sitios.length === 1) {
@@ -2262,7 +2304,8 @@ if (camino === '/panel/app') {
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta: rutaDoc, espacio: esp, grupo, usuario: cuenta.usuario, tipo, raiz: raizPeticion, cifrado, dataUri,
+          ruta: rutaDoc, espacio: esp, grupo, usuario: usuarioDueno || cuenta.usuario, tipo, raiz: raizPeticion,
+          cifrado, dataUri, anonimo,
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
