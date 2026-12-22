@@ -2295,7 +2295,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2313,7 +2313,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
     return carpeta && p.startsWith(`${carpeta}/`) ? p.slice(carpeta.length + 1) : p;
   };
   const avisos = { nombre: 'Ese nombre no vale (sin barras ni «..»).', existe: 'Ya existe algo con ese nombre.',
-    carpeta: 'Carpeta creada.', borrados: 'Documentos borrados.' };
+    carpeta: 'Carpeta creada.', borrada: 'Carpeta borrada con todo lo que tenía.', borrados: 'Documentos borrados.' };
 
   return pagina(`${carpeta || (grupo || usuario)}`, `
     <div class="mb-4">
@@ -2326,6 +2326,13 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         <h1 class="text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
         ${carpeta && direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
            href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta)}">Registro de esta carpeta</a>` : ''}
+        ${carpeta && direccion && puedeBorrar ? `<form method="post" action="panel/datos/borrar-carpeta" class="m-0"
+           data-confirmar="Se borrará la carpeta ${esc(carpeta)} y todo lo que tenga dentro.">
+          <input type="hidden" name="espacio" value="${esc(espacio)}">
+          <input type="hidden" name="grupo" value="${esc(grupo)}">
+          <input type="hidden" name="carpeta" value="${esc(carpeta)}">
+          <button class="boton-peligro px-2 py-0.5 text-xs">Borrar esta carpeta</button>
+        </form>` : ''}
         ${borrar && !carpeta ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
            data-confirmar="${esc(borrar.texto)}">
           <input type="hidden" name="grupo" value="${esc(borrar.grupo)}">
@@ -2389,8 +2396,17 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
              href="${esc(baseHijos)}/${encodeURIComponent(sub)}">
             <span aria-hidden="true">📁</span><span class="mono break-all">${esc(sub)}</span>
           </a>
-          ${direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
-             href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta ? `${carpeta}/${sub}` : sub)}">Registro</a>` : ''}
+          <div class="flex flex-wrap items-center gap-2">
+            ${direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
+               href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta ? `${carpeta}/${sub}` : sub)}">Registro</a>` : ''}
+            ${direccion && puedeBorrar ? `<form method="post" action="panel/datos/borrar-carpeta" class="m-0"
+               data-confirmar="Se borrará la carpeta ${esc(carpeta ? `${carpeta}/${sub}` : sub)} y todo lo que tenga dentro.">
+              <input type="hidden" name="espacio" value="${esc(espacio)}">
+              <input type="hidden" name="grupo" value="${esc(grupo)}">
+              <input type="hidden" name="carpeta" value="${esc(carpeta ? `${carpeta}/${sub}` : sub)}">
+              <button class="boton-peligro px-2 py-0.5 text-xs">Borrar</button>
+            </form>` : ''}
+          </div>
         </li>`).join('')}
         ${docs.length ? docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
         <li class="flex flex-wrap items-center justify-between gap-2 py-2">

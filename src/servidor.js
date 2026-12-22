@@ -2022,6 +2022,8 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           }
         }
         /* Borrar el almacén (o el grupo, si es el de por defecto) desde el explorador */
+        /* Quien puede borrar ficheros/carpetas: siempre en lo propio; en grupo, con escritura */
+        const puedeBorrar = grupo ? (await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario)) === 'rw' : true;
         let borrar = null;
         if (grupo) {
           const g = await almacen.grupo(grupo);
@@ -2038,7 +2040,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
-          grupo, almacenes, subcarpetas, aviso, direccion: dir, borrar,
+          grupo, almacenes, subcarpetas, aviso, direccion: dir, borrar, puedeBorrar,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
         }));
@@ -2374,6 +2376,25 @@ if (camino === '/panel/app') {
       }
 
       /* Borrar varios documentos elegidos de una vez */
+      /* Borrar una carpeta (y todo su contenido) desde el explorador */
+      if (camino === '/panel/datos/borrar-carpeta' && req.method === 'POST') {
+        const datos = form(await leerCuerpo(req));
+        const d = await destinoDeDatos(datos);
+        if (d.error === 'sesion') return redirigir(res, ruta('/entrar'));
+        if (d.error === 'acceso') return json(res, 403, { error: 'no tienes acceso' });
+        if (d.error === 'lectura') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+        if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
+        const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
+        if (!carpeta || /(^|\/)\.\.(\/|$)/.test(carpeta)) return json(res, 400, { error: 'ruta no válida' });
+        const dentro = (await almacen.listadoDe(d.dir)).filter((x) => String(x.path).startsWith(`${carpeta}/`));
+        for (const x of dentro) await almacen.borrar(d.dir, x.path);
+        await almacen.anotar({
+          direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'borrar carpeta', ruta: `${carpeta}/`,
+        });
+        const padre = carpeta.includes('/') ? carpeta.split('/').slice(0, -1).join('/') : '';
+        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, padre, { aviso: 'borrada' }, d.cuenta.usuario)));
+      }
+
       if (camino === '/panel/datos/borrar-varios' && req.method === 'POST') {
         const crudo = (await leerCuerpo(req)).toString('utf8');
         const params = new URLSearchParams(crudo);
