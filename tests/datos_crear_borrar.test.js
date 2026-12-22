@@ -53,7 +53,7 @@ test('datos: crear fichero vacío y carpeta, y que la carpeta vacía se vea', as
 
   const c = await a.post('/panel/datos/carpeta', { espacio: '', grupo: '', carpeta: 'quemo', nombre: 'viajes' });
   assert.equal(c.status, 302);
-  assert.match(c.headers.get('location') || '', /folder=quemo/);
+  assert.match(c.headers.get('location') || '', /datos\/usuario\/herme\/carpeta\/quemo/);
   assert.match(c.headers.get('location') || '', /aviso=carpeta/);
   assert.equal(await a.almacen.crearCarpeta('herme', 'quemo/viajes'), 'existe', 'no se duplica');
 
@@ -72,7 +72,7 @@ test('datos: borrar uno y borrar varios vuelven a la carpeta', async () => {
   const a = await arrancar();
   const uno = await a.post('/panel/datos/borrar', { espacio: '', grupo: '', ruta: 'quemo/a.json' });
   assert.equal(uno.status, 302);
-  assert.match(uno.headers.get('location') || '', /folder=quemo/, 'vuelve a la carpeta, no a vacío');
+  assert.match(uno.headers.get('location') || '', /datos\/usuario\/herme\/carpeta\/quemo/, 'vuelve a la carpeta, no a vacío');
   assert.equal(await a.almacen.leer('herme', 'quemo/a.json'), null);
 
   const varios = await fetch(`${a.base}/panel/datos/borrar-varios`, {
@@ -82,7 +82,7 @@ test('datos: borrar uno y borrar varios vuelven a la carpeta', async () => {
       ['rutas', 'quemo/b.json'], ['rutas', 'quemo/c.json']]),
   });
   assert.equal(varios.status, 302);
-  assert.match(varios.headers.get('location') || '', /folder=quemo/);
+  assert.match(varios.headers.get('location') || '', /datos\/usuario\/herme\/carpeta\/quemo/);
   assert.match(varios.headers.get('location') || '', /aviso=borrados/);
   assert.equal(await a.almacen.leer('herme', 'quemo/b.json'), null);
   assert.equal(await a.almacen.leer('herme', 'quemo/c.json'), null);
@@ -106,8 +106,8 @@ test('datos: borrar un documento de un almacén compartido manda el grupo y vuel
   const r = await a.post('/panel/datos/borrar', { espacio: 'casa', grupo: 'familia', ruta: 'quemo/compartido.json' });
   assert.equal(r.status, 302);
   const loc = r.headers.get('location') || '';
-  assert.match(loc, /folder=quemo/, 'vuelve a la carpeta');
-  assert.match(loc, /grupo=familia/, 'y al grupo, no al almacén propio');
+  assert.match(loc, /datos\/grupo\/familia\/espacio\/casa\/carpeta\/quemo/, 'vuelve a la carpeta');
+  assert.match(loc, /grupo\/familia/, 'y al grupo, no al almacén propio');
   assert.equal(await a.almacen.leer('familia+casa', 'quemo/compartido.json'), null, 'se borra de verdad');
   assert.equal(await a.almacen.leer('herme', 'quemo/compartido.json'), null);
   await a.cerrar();

@@ -138,3 +138,29 @@ test('explorador: cada carpeta trae Ver registro, y el registro filtra por esa c
   assert.doesNotMatch(grupos, /panel\/carpetas/);
   await a.cerrar();
 });
+
+test('visor: «volver» lleva a la carpeta que contiene el documento (también anidada) y tras borrar', async () => {
+  const a = await arrancar();
+  const cookie = await a.entrar('herme', 'contrasena-larga');
+
+  const grupo = await fetch(`${a.base}/panel/datos/ver?espacio=&ruta=cuadra%2Fjugadores%2Fj1.json&grupo=dracspadel`, { headers: { cookie } });
+  assert.equal(grupo.status, 200);
+  const hg = await grupo.text();
+  assert.match(hg, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra\/jugadores"[^>]*>← Volver a cuadra\/jugadores</,
+    'vuelve a cuadra/jugadores, no a la raíz del almacén');
+  assert.doesNotMatch(hg, /href="datos\/grupo\/dracspadel"[^>]*>←/);
+
+  const propio = await (await fetch(`${a.base}/panel/datos/ver?espacio=&ruta=quemo%2Fq.json`, { headers: { cookie } })).text();
+  assert.match(propio, /href="datos\/usuario\/herme\/carpeta\/quemo"[^>]*>← Volver a quemo</);
+
+  // al borrar, vuelve a la carpeta del documento, no a la raíz
+  const borrar = await fetch(`${a.base}/panel/datos/borrar`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie },
+    body: new URLSearchParams({ espacio: '', grupo: 'dracspadel', ruta: 'cuadra/jugadores/j2.json' }),
+    redirect: 'manual',
+  });
+  assert.equal(borrar.status, 302);
+  assert.equal(borrar.headers.get('location'), '/datos/grupo/dracspadel/carpeta/cuadra/jugadores');
+  await a.cerrar();
+});

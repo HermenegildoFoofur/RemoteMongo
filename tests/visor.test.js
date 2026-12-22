@@ -57,7 +57,7 @@ test('visor: un vídeo se previsualiza con controles', async () => {
 test('visor: el enlace de volver lleva a los documentos de esa carpeta', async () => {
   const { base, cookie, cerrar } = await arrancar();
   const html = await ver(base, cookie, 'fotos/uno.svg');
-  assert.match(html, /href="panel\/datos\?folder=fotos&espacio="/);
+  assert.match(html, /href="datos\/usuario\/herme\/carpeta\/fotos"[^>]*>← Volver a fotos</);
   await cerrar();
 });
 

@@ -2260,7 +2260,7 @@ if (camino === '/panel/app') {
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
-          ruta: rutaDoc, espacio: esp, grupo, tipo, raiz: raizPeticion, cifrado, dataUri,
+          ruta: rutaDoc, espacio: esp, grupo, usuario: cuenta.usuario, tipo, raiz: raizPeticion, cifrado, dataUri,
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
@@ -2308,14 +2308,25 @@ if (camino === '/panel/app') {
         }
         return { cuenta, esp, grupo, dir };
       }
-      const volverADatos = (esp, grupo, carpeta, extra = {}) => {
+      const volverADatos = (esp, grupo, carpeta, extra = {}, usuario = '') => {
+        /* A la misma carpeta del explorador (ruta limpia); si no hay cuenta, la vieja con query. */
+        if (!usuario && !grupo) {
+          const q = new URLSearchParams();
+          if (carpeta) q.set('folder', carpeta);
+          if (esp) q.set('espacio', esp);
+          for (const [k, v] of Object.entries(extra)) q.set(k, v);
+          const cola = q.toString();
+          return `/panel/datos${cola ? '?' + cola : ''}`;
+        }
+        const base = grupo
+          ? `/datos/grupo/${encodeURIComponent(grupo)}`
+          : `/datos/usuario/${encodeURIComponent(usuario)}`;
+        const conEsp = esp ? `/espacio/${encodeURIComponent(esp)}` : '';
+        const resto = String(carpeta || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
         const q = new URLSearchParams();
-        if (carpeta) q.set('folder', carpeta);
-        if (esp) q.set('espacio', esp);
-        if (grupo) q.set('grupo', grupo);
         for (const [k, v] of Object.entries(extra)) q.set(k, v);
         const cola = q.toString();
-        return `/panel/datos${cola ? '?' + cola : ''}`;
+        return `${base}${conEsp}${resto ? `/carpeta/${resto}` : ''}${cola ? `?${cola}` : ''}`;
       };
       const nombreSimple = (nombre) => Boolean(nombre) && !/[/\\]/.test(nombre) && nombre !== '.' && nombre !== '..'
         && !/\.\./.test(nombre) && nombre.length <= 120;
@@ -2331,11 +2342,11 @@ if (camino === '/panel/app') {
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         const nombre = String(datos.nombre || '').trim();
         if (!carpeta) return redirigir(res, ruta('/panel'));
-        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
         const rutaDoc = `${carpeta}/${nombre}`;
         const tipo = String(datos.tipo || 'text/plain; charset=utf-8');
         const r = await almacen.escribir(d.dir, rutaDoc, '', tipo);
-        if (r.conflicto === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' })));
+        if (r.conflicto === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' }, d.cuenta.usuario)));
         await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'guardar', ruta: rutaDoc });
         const q = new URLSearchParams({ ruta: rutaDoc });
         if (d.esp) q.set('espacio', d.esp);
@@ -2354,12 +2365,12 @@ if (camino === '/panel/app') {
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         const nombre = String(datos.nombre || '').trim();
         if (!carpeta) return redirigir(res, ruta('/panel'));
-        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
         const r = await almacen.crearCarpeta(d.dir, `${carpeta}/${nombre}`);
-        if (r === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' })));
-        if (r !== 'creada') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' })));
+        if (r === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' }, d.cuenta.usuario)));
+        if (r !== 'creada') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
         await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'crear carpeta', ruta: `${carpeta}/${nombre}/` });
-        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'carpeta' })));
+        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'carpeta' }, d.cuenta.usuario)));
       }
 
       /* Borrar varios documentos elegidos de una vez */
@@ -2378,7 +2389,7 @@ if (camino === '/panel/app') {
           await almacen.borrar(d.dir, rutaDoc);
           await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'borrar', ruta: rutaDoc });
         }
-        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, rutas.length ? { aviso: 'borrados' } : {})));
+        return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, rutas.length ? { aviso: 'borrados' } : {}, d.cuenta.usuario)));
       }
 
       if (camino === '/panel/datos/guardar' && req.method === 'POST') {
@@ -2440,14 +2451,9 @@ if (camino === '/panel/app') {
           await almacen.borrar(dir, rutaDoc);
           await almacen.anotar({ direccion: dir, quien: cuenta.usuario, app: 'panel', accion: 'borrar', ruta: rutaDoc });
         }
-        /* Volver a la carpeta de la que salía el documento, no a una vista vacía. */
-        const carpetaDe = rutaDoc.includes('/') ? rutaDoc.split('/')[0] : '';
-        const q = new URLSearchParams();
-        if (carpetaDe) q.set('folder', carpetaDe);
-        if (esp) q.set('espacio', esp);
-        if (grupo) q.set('grupo', grupo);
-        const cola = q.toString();
-        return redirigir(res, ruta(`/panel/datos${cola ? '?' + cola : ''}`));
+        /* Volver a la carpeta de la que salía el documento (la suya, aunque esté anidada). */
+        const carpetaPadre = rutaDoc.includes('/') ? rutaDoc.split('/').slice(0, -1).join('/') : '';
+        return redirigir(res, ruta(urlDatos(cuenta.usuario, { grupo, esp, carpeta: carpetaPadre })));
       }
 
       /* ----------------------------------------------------------- administración */

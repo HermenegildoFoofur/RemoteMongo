@@ -1619,11 +1619,22 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', grupo = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
+export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '' } = {}) {
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
-  const volver = conGrupo(`panel/datos?folder=${encodeURIComponent(modulo)}&espacio=${encodeURIComponent(espacio)}`);
+  /* «Volver» lleva a la carpeta que contiene el documento (en el explorador), no a la raíz. */
+  const carpetaPadre = String(ruta).split('/').filter(Boolean).slice(0, -1).join('/');
+  const enExplorador = (carpeta) => {
+    const base = grupo
+      ? `datos/grupo/${encodeURIComponent(grupo)}`
+      : `datos/usuario/${encodeURIComponent(usuario || grupo)}`;
+    const conEsp = espacio ? `/espacio/${encodeURIComponent(espacio)}` : '';
+    const resto = String(carpeta || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    return `${base}${conEsp}${resto ? `/carpeta/${resto}` : ''}`;
+  };
+  const volver = enExplorador(carpetaPadre);
+  const textoVolver = carpetaPadre ? `← Volver a ${carpetaPadre}` : '← Volver a la raíz del almacén';
 
   /* El tipo real: si el cuerpo es un data: URI (una app que guarda la imagen dentro de
      un JSON), manda lo que diga el propio data URI. */
@@ -1787,7 +1798,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', tipo = '', text
 
   return pagina(ruta.split('/').pop() || ruta, `
     <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="${volver}">← documentos de ${esc(modulo)}</a>
+      <a class="text-sm text-acento hover:underline" href="${volver}">${esc(textoVolver)}</a>
       <h1 class="mono mt-1 break-all text-base font-semibold">${esc(ruta)}</h1>
       <p class="mt-1 text-xs text-tenue">${esc(tipoReal || 'sin tipo')} · ${kb(tamano || new TextEncoder().encode(texto).length)}</p>
     </div>
