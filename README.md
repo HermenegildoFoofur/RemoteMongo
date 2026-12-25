@@ -285,6 +285,12 @@ https://tudominio/storage/<grupo>+<almacen>/public/
 Con el proxy y la ruta de instalación de por medio, delante va lo de siempre:
 `https://tudominio/remotemongo/storage/<cuenta>/public/`.
 
+Estas URLs `/storage/…` son la **API remoteStorage** (las que usan las apps). El **explorador web**
+(`/datos/…`) es otra cosa y también deja leer lo público sin iniciar sesión, en solo lectura:
+`/datos/usuario/<cuenta>/carpeta/public`, `/datos/grupo/<grupo>/carpeta/public` y
+`/datos/grupo/<grupo>/espacio/<almacen>/carpeta/public` (con sus subcarpetas y documentos; sin
+botones de crear, borrar ni editar). Con sesión, la misma carpeta se ve como siempre.
+
 - GET y HEAD sin `Authorization` → 200 si existe, 404 si no.
 - PUT, DELETE o cualquier otra escritura sin token → 401.
 - Solo es pública la carpeta `public/` exacta: `publico/` o `public-2/` no se abren.
@@ -435,7 +441,8 @@ CSS, Vue y los endpoints que se anuncian a las apps. Así se puede publicar en
 |---|---|---|
 | GET | `/.well-known/webfinger?resource=acct:usuario@dominio` | Descubrimiento del almacén |
 | GET | `/salud` | Estado del servicio (sin sesión) |
-| GET | `/oauth/<usuario>` | Pantalla de permiso |
+| GET | `/oauth/<usuario>` | Pantalla de permiso (lo que usan los clientes remoteStorage) |
+| GET | `/oauth` | Igual pero sin nombrar cuenta: pide entrar y concede a la cuenta que entra |
 | POST | `/oauth/<usuario>` | Aprobar (devuelve código PKCE o token) |
 | POST | `/oauth/token` | Canje del código por el token |
 | GET | `/storage/<usuario>/<ruta>` | Leer un documento o listar una carpeta |
@@ -492,10 +499,8 @@ compatible (las peticiones estándar no cambian):
 
     scope=quemo:rw @dracspadel+casa/fotos:rw
 
-Se pide a la **cuenta propia** (no a la dirección de un grupo). Puede pedirse en
-`/oauth/<cuenta>` (como siempre) o en `/oauth` sin nombrar cuenta: entonces la pantalla pide
-entrar y concede a la cuenta con la que se entra. Cada scope con `@` es un acceso adicional a
-ese almacén compartido:
+Se pide a la **cuenta propia** (no a la dirección de un grupo). Cada scope con `@` es un acceso
+adicional a ese almacén compartido:
 
 - `@dracspadel/fotos:rw` → almacén por defecto del grupo `dracspadel`, módulo `fotos`.
 - `@dracspadel+casa/fotos:rw` → almacén `casa` del grupo `dracspadel`, módulo `fotos`.
@@ -507,6 +512,29 @@ Al conceder el permiso, el servidor comprueba que la cuenta aprobadora tiene acc
 almacén compartido y que no concede escritura si allí solo tiene lectura; si no, responde 403 y
 no concede nada. La pantalla de permiso lo enseña en la propia lista de scopes, como
 «en dracspadel+casa: fotos (leer y escribir)».
+
+### Por qué `/oauth` sin usuario
+
+La petición de permiso se puede abrir de dos formas:
+
+- `/oauth/<cuenta>`: dice a qué cuenta va. Es lo que hacen los clientes remoteStorage estándar
+  (leen el WebFinger de `cuenta@dominio` y abren la URL que anuncia).
+- `/oauth` sin cuenta: no nombra a nadie. Un enlace o botón genérico («Conectar» dentro de la app,
+  mandado por mensaje, etc.) no siempre sabe con qué cuenta se va a entrar. Al abrirlo pide entrar
+  (contraseña o passkey) y sigue en `/oauth?…`; el permiso se concede a la cuenta que haya entrado
+  en ese momento. Si cambias de cuenta, vuelves al mismo `/oauth?…` y el permiso es para la nueva:
+  no se queda pegado a la anterior ni la app tiene que acertar el usuario de antemano.
+
+Con esto, una app puede pedir **en una sola petición** un módulo propio y otro de un almacén de
+grupo, sin saber todavía quién está conectado:
+
+    https://tudominio/oauth?scope=quemo%3Arw%20%40dracspadel%2Bcasa%2Ffotos%3Arw&client_id=mi-app&redirect_uri=https%3A%2F%2Fapp.ejemplo%2Fcallback
+
+Tras entrar con una cuenta que tenga acceso a `dracspadel+casa`, la pantalla enseña la lista
+(«quemo (leer y escribir)», «en dracspadel+casa: fotos (leer y escribir)») y se aprueba. Si la
+cuenta que entra no tiene permiso en ese almacén compartido, la aprobación responde 403 (no se
+concede nada). Los clientes que no conocen esta extensión siguen con `/oauth/<cuenta>` y scopes
+normales, que funcionan igual que siempre.
 
 El token guarda el scope local en `scope` y los accesos adicionales en `extra`
 (`[{ direccion, scope }]`); en `/storage/<dirección>/…` vale para su cuenta con `scope` y para
