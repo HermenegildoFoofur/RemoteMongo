@@ -1239,10 +1239,12 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         if (!t) return redirigir(res, ruta('/panel'));
         const nombre = await almacen.usuarioDeRecuperacion(t);
         if (!nombre) return redirigir(res, ruta('/panel'));
+        /* El enlace bueno es el completo (con dominio y ruta), para copiarlo o compartirlo */
+        const rutaRec = ruta(`/recuperar?t=${encodeURIComponent(t)}`);
         return respuesta(res, 200, altaConPasskey({
-          raiz: raizPeticion, usuario: nombre,
-          enlace: `recuperar?t=${t}`,
-          mostrado: `${raizPeticion}/recuperar?t=${t}`,
+          raiz: raizPeticion, usuario: nombre, dominio: ajustes.dominio,
+          enlace: rutaRec,
+          mostrado: `${base(req)}${rutaRec}`,
           volver: volverPedido(url.searchParams.get('volver')),
         }));
       }

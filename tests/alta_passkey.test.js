@@ -82,6 +82,14 @@ test('alta passkey: el enlace de recuperación permite poner contraseña', async
      el navegador acababa en /remotemongo/remotemongo/recuperar. */
   assert.match(html, /href="recuperar\?t=enlace-de-prueba"/, 'enlace relativo');
   assert.doesNotMatch(html, /href="\/[^"]*recuperar/);
+  /* Pero el enlace que se enseña para copiar/guardar es el completo, con dominio */
+  assert.match(html, /id="enlace-recuperacion">http:\/\/127\.0\.0\.1:\d+\/recuperar\?t=enlace-de-prueba</,
+    'el enlace mostrado es la URL entera');
+  assert.match(html, /id="copiar-recuperacion"[^>]*>📋 Copiar enlace</);
+  assert.match(html, /id="compartir-recuperacion"[^>]*>📤 Compartir</);
+  assert.match(html, /navigator\.share/, 'comparte con la hoja del sistema si la hay');
+  assert.match(html, /sinclave@datos\.test/, 'el dominio de la dirección es el del servidor');
+  assert.doesNotMatch(html, /remotemongo\.eines\.net/, 'nada de dominios fijos');
 
   const puesto = await fetch(`${base}/recuperar`, formulario({
     t: 'enlace-de-prueba', clave: 'contrasena-nueva', clave2: 'contrasena-nueva',
@@ -102,5 +110,22 @@ test('alta passkey: la página de alta ofrece las dos formas y sirve su script',
   const js = await fetch(`${base}/alta-passkey.js`);
   assert.equal(js.status, 200);
   assert.match(await js.text(), /navigator\.credentials\.create/);
+  await cerrar();
+});
+
+
+test('alta y entrar: la passkey va primero y destacada', async () => {
+  const { base, cerrar } = await arrancar();
+  const alta = await (await fetch(`${base}/alta`)).text();
+  assert.ok(alta.indexOf('Crear cuenta con passkey') < alta.indexOf('Crear cuenta con contraseña'),
+    'la tarjeta de passkey va arriba');
+  assert.ok(alta.indexOf('id="form-passkey"') < alta.indexOf('action="alta"'));
+  assert.match(alta, /id="boton-passkey">🔑 Crear cuenta con passkey</);
+
+  const entrar = await (await fetch(`${base}/entrar`)).text();
+  assert.ok(entrar.indexOf('Entrar con passkey') < entrar.indexOf('name="usuario"'),
+    'en el login, la passkey va antes que usuario y contraseña');
+  assert.match(entrar, /id="entrar-passkey" class="boton-principal w-full"/);
+  assert.match(entrar, /o con usuario y contraseña/);
   await cerrar();
 });

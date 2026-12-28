@@ -283,6 +283,8 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '', volv
       <div class="caja">
         ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
         ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+        ${BOTON_PASSKEY}
+        <p class="mb-3 mt-5 border-t border-borde pt-4 text-center text-xs text-tenue">o con usuario y contraseña</p>
         <form method="post" action="/entrar" class="space-y-4">
           ${volver ? `<input type="hidden" name="volver" value="${esc(volver)}">` : ''}
           <div>
@@ -298,7 +300,6 @@ export function entrar({ error = '', abierto = true, aviso = '', raiz = '', volv
         <p class="mt-4 text-sm text-tenue">¿No recuerdas la contraseña?
           <a class="boton-enlace text-acento" href="/recordar">Pista de recordatorio</a></p>
         ${abierto ? `<p class="mt-2 text-sm text-tenue">¿No tienes cuenta? <a class="boton-enlace text-acento" href="/alta${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Crear una</a></p>` : ''}
-        ${BOTON_PASSKEY}
       </div>
     </div>
     ${SCRIPT_PASSKEY}`, { raiz });
@@ -335,9 +336,29 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
   return pagina('Crear cuenta', `
     <div class="mx-auto max-w-sm">
       <h1 class="mb-4 text-2xl font-semibold">Crear cuenta</h1>
+      ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
       <div class="caja">
-        ${error ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
-        <form method="post" action="/alta" class="space-y-4">
+        <h2 class="font-semibold">Crear cuenta con passkey</h2>
+        <p class="mt-1 text-sm text-tenue">Con la huella o la cara del dispositivo, sin contraseña. Te daré un enlace
+          de recuperación: guárdalo, es la única forma de entrar si pierdes el aparato.</p>
+        <form id="form-passkey" class="mt-3 space-y-3">
+          ${volver ? `<input type="hidden" id="volver-alta" value="${esc(volver)}">` : ''}
+          <div>
+            <label class="etiqueta" for="usuario-passkey">Usuario</label>
+            <input class="campo font-mono" id="usuario-passkey" name="usuario" required
+                   pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="herme" autocomplete="username">
+            <p class="ayuda">El mismo nombre de siempre; no hace falta contraseña.</p>
+          </div>
+          <button class="boton-principal w-full" id="boton-passkey">🔑 Crear cuenta con passkey</button>
+          <p id="aviso-alta-passkey" class="text-sm text-peligro"></p>
+        </form>
+        <script src="alta-passkey.js" defer></script>
+      </div>
+
+      <div class="caja mt-4">
+        <h2 class="font-semibold">Crear cuenta con contraseña</h2>
+        <form method="post" action="/alta" class="mt-3 space-y-4">
           ${volver ? `<input type="hidden" name="volver" value="${esc(volver)}">` : ''}
           <div>
             <label class="etiqueta" for="usuario">Usuario</label>
@@ -353,31 +374,16 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
           </div>
           <button class="boton-principal w-full">Crear cuenta</button>
         </form>
-        <p class="mt-4 text-sm text-tenue">¿Ya la tienes? <a class="boton-enlace text-acento" href="/entrar${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Entrar</a></p>
       </div>
 
-      <div class="caja mt-4">
-        <h2 class="font-semibold">O sin contraseña</h2>
-        <p class="mt-1 text-sm text-tenue">Con la huella o la cara del dispositivo. Te daré un enlace
-          de recuperación: guárdalo, es la única forma de entrar si pierdes el aparato.</p>
-        <form id="form-passkey" class="mt-3 space-y-3">
-          ${volver ? `<input type="hidden" id="volver-alta" value="${esc(volver)}">` : ''}
-          <div>
-            <label class="etiqueta" for="usuario-passkey">Usuario</label>
-            <input class="campo font-mono" id="usuario-passkey" name="usuario" required
-                   pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="herme" autocomplete="username">
-            <p class="ayuda">El mismo nombre de siempre; no hace falta contraseña.</p>
-          </div>
-          <button class="boton-suave w-full" id="boton-passkey">Crear cuenta con passkey</button>
-          <p id="aviso-alta-passkey" class="text-sm text-peligro"></p>
-        </form>
-        <script src="alta-passkey.js" defer></script>
-      </div>
+      <p class="mt-4 text-center text-sm text-tenue">¿Ya la tienes? <a class="boton-enlace text-acento" href="/entrar${volver ? '?volver=' + encodeURIComponent(volver) : ''}">Entrar</a></p>
     </div>`, { raiz });
 }
 
 /** Después de crear la cuenta con passkey: el enlace que sirve para poner contraseña. */
-export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz = '', volver = '' } = {}) {
+export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', dominio = '', raiz = '', volver = '' } = {}) {
+  const urlCompleta = String(mostrado || enlace);
+  const urlJson = JSON.stringify(urlCompleta).replace(/</g, '\\u003c');
   return pagina('Cuenta creada', `
     <div class="mx-auto max-w-lg">
       <div class="mb-4 text-center">
@@ -388,7 +394,7 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz 
 
       <div class="caja">
         <p class="etiqueta">Dirección</p>
-        <div class="dato mb-4">${esc(usuario)}@remotemongo.eines.net</div>
+        <div class="dato mb-4">${esc(usuario)}${dominio ? `@${esc(dominio)}` : ''}</div>
 
         <div class="rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm">
           <p class="font-semibold">Guarda este enlace ahora</p>
@@ -397,7 +403,12 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz 
         </div>
 
         <p class="etiqueta mt-4">Enlace de recuperación</p>
-        <div class="dato mb-2 break-all text-xs">${esc(mostrado || enlace)}</div>
+        <div class="dato mb-2 break-all text-xs" id="enlace-recuperacion">${esc(urlCompleta)}</div>
+        <div class="mb-4 flex flex-wrap items-center gap-2">
+          <button type="button" id="copiar-recuperacion" class="boton-suave px-3 py-1 text-xs">📋 Copiar enlace</button>
+          <button type="button" id="compartir-recuperacion" class="boton-suave px-3 py-1 text-xs">📤 Compartir</button>
+          <span id="aviso-recuperacion" class="text-xs text-exito" role="status"></span>
+        </div>
         ${volver ? `<a class="boton-principal mb-3 block w-full px-3 py-2 text-center text-sm" href="${esc(volver)}">
           Volver a otorgar permisos a la app</a>` : ''}
         <div class="flex flex-wrap gap-2">
@@ -405,7 +416,41 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', raiz 
           <a class="boton-principal px-3 py-1 text-xs" href="panel">Ir a mi panel</a>
         </div>
       </div>
-    </div>`, { raiz });
+    </div>
+    <script>
+      (function () {
+        var texto = ${urlJson};
+        var aviso = document.getElementById('aviso-recuperacion');
+        function decir(t) { aviso.textContent = t; setTimeout(function () { aviso.textContent = ''; }, 2500); }
+        async function copiar() {
+          try {
+            await navigator.clipboard.writeText(texto);
+            return true;
+          } catch (e) {
+            try {
+              var a = document.createElement('textarea');
+              a.value = texto; a.style.position = 'fixed'; a.style.opacity = '0';
+              document.body.appendChild(a); a.select();
+              var ok = document.execCommand('copy');
+              a.remove();
+              return ok;
+            } catch (err) { return false; }
+          }
+        }
+        document.getElementById('copiar-recuperacion').addEventListener('click', async function () {
+          decir((await copiar()) ? 'Enlace copiado.' : 'No se pudo copiar: cópialo a mano.');
+        });
+        document.getElementById('compartir-recuperacion').addEventListener('click', async function () {
+          if (navigator.share) {
+            try { await navigator.share({ title: 'Enlace de recuperación de RemoteMongo', text: texto }); } catch (e) { /* cancelado */ }
+          } else if (await copiar()) {
+            decir('No hay «Compartir» aquí: enlace copiado al portapapeles.');
+          } else {
+            decir('No se pudo compartir ni copiar: cópialo a mano.');
+          }
+        });
+      })();
+    </script>`, { raiz });
 }
 
 /* ---------------------------------------------------------- recuperación */
@@ -1992,8 +2037,8 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
 
 /** Botón y script para entrar con passkey, que se insertan en la página de entrar. */
 export const BOTON_PASSKEY = `
-        <div class="mt-5 border-t border-borde pt-4">
-          <button type="button" id="entrar-passkey" class="boton-suave w-full">🔑 Entrar con passkey</button>
+        <div>
+          <button type="button" id="entrar-passkey" class="boton-principal w-full">🔑 Entrar con passkey</button>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
         </div>`;
 
