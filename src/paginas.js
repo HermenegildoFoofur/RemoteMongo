@@ -2407,7 +2407,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
 
     ${aviso ? `<div class="mb-3 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(avisos[aviso] || 'No se pudo hacer.')}</div>` : ''}
 
-    ${carpeta && !anonimo ? `<section class="caja mb-3">
+    ${!anonimo && puedeBorrar ? `<section class="caja mb-3">
       <div class="flex flex-wrap items-end gap-4">
         <form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
@@ -2430,7 +2430,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
           <button class="boton-suave px-3 py-1 text-xs">Crear carpeta</button>
         </form>
       </div>
-      <p class="mt-1 text-xs text-tenue">El fichero se crea vacío y se abre para editarlo.</p>
+      <p class="mt-1 text-xs text-tenue">${carpeta ? 'El fichero se crea vacío y se abre para editarlo.' : 'En la raíz del almacén. El fichero se crea vacío y se abre para editarlo.'}</p>
     </section>` : ''}
 
     <section class="caja">

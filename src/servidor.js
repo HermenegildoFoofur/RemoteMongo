@@ -2388,9 +2388,8 @@ if (camino === '/panel/app') {
         if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         const nombre = String(datos.nombre || '').trim();
-        if (!carpeta) return redirigir(res, ruta('/panel'));
         if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
-        const rutaDoc = `${carpeta}/${nombre}`;
+        const rutaDoc = carpeta ? `${carpeta}/${nombre}` : nombre;
         const tipo = String(datos.tipo || 'text/plain; charset=utf-8');
         const r = await almacen.escribir(d.dir, rutaDoc, '', tipo);
         if (r.conflicto === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' }, d.cuenta.usuario)));
@@ -2411,12 +2410,12 @@ if (camino === '/panel/app') {
         if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         const nombre = String(datos.nombre || '').trim();
-        if (!carpeta) return redirigir(res, ruta('/panel'));
         if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
-        const r = await almacen.crearCarpeta(d.dir, `${carpeta}/${nombre}`);
+        const rutaNueva = carpeta ? `${carpeta}/${nombre}` : nombre;
+        const r = await almacen.crearCarpeta(d.dir, rutaNueva);
         if (r === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' }, d.cuenta.usuario)));
         if (r !== 'creada') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
-        await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'crear carpeta', ruta: `${carpeta}/${nombre}/` });
+        await almacen.anotar({ direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'crear carpeta', ruta: `${rutaNueva}/` });
         return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'carpeta' }, d.cuenta.usuario)));
       }
 
