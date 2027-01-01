@@ -126,7 +126,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('grupos', '/panel/grupos', '👥', 'Grupos')}
       ${enlace('apps', '/panel?vista=app', '📱', 'Apps conectadas')}
       ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, '🗂️', 'Datos')}
-      ${pronto('✉️', 'Buzón')}
+      ${enlace('buzon', '/panel/buzon', '✉️', 'Buzón')}
       ${pronto('🧩', 'Mis Apps')}
       ${enlace('ajustes', '/panel/passkeys', '⚙️', 'Ajustes')}
       ${rol === 'admin' ? `<div class="mt-5 border-t border-borde pt-4">
@@ -140,6 +140,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('cuentas', '/admin', '🛠️', 'Cuentas y cuotas')}
       ${enlace('copias', '/admin/copias', '💾', 'Copias de seguridad')}
       ${enlace('registro', '/panel/registro', '📋', 'Registro de operaciones')}
+      ${enlace('correo', '/admin/correo', '✉️', 'Correo entrante')}
     </nav>`;
 
   return `
@@ -3044,4 +3045,243 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
       ? { modo: 'admin', activo: 'registro', usuario, rol }
       : { activo: 'datos', usuario, rol },
   });
+}
+
+/* ------------------------------------------------------------------ buzón */
+/** Fecha corta de un correo en hora de España. */
+function fechaDeCorreo(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso || '').slice(0, 16).replace('T', ' ');
+  try {
+    return new Intl.DateTimeFormat('es-ES', {
+      day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+      hour12: false, timeZone: 'Europe/Madrid',
+    }).format(d);
+  } catch { return String(iso || '').replace('T', ' ').slice(0, 16); }
+}
+
+/** Administrador → Correo entrante: la cuenta externa de la que se recoge el correo. */
+export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = '', aviso = '', error = '' } = {}) {
+  const c = config || {};
+  const modo = c.modo === 'pop3' ? 'pop3' : 'imap';
+  const r = c.ultimoResultado || null;
+  const textos = {
+    guardado: 'Configuración guardada.',
+    recogido: 'Recogida hecha. Mira abajo lo que ha entrado.',
+  };
+  const tieneClave = Boolean(c.claveCifrada);
+
+  return pagina('Correo entrante', `
+    <div class="mb-5">
+      <h1 class="text-2xl font-semibold">Correo entrante</h1>
+      <p class="mt-1 text-sm text-tenue">RemoteMongo recoge el correo de una cuenta real (IMAP o POP3) y lo
+        reparte entre las cuentas del servidor. <strong>Solo recepción</strong>: aquí no se envía nada.</p>
+    </div>
+
+    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
+    <form method="post" action="/admin/correo" class="space-y-4">
+      <section class="caja">
+        <h2 class="mb-4 text-base font-semibold">Cuenta de recogida</h2>
+        <label class="mb-4 flex items-center gap-3 text-sm">
+          <input type="checkbox" name="activo" value="1" ${c.activo ? 'checked' : ''}
+                 class="size-4 rounded border-borde accent-[var(--tono-acento)]">
+          <span>Recoger correo automáticamente</span>
+        </label>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label class="etiqueta" for="modo">Protocolo</label>
+            <select class="campo" id="modo" name="modo">
+              <option value="imap" ${modo === 'imap' ? 'selected' : ''}>IMAP (recomendado)</option>
+              <option value="pop3" ${modo === 'pop3' ? 'selected' : ''}>POP3</option>
+            </select>
+          </div>
+          <div>
+            <label class="etiqueta" for="servidor">Servidor</label>
+            <input class="campo font-mono" id="servidor" name="servidor" value="${esc(c.servidor || '')}"
+                   placeholder="imap.tu-proveedor.net">
+          </div>
+          <div>
+            <label class="etiqueta" for="puerto">Puerto</label>
+            <input class="campo font-mono" id="puerto" name="puerto" inputmode="numeric"
+                   value="${esc(c.puerto || '')}" placeholder="993 / 995">
+            <p class="ayuda">En blanco: 993 (IMAP con TLS), 143 (sin TLS), 995 (POP3 con TLS) o 110.</p>
+          </div>
+          <div class="sm:pt-6">
+            <label class="flex items-center gap-3 text-sm">
+              <input type="checkbox" name="tls" value="1" ${c.tls === false ? '' : 'checked'}
+                     class="size-4 rounded border-borde accent-[var(--tono-acento)]">
+              <span>Conexión con TLS</span>
+            </label>
+          </div>
+          <div>
+            <label class="etiqueta" for="usuario">Usuario del buzón</label>
+            <input class="campo font-mono" id="usuario" name="usuario" autocomplete="off"
+                   value="${esc(c.usuario || '')}" placeholder="buzon@tu-dominio.net">
+          </div>
+          <div>
+            <label class="etiqueta" for="clave">Contraseña</label>
+            <input class="campo" id="clave" name="clave" type="password" autocomplete="new-password"
+                   placeholder="${tieneClave ? 'guardada — déjala en blanco para no cambiarla' : 'contraseña del buzón'}">
+            <p class="ayuda">Se guarda cifrada con la clave del servidor y no se vuelve a mostrar.</p>
+          </div>
+          <div>
+            <label class="etiqueta" for="carpeta">Carpeta (IMAP)</label>
+            <input class="campo font-mono" id="carpeta" name="carpeta" value="${esc(c.carpeta || 'INBOX')}">
+            <p class="ayuda">Con POP3 se ignora: siempre se lee el buzón de entrada.</p>
+          </div>
+          <div>
+            <label class="etiqueta" for="intervalo">Cada cuántos minutos</label>
+            <input class="campo font-mono" id="intervalo" name="intervalo" inputmode="numeric"
+                   value="${esc(c.intervalo || 5)}" min="1">
+          </div>
+          <div class="sm:col-span-2">
+            <label class="flex items-center gap-3 text-sm">
+              <input type="checkbox" name="borrar" value="1" ${c.borrar ? 'checked' : ''}
+                     class="size-4 rounded border-borde accent-[var(--tono-acento)]">
+              <span>Borrar del buzón externo lo ya recogido</span>
+            </label>
+            <p class="ayuda">Sin marcar se deja copia allí; RemoteMongo no repite lo que ya tiene.</p>
+          </div>
+        </div>
+      </section>
+      <div class="flex justify-end">
+        <button class="boton-principal">Guardar</button>
+      </div>
+    </form>
+
+    ${c.activo && c.servidor && c.usuario ? `
+    <section class="caja mt-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-semibold">Recoger ahora</h2>
+          <p class="mt-1 text-sm text-tenue">
+            ${c.ultimaRecogida ? `Última recogida: ${esc(fechaDeCorreo(c.ultimaRecogida))}.` : 'Todavía no se ha recogido nada.'}
+          </p>
+        </div>
+        <form method="post" action="/admin/correo/recoger" class="m-0">
+          <button class="boton-suave">✉️ Recoger ahora</button>
+        </form>
+      </div>
+      ${r ? `<div class="mt-4 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm">
+        <div><strong>${esc(fechaDeCorreo(r.fecha))}</strong>:
+          ${Number(r.recibidos) || 0} recibido${Number(r.recibidos) === 1 ? '' : 's'},
+          ${Number(r.entregados) || 0} entregado${Number(r.entregados) === 1 ? '' : 's'}${Number(r.duplicados) ? `, ${r.duplicados} repetido${r.duplicados === 1 ? '' : 's'}` : ''}${Number(r.descartados) ? `, ${r.descartados} descartado${r.descartados === 1 ? '' : 's'}` : ''}${Number(r.sinEspacio) ? `, ${r.sinEspacio} sin sitio (cuota)` : ''}${Number(r.errores) ? `, ${r.errores} con error` : ''}.</div>
+        ${r.destinatarios && r.destinatarios.length ? `<div class="mt-1 text-xs text-tenue">Cuentas: <span class="mono">${esc(r.destinatarios.join(', '))}</span></div>` : ''}
+        ${r.error ? `<div class="mt-1 text-xs text-peligro">${esc(r.error)}</div>` : ''}
+      </div>` : ''}
+    </section>` : ''}
+
+    <section class="caja mt-4">
+      <h2 class="mb-2 text-base font-semibold">Cómo llega el correo</h2>
+      <ol class="list-decimal space-y-2 pl-5 text-sm text-tenue">
+        <li>En el proveedor de tu dominio (<span class="mono">${esc(dominio || 'tu-dominio')}</span>) crea una cuenta
+          de buzón de recogida (por ejemplo <span class="mono">buzon@${esc(dominio || 'tu-dominio')}</span>) y
+          activa un <strong>catch-all</strong>: todo lo dirigido a <span class="mono">*@${esc(dominio || 'tu-dominio')}</span>
+          se entrega en esa cuenta.</li>
+        <li>Rellena arriba el servidor, el usuario y la contraseña de esa cuenta de recogida.</li>
+        <li>Cada correo dirigido a <span class="mono">usuario@${esc(dominio || 'tu-dominio')}</span> de una cuenta
+          que exista en este servidor aparece en su <strong>Buzón</strong>. Los destinatarios desconocidos se
+          descartan. El buzón ocupa de la cuota de esa cuenta.</li>
+      </ol>
+      <p class="mt-3 text-xs text-tenue">RemoteMongo no abre el puerto 25 ni recibe correo directamente; solo
+        lee la cuenta de recogida.</p>
+    </section>`, { raiz, lateral: { modo: 'admin', activo: 'correo', usuario } });
+}
+
+/** Buzón de una cuenta: lista de correos recibidos (solo recepción). */
+export function buzon({ usuario = '', dominio = '', correos = [], cuota = 0, usado = 0, raiz = '', aviso = '', rol = 'usuario' } = {}) {
+  const pct = cuota > 0 ? Math.min(100, Math.round((usado / cuota) * 100)) : 0;
+  const textos = { borrado: 'Correo borrado.' };
+  return pagina('Buzón', `
+    <div class="mb-5 flex flex-wrap items-start justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold">Buzón</h1>
+        <p class="mt-1 text-sm text-tenue">
+          <span class="mono">${esc(usuario)}@${esc(dominio)}</span> ·
+          ${correos.length} correo${correos.length === 1 ? '' : 's'} ·
+          ${kb(usado)} de ${kb(cuota)} (${pct} %)
+        </p>
+        <div class="barra mt-2 max-w-sm"><div class="barra-llena" style="width: ${pct}%"></div></div>
+      </div>
+    </div>
+    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${!correos.length ? `<div class="caja text-center text-sm text-tenue">
+      Todavía no has recibido correos. Los que lleguen a <span class="mono">${esc(usuario)}@${esc(dominio)}</span>
+      aparecerán aquí si el servidor tiene configurado el correo entrante.</div>` : ''}
+    <ul class="space-y-3">
+      ${correos.map((c) => `
+      <li class="caja p-0!">
+        <div class="flex flex-wrap items-start justify-between gap-3 p-4">
+          <a class="min-w-0 flex-1" href="panel/buzon/${encodeURIComponent(c.id)}">
+            <div class="flex flex-wrap items-baseline gap-x-1.5 text-sm">
+              <span class="${c.leido ? 'text-tenue' : 'font-semibold'}">${esc(c.de || '(sin remitente)')}</span>
+              ${c.leido ? '' : '<span class="pastilla pastilla-bien">nuevo</span>'}
+            </div>
+            <div class="${c.leido ? 'mt-0.5 text-sm' : 'mt-0.5 text-sm font-semibold'}">${esc(c.asunto || '(sin asunto)')}</div>
+          </a>
+          <div class="shrink-0 text-right text-xs text-tenue">
+            ${esc(fechaDeCorreo(c.fecha))}<br>${kb(c.tamano)}${c.adjuntos ? ` · 📎 ${c.adjuntos}` : ''}
+          </div>
+        </div>
+        <div class="flex justify-end border-t border-borde px-4 py-2">
+          <form method="post" action="panel/buzon/borrar" class="m-0" data-confirmar="Se borrará este correo del buzón.">
+            <input type="hidden" name="id" value="${esc(c.id)}">
+            <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
+          </form>
+        </div>
+      </li>`).join('')}
+    </ul>
+    <p class="mt-6 text-xs text-tenue">El buzón es solo de recepción: aquí no se envían ni se responden correos.</p>`,
+  { raiz, lateral: { activo: 'buzon', usuario, rol } });
+}
+
+/** Un correo del buzón: cabeceras, texto o HTML aislado, adjuntos y borrar. */
+export function buzonCorreo({ usuario = '', correo = {}, raiz = '', rol = 'usuario', aviso = '' } = {}) {
+  const c = correo || {};
+  const html = c.html && String(c.html).trim();
+  const adjuntos = c.adjuntos || [];
+  return pagina(c.asunto || 'Correo', `
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <a class="text-sm text-acento hover:underline" href="panel/buzon">← Volver al buzón</a>
+      <form method="post" action="panel/buzon/borrar" class="m-0" data-confirmar="Se borrará este correo del buzón.">
+        <input type="hidden" name="id" value="${esc(c.id)}">
+        <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
+      </form>
+    </div>
+    ${aviso ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
+    <h1 class="break-words text-xl font-semibold sm:text-2xl">${esc(c.asunto || '(sin asunto)')}</h1>
+    <dl class="caja mt-3 space-y-1 text-sm">
+      <div><dt class="inline text-tenue">De: </dt><dd class="inline break-all">${esc(c.de || '')}</dd></div>
+      <div><dt class="inline text-tenue">Para: </dt><dd class="inline break-all">${esc((c.para || []).join(', '))}</dd></div>
+      ${c.cc && c.cc.length ? `<div><dt class="inline text-tenue">Cc: </dt><dd class="inline break-all">${esc(c.cc.join(', '))}</dd></div>` : ''}
+      <div><dt class="inline text-tenue">Fecha: </dt><dd class="inline">${esc(fechaDeCorreo(c.fecha))}</dd></div>
+      <div><dt class="inline text-tenue">Tamaño: </dt><dd class="inline">${kb(c.tamano)}</dd></div>
+    </dl>
+
+    ${adjuntos.length ? `<section class="caja mt-4">
+      <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Adjuntos</h2>
+      <ul class="space-y-2">
+        ${adjuntos.map((a, i) => `<li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
+          <div class="min-w-0">
+            <div class="break-all text-sm">📎 ${esc(a.nombre)}</div>
+            <div class="mt-0.5 text-xs text-tenue">${esc(a.tipo)} · ${kb(a.tamano)}</div>
+          </div>
+          <a class="boton-suave px-3 py-1 text-xs" href="panel/buzon/adjunto/${encodeURIComponent(c.id)}/${i}">Descargar</a>
+        </li>`).join('')}
+      </ul>
+    </section>` : ''}
+
+    <section class="caja mt-4">
+      <h2 class="mb-2 text-xs font-semibold uppercase tracking-wide text-tenue">Mensaje</h2>
+      ${html ? `<iframe sandbox="" title="Contenido HTML del correo"
+          class="h-[28rem] w-full rounded-lg border border-borde bg-white"
+          srcdoc="${esc(String(html))}"></iframe>
+        ${c.texto ? `<details class="mt-3">
+          <summary class="cursor-pointer text-sm text-acento">Ver como texto</summary>
+          <pre class="mt-2 whitespace-pre-wrap break-words font-sans text-sm">${esc(c.texto)}</pre>
+        </details>` : '<p class="mt-2 text-xs text-tenue">El HTML se muestra aislado: no puede ejecutar scripts ni cargar la sesión.</p>'}`
+      : `<pre class="whitespace-pre-wrap break-words font-sans text-sm">${esc(c.texto || '(sin contenido)')}</pre>`}
+    </section>`, { raiz, lateral: { activo: 'buzon', usuario, rol } });
 }

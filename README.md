@@ -256,6 +256,34 @@ Y lo importante: por ahí **no se puede leer ningún dato de nadie**. El panel d
 solo consulta metadatos (recuentos y tamaños); el contenido no se sirve ni con sesión de
 administración. El administrador tiene su propio almacén como cualquiera, y lo ve en `/panel`.
 
+## Buzón (solo recepción)
+
+Cada cuenta puede recibir correo en su dirección `usuario@dominio`. RemoteMongo **no abre el
+puerto 25 ni envía correo**: se conecta a una cuenta de buzón real por **IMAP** o **POP3**, lee lo
+que hay y lo reparte entre las cuentas del servidor. Se configura en **Administrador del servidor
+→ Correo entrante** (`/admin/correo`).
+
+- **En el proveedor del dominio**: crea una cuenta de recogida (por ejemplo
+  `buzon@ejemplo.net`) y activa un **catch-all** que entregue todo `*@ejemplo.net` en esa cuenta.
+  Después rellena en `/admin/correo` el servidor, puerto, TLS, usuario y contraseña de recogida,
+  la carpeta IMAP (`INBOX`) y cada cuántos minutos recoger.
+- La contraseña de la cuenta de recogida se guarda **cifrada** con la clave del servidor y no se
+  vuelve a mostrar en el panel.
+- **Reparto**: por cada correo se miran los destinatarios (`To`, `Cc` y cabeceras de reenvío como
+  `Delivered-To`). Si el destinatario es `usuario@dominio` y esa cuenta existe, el correo entra en
+  su **Buzón**; los destinatarios desconocidos o de otro dominio se descartan.
+- **Cuota**: los correos ocupan de la cuota de la cuenta igual que los documentos (categoría
+  `buzon`). Si un correo no cabe, no se guarda y se cuenta como «sin sitio».
+- **Sin duplicados**: cada mensaje se guarda una sola vez por cuenta (por `Message-ID` o huella
+  del mensaje). En IMAP se recuerda el último UID; en POP3, los UIDL ya vistos. Con «Borrar del
+  buzón externo lo ya recogido» marcado se purga allí lo entregado.
+- **En `/panel/buzon`** (entrada **Buzón** del menú lateral): lista, lectura, adjuntos
+  descargables y borrar; no hay responder ni enviar. El HTML del correo se muestra dentro de un
+  `iframe` con `sandbox` (sin scripts) y siempre se puede ver como texto.
+- Los correos se guardan **cifrados en reposo** (como los documentos), en la colección `correos`,
+  y entran en las copias de seguridad completas. La recogida automática se hace cada minuto si
+  toca según el intervalo configurado; también hay un botón **Recoger ahora**.
+
 ## Varios almacenes por cuenta
 
 Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como en el correo:
@@ -487,9 +515,9 @@ en almacenes compartidos (`grupo` o `usuario+almacen`), donde el permiso lo pued
 cualquier miembro o cualquier cuenta autorizada y la app no sabría quién fue.
 
 - Flujo implícito (token en el fragmento):
-  `#access_token=…&token_type=bearer&scope=…&state=…&rs_user=adela`
-- PKCE (código): en la query de vuelta (`?code=…&state=…&rs_user=adela`) y también en la
-  respuesta JSON de `/oauth/token`: `"rs_user": "adela"`.
+  `#access_token=…&token_type=bearer&scope=…&state=…&rs_user=herme`
+- PKCE (código): en la query de vuelta (`?code=…&state=…&rs_user=herme`) y también en la
+  respuesta JSON de `/oauth/token`: `"rs_user": "herme"`.
 
 Las apps que no lo conozcan lo ignoran. En un almacén de grupo es la cuenta personal del
 miembro que aprobó; en una cuenta normal, la dueña; si se aprobó sin sesión (usuario y
@@ -498,26 +526,26 @@ contraseña en la pantalla), es ese usuario.
 ## Permisos para otro almacén en la misma autorización (`@almacén/módulo`)
 
 Lo normal es que una app pida un módulo de su cuenta (`quemo:rw`) o de la dirección de un
-almacén compartido (`dracspadel@…`, `dracspadel+casa@…`). Pero a veces una app necesita, en
+almacén compartido (`familia@…`, `familia+casa@…`). Pero a veces una app necesita, en
 una sola autorización, una carpeta propia y otra de un almacén compartido. El `scope` estándar
 solo nombra módulos dentro de la dirección del almacén, así que se admite una extensión
 compatible (las peticiones estándar no cambian):
 
-    scope=quemo:rw @dracspadel+casa/fotos:rw
+    scope=quemo:rw @familia+casa/fotos:rw
 
 Se pide a la **cuenta propia** (no a la dirección de un grupo). Cada scope con `@` es un acceso
 adicional a ese almacén compartido:
 
-- `@dracspadel/fotos:rw` → almacén por defecto del grupo `dracspadel`, módulo `fotos`.
-- `@dracspadel+casa/fotos:rw` → almacén `casa` del grupo `dracspadel`, módulo `fotos`.
-- El almacén y el módulo son independientes: `@dracspadel+casa/fotos:rw` no exige que el
+- `@familia/fotos:rw` → almacén por defecto del grupo `familia`, módulo `fotos`.
+- `@familia+casa/fotos:rw` → almacén `casa` del grupo `familia`, módulo `fotos`.
+- El almacén y el módulo son independientes: `@familia+casa/fotos:rw` no exige que el
   almacén se llame `fotos`.
 - Se admite `r`, `w` o `rw`; `*` vale como módulo comodín (dentro de ese almacén).
 
 Al conceder el permiso, el servidor comprueba que la cuenta aprobadora tiene acceso real a ese
 almacén compartido y que no concede escritura si allí solo tiene lectura; si no, responde 403 y
 no concede nada. La pantalla de permiso lo enseña en la propia lista de scopes, como
-«en dracspadel+casa: fotos (leer y escribir)».
+«en familia+casa: fotos (leer y escribir)».
 
 ### Por qué `/oauth` sin usuario
 
@@ -534,10 +562,10 @@ La petición de permiso se puede abrir de dos formas:
 Con esto, una app puede pedir **en una sola petición** un módulo propio y otro de un almacén de
 grupo, sin saber todavía quién está conectado:
 
-    https://tudominio/oauth?scope=quemo%3Arw%20%40dracspadel%2Bcasa%2Ffotos%3Arw&client_id=mi-app&redirect_uri=https%3A%2F%2Fapp.ejemplo%2Fcallback
+    https://tudominio/oauth?scope=quemo%3Arw%20%40familia%2Bcasa%2Ffotos%3Arw&client_id=mi-app&redirect_uri=https%3A%2F%2Fapp.ejemplo%2Fcallback
 
-Tras entrar con una cuenta que tenga acceso a `dracspadel+casa`, la pantalla enseña la lista
-(«quemo (leer y escribir)», «en dracspadel+casa: fotos (leer y escribir)») y se aprueba. Si la
+Tras entrar con una cuenta que tenga acceso a `familia+casa`, la pantalla enseña la lista
+(«quemo (leer y escribir)», «en familia+casa: fotos (leer y escribir)») y se aprueba. Si la
 cuenta que entra no tiene permiso en ese almacén compartido, la aprobación responde 403 (no se
 concede nada). Los clientes que no conocen esta extensión siguen con `/oauth/<cuenta>` y scopes
 normales, que funcionan igual que siempre.

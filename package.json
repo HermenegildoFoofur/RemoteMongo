@@ -1,6 +1,6 @@
 {
   "name": "remotemongo",
-  "version": "0.90.0",
+  "version": "0.91.0",
   "description": "Servidor remoteStorage con MongoDB por detrás: cada usuario tiene su dirección y sus apps hablan con él con permisos por carpeta",
   "type": "module",
   "main": "src/servidor.js",
@@ -20,6 +20,8 @@
   "license": "MIT",
   "dependencies": {
     "@simplewebauthn/server": "^14.1.0",
+    "imapflow": "^2.16.0",
+    "mailparser": "^3.15.17",
     "mongodb": "^6.10.0"
   },
   "devDependencies": {

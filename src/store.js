@@ -99,6 +99,8 @@ export class AlmacenMongo {
     this.credenciales = db.collection('credenciales');
     this.grupos = db.collection('grupos');
     this.ops = db.collection('operaciones');
+    this.correos = db.collection('correos');
+    this.ajustes = db.collection('ajustes');
   }
 
   /** Índices: el path es único por usuario y almacén; los listados van por prefijo. */
@@ -114,6 +116,8 @@ export class AlmacenMongo {
     await db.collection('credenciales').createIndex({ usuario: 1 });
     await db.collection('grupos').createIndex({ nombre: 1 }, { unique: true });
     await db.collection('grupos').createIndex({ 'miembros.usuario': 1 });
+    await db.collection('correos').createIndex({ usuario: 1, clave: 1 }, { unique: true });
+    await db.collection('correos').createIndex({ usuario: 1, fecha: -1 });
     /* Limpieza única: el campo «correo» de recuperación se retiró sin llegar a usarse. */
     await db.collection(COLECCIONES.usuarios).updateMany({ correo: { $exists: true } }, { $unset: { correo: '' } });
     await db.collection(COLECCIONES.recuperaciones).createIndex({ huella: 1 }, { unique: true });
@@ -258,6 +262,7 @@ export class AlmacenMongo {
       this.usuarios.deleteOne({ usuario: u }),
       this.credenciales.deleteMany({ usuario: u }),
       this.recuperaciones.deleteMany({ usuario: u }),
+      this.correos.deleteMany({ usuario: u }),
     ]);
     return true;
   }
@@ -271,6 +276,7 @@ export class AlmacenMongo {
     await this.ops.deleteMany({ direccion: { $regex: re } });
     await this.credenciales.deleteMany({ usuario: u });
     await this.recuperaciones.deleteMany({ usuario: u });
+    await this.correos.deleteMany({ usuario: u });
     await this.usuarios.deleteOne({ usuario: u });
     return { documentos: docs.deletedCount };
   }
@@ -292,6 +298,92 @@ export class AlmacenMongo {
     const match = espacio ? { usuario: cuenta, espacio } : { usuario: cuenta };
     const r = await this.docs.aggregate([
       { $match: { ...match, carpeta: false } },
+      { $group: { _id: null, bytes: { $sum: '$tamano' } } },
+    ]).toArray();
+    let bytes = r[0]?.bytes || 0;
+    /* El buzón ocupa de la cuota de la cuenta (no de un almacén con nombre). */
+    if (!espacio) bytes += await this.bytesCorreo(cuenta);
+    return bytes;
+  }
+
+  /* --------------------------------------------------------------- buzón */
+  async configCorreo() {
+    const d = await this.ajustes.findOne({ _id: 'correo' });
+    if (!d) return null;
+    const { _id, ...resto } = d;
+    return resto;
+  }
+
+  async guardarConfigCorreo(cfg) {
+    const doc = { ...(cfg || {}) };
+    delete doc._id;
+    await this.ajustes.updateOne({ _id: 'correo' }, { $set: doc }, { upsert: true });
+    return true;
+  }
+
+  /** Guarda un correo cifrado en reposo; si ya está (misma clave) no lo duplica. */
+  async guardarCorreo(m) {
+    const doc = {
+      usuario: m.usuario, id: m.id, clave: m.clave, de: m.de || '', para: m.para || [],
+      cc: m.cc || [], asunto: m.asunto || '', fecha: m.fecha, recibido: m.recibido,
+      tamano: m.tamano || 0, leido: false,
+      texto: this.cifrador.cifrar(Buffer.from(String(m.texto || ''), 'utf8')),
+      html: m.html != null ? this.cifrador.cifrar(Buffer.from(String(m.html), 'utf8')) : null,
+      adjuntos: (m.adjuntos || []).map((a) => ({
+        nombre: a.nombre || 'adjunto', tipo: a.tipo || 'application/octet-stream',
+        tamano: a.tamano || (a.datos ? a.datos.length : 0),
+        datos: this.cifrador.cifrar(Buffer.isBuffer(a.datos) ? a.datos : Buffer.from(a.datos || '')),
+      })),
+    };
+    try {
+      await this.correos.insertOne(doc);
+      return { guardado: true, id: m.id };
+    } catch (e) {
+      if (e && e.code === 11000) return { duplicado: true };
+      throw e;
+    }
+  }
+
+  async listarCorreos(usuario) {
+    const docs = await this.correos
+      .find({ usuario: trocear(usuario).cuenta }, { projection: { texto: 0, html: 0, 'adjuntos.datos': 0 } })
+      .sort({ fecha: -1, recibido: -1 }).toArray();
+    return docs.map((d) => ({
+      id: d.id, de: d.de || '', para: d.para || [], asunto: d.asunto || '',
+      fecha: d.fecha, recibido: d.recibido, tamano: d.tamano || 0,
+      leido: Boolean(d.leido), adjuntos: (d.adjuntos || []).length,
+    }));
+  }
+
+  async correoDe(usuario, id) {
+    const d = await this.correos.findOne({ usuario: trocear(usuario).cuenta, id: String(id) });
+    if (!d) return null;
+    const textoDe = (x) => (x == null ? '' : this.cifrador.descifrar(Buffer.from(x.buffer ?? x)).toString('utf8'));
+    return {
+      id: d.id, de: d.de || '', para: d.para || [], cc: d.cc || [], asunto: d.asunto || '',
+      fecha: d.fecha, recibido: d.recibido, tamano: d.tamano || 0, leido: Boolean(d.leido),
+      texto: textoDe(d.texto), html: textoDe(d.html),
+      adjuntos: (d.adjuntos || []).map((a) => ({
+        nombre: a.nombre || 'adjunto', tipo: a.tipo || 'application/octet-stream', tamano: a.tamano || 0,
+        datos: this.cifrador.descifrar(Buffer.from(a.datos.buffer ?? a.datos)),
+      })),
+    };
+  }
+
+  async marcarCorreo(usuario, id, leido = true) {
+    const r = await this.correos.updateOne(
+      { usuario: trocear(usuario).cuenta, id: String(id) }, { $set: { leido: Boolean(leido) } });
+    return r.matchedCount > 0;
+  }
+
+  async borrarCorreo(usuario, id) {
+    const r = await this.correos.deleteOne({ usuario: trocear(usuario).cuenta, id: String(id) });
+    return r.deletedCount > 0;
+  }
+
+  async bytesCorreo(usuario) {
+    const r = await this.correos.aggregate([
+      { $match: { usuario: trocear(usuario).cuenta } },
       { $group: { _id: null, bytes: { $sum: '$tamano' } } },
     ]).toArray();
     return r[0]?.bytes || 0;
@@ -376,7 +468,7 @@ export class AlmacenMongo {
   /** Todas las colecciones tal cual (el contenido sigue cifrado) para una copia. */
   async volcadoCrudo() {
     const datos = {};
-    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones']) {
+    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones', 'correos', 'ajustes']) {
       datos[c] = await this.db.collection(c).find({}).toArray();
     }
     return datos;
@@ -384,7 +476,7 @@ export class AlmacenMongo {
 
   /** Sustituye el contenido de la base por el de una copia. La clave la gestiona quien llama. */
   async restaurarCrudo(datos = {}) {
-    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones']) {
+    for (const c of ['documentos', 'usuarios', 'tokens', 'grupos', 'credenciales', 'operaciones', 'correos', 'ajustes']) {
       await this.db.collection(c).deleteMany({});
       const lista = Array.isArray(datos[c]) ? datos[c] : [];
       if (lista.length) await this.db.collection(c).insertMany(lista);
@@ -746,7 +838,16 @@ export class AlmacenMongo {
       { $group: { _id: '$categoria', documentos: { $sum: 1 }, bytes: { $sum: '$tamano' } } },
       { $sort: { _id: 1 } },
     ]).toArray();
-    return porCategoria.map((c) => ({ categoria: c._id, documentos: c.documentos, bytes: c.bytes }));
+    const lista = porCategoria.map((c) => ({ categoria: c._id, documentos: c.documentos, bytes: c.bytes }));
+    const { cuenta, espacio } = trocear(direccion);
+    if (!espacio) {
+      const r = await this.correos.aggregate([
+        { $match: { usuario: cuenta } },
+        { $group: { _id: null, documentos: { $sum: 1 }, bytes: { $sum: '$tamano' } } },
+      ]).toArray();
+      if (r[0] && r[0].documentos) lista.push({ categoria: 'buzon', documentos: r[0].documentos, bytes: r[0].bytes || 0 });
+    }
+    return lista;
   }
 }
 
@@ -773,6 +874,8 @@ export class AlmacenMemoria {
     this.credenciales = new Map();
     this.grupos = new Map();
     this.ops = [];
+    this.correos = new Map();
+    this.cfgCorreo = null;
   }
 
   static async preparar(cifrador = null) { return new AlmacenMemoria(cifrador); }
@@ -880,6 +983,9 @@ export class AlmacenMemoria {
     for (const [k, r] of this.recuperaciones.entries()) {
       if (r.usuario === u) this.recuperaciones.delete(k);
     }
+    for (const [k, c] of this.correos.entries()) {
+      if (c.usuario === u) this.correos.delete(k);
+    }
     return true;
   }
   async borrarUsuarioCompleto(usuario) {
@@ -898,6 +1004,9 @@ export class AlmacenMemoria {
     }
     for (const [k, r] of this.recuperaciones.entries()) {
       if (r.usuario === u) this.recuperaciones.delete(k);
+    }
+    for (const [k, c] of this.correos.entries()) {
+      if (c.usuario === u) this.correos.delete(k);
     }
     return { documentos };
   }
@@ -929,6 +1038,84 @@ export class AlmacenMemoria {
       if (espacio && d.espacio !== espacio) continue;
       total += d.tamano;
     }
+    if (!espacio) {
+      for (const c of this.correos.values()) if (c.usuario === cuenta) total += c.tamano || 0;
+    }
+    return total;
+  }
+
+  /* --------------------------------------------------------------- buzón */
+  async configCorreo() {
+    return this.cfgCorreo ? { ...this.cfgCorreo } : null;
+  }
+
+  async guardarConfigCorreo(cfg) {
+    this.cfgCorreo = { ...(cfg || {}) };
+    delete this.cfgCorreo._id;
+    return true;
+  }
+
+  async guardarCorreo(m) {
+    for (const c of this.correos.values()) {
+      if (c.usuario === m.usuario && c.clave === m.clave) return { duplicado: true };
+    }
+    const doc = {
+      usuario: m.usuario, id: m.id, clave: m.clave, de: m.de || '', para: m.para || [],
+      cc: m.cc || [], asunto: m.asunto || '', fecha: m.fecha, recibido: m.recibido,
+      tamano: m.tamano || 0, leido: false,
+      texto: this.cifrador.cifrar(Buffer.from(String(m.texto || ''), 'utf8')),
+      html: m.html != null ? this.cifrador.cifrar(Buffer.from(String(m.html), 'utf8')) : null,
+      adjuntos: (m.adjuntos || []).map((a) => ({
+        nombre: a.nombre || 'adjunto', tipo: a.tipo || 'application/octet-stream',
+        tamano: a.tamano || (a.datos ? a.datos.length : 0),
+        datos: this.cifrador.cifrar(Buffer.isBuffer(a.datos) ? a.datos : Buffer.from(a.datos || '')),
+      })),
+    };
+    this.correos.set(`${m.usuario}\u0000${m.id}`, doc);
+    return { guardado: true, id: m.id };
+  }
+
+  async listarCorreos(usuario) {
+    const u = trocear(usuario).cuenta;
+    return [...this.correos.values()].filter((c) => c.usuario === u)
+      .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || String(b.recibido).localeCompare(String(a.recibido)))
+      .map((c) => ({
+        id: c.id, de: c.de || '', para: c.para || [], asunto: c.asunto || '',
+        fecha: c.fecha, recibido: c.recibido, tamano: c.tamano || 0,
+        leido: Boolean(c.leido), adjuntos: (c.adjuntos || []).length,
+      }));
+  }
+
+  async correoDe(usuario, id) {
+    const c = this.correos.get(`${trocear(usuario).cuenta}\u0000${id}`);
+    if (!c) return null;
+    const textoDe = (x) => (x == null ? '' : this.cifrador.descifrar(Buffer.from(x)).toString('utf8'));
+    return {
+      id: c.id, de: c.de || '', para: c.para || [], cc: c.cc || [], asunto: c.asunto || '',
+      fecha: c.fecha, recibido: c.recibido, tamano: c.tamano || 0, leido: Boolean(c.leido),
+      texto: textoDe(c.texto), html: textoDe(c.html),
+      adjuntos: (c.adjuntos || []).map((a) => ({
+        nombre: a.nombre || 'adjunto', tipo: a.tipo || 'application/octet-stream', tamano: a.tamano || 0,
+        datos: this.cifrador.descifrar(Buffer.from(a.datos)),
+      })),
+    };
+  }
+
+  async marcarCorreo(usuario, id, leido = true) {
+    const c = this.correos.get(`${trocear(usuario).cuenta}\u0000${id}`);
+    if (!c) return false;
+    c.leido = Boolean(leido);
+    return true;
+  }
+
+  async borrarCorreo(usuario, id) {
+    return this.correos.delete(`${trocear(usuario).cuenta}\u0000${id}`);
+  }
+
+  async bytesCorreo(usuario) {
+    const u = trocear(usuario).cuenta;
+    let total = 0;
+    for (const c of this.correos.values()) if (c.usuario === u) total += c.tamano || 0;
     return total;
   }
   async listarUsuarios() {
@@ -1008,6 +1195,8 @@ export class AlmacenMemoria {
       documentos: lista(this.docs), usuarios: lista(this.usuarios), tokens: lista(this.tokens),
       grupos: lista(this.grupos), credenciales: lista(this.credenciales),
       operaciones: this.ops.map((o) => ({ ...o })),
+      correos: lista(this.correos),
+      ajustes: this.cfgCorreo ? [{ _id: 'correo', ...this.cfgCorreo }] : [],
     };
   }
 
@@ -1030,6 +1219,15 @@ export class AlmacenMemoria {
     this.credenciales.clear();
     for (const c of datos.credenciales || []) this.credenciales.set(c.id, { ...c });
     this.ops = (datos.operaciones || []).map((o) => ({ ...o }));
+    this.correos.clear();
+    for (const c of datos.correos || []) {
+      this.correos.set(`${c.usuario}\u0000${c.id}`, {
+        ...c, texto: aBuffer(c.texto), html: c.html == null ? null : aBuffer(c.html),
+        adjuntos: (c.adjuntos || []).map((a) => ({ ...a, datos: aBuffer(a.datos) })),
+      });
+    }
+    const conf = (datos.ajustes || []).find((a) => a._id === 'correo');
+    this.cfgCorreo = conf ? (() => { const { _id, ...resto } = conf; return resto; })() : null;
     return true;
   }
 
@@ -1338,6 +1536,14 @@ export class AlmacenMemoria {
       v.bytes += d.tamano;
       mapa.set(cat, v);
     }
-    return [...mapa.values()];
+    const lista = [...mapa.values()];
+    if (!espacio) {
+      const delBuzon = [...this.correos.values()].filter((c) => c.usuario === cuenta);
+      if (delBuzon.length) {
+        lista.push({ categoria: 'buzon', documentos: delBuzon.length,
+          bytes: delBuzon.reduce((t, c) => t + (c.tamano || 0), 0) });
+      }
+    }
+    return lista;
   }
 }

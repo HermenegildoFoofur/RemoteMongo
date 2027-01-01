@@ -22,12 +22,13 @@ import {
   opcionesDeAlta,
 } from './passkeys.js';
 import { fusionarTexto } from './mezcla.js';
+import { recogerCorreo, transporteCorreo } from './correo.js';
 import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE, dirCopias,
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
-  alta, altaConPasskey, appDatos, appDetalle, appDocumentos, carpetasDeAlmacen, copiasAdmin, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  alta, altaConPasskey, appDatos, appDetalle, appDocumentos, buzon, buzonCorreo, carpetasDeAlmacen, copiasAdmin, correoAdmin, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -167,7 +168,8 @@ export async function copiaSiToca(almacen) {
   }
 }
 
-export function crearServidor({ almacen, config, conectarMongo = null, reiniciar = null }) {
+export function crearServidor({ almacen, config, conectarMongo = null, reiniciar = null, correoTransporte = null }) {
+  const transporteDeCorreo = correoTransporte || transporteCorreo;
   const codigos = new Map();
   const ajustes = {
     ...config,
@@ -1564,6 +1566,61 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
       }
 
+      /* ------------------------------------------------------------- buzón */
+      if (camino === '/panel/buzon' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        return respuesta(res, 200, buzon({
+          usuario: cuenta.usuario, dominio: ajustes.dominio, correos: await almacen.listarCorreos(cuenta.usuario),
+          cuota: cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase,
+          usado: await almacen.bytesCorreo(cuenta.usuario),
+          raiz: raizPeticion, rol: cuenta.rol || 'usuario', aviso: String(url.searchParams.get('aviso') || ''),
+        }));
+      }
+
+      if (camino === '/panel/buzon/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        await almacen.borrarCorreo(cuenta.usuario, String(datos.id || ''));
+        return redirigir(res, ruta('/panel/buzon?aviso=borrado'));
+      }
+
+      if (camino.startsWith('/panel/buzon/adjunto/') && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const partes = camino.slice('/panel/buzon/adjunto/'.length).split('/');
+        let id = partes[0] || '';
+        try { id = decodeURIComponent(id); } catch { /* tal cual */ }
+        const idx = Number(partes[1]);
+        const correo = await almacen.correoDe(cuenta.usuario, id);
+        const adj = correo && correo.adjuntos && correo.adjuntos[idx];
+        if (!adj) return json(res, 404, { error: 'no existe ese adjunto' });
+        const limpio = String(adj.nombre || 'adjunto').replace(/[\r\n"\\]/g, '_');
+        const ascii = limpio.replace(/[^\x20-\x7e]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': adj.tipo || 'application/octet-stream',
+          'Content-Length': adj.datos.length,
+          'Content-Disposition': `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(limpio)}`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(adj.datos);
+      }
+
+      if (camino.startsWith('/panel/buzon/') && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        let id = camino.slice('/panel/buzon/'.length);
+        try { id = decodeURIComponent(id); } catch { /* tal cual */ }
+        const correo = await almacen.correoDe(cuenta.usuario, id);
+        if (!correo) return redirigir(res, ruta('/panel/buzon'));
+        await almacen.marcarCorreo(cuenta.usuario, id, true);
+        return respuesta(res, 200, buzonCorreo({
+          usuario: cuenta.usuario, correo: { ...correo, leido: true },
+          raiz: raizPeticion, rol: cuenta.rol || 'usuario',
+        }));
+      }
+
       if (camino === '/panel') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -2550,6 +2607,50 @@ if (camino === '/panel/app') {
             enlace: '/panel', boton: 'Mi panel',
           }));
         }
+        /* Correo entrante: configuración de la cuenta de recogida IMAP/POP3 */
+        if (camino === '/admin/correo' && req.method === 'GET') {
+          const configCorreo = await almacen.configCorreo();
+          const codigo = String(url.searchParams.get('error') || '');
+          return respuesta(res, 200, correoAdmin({
+            config: configCorreo, usuario: cuenta.usuario, raiz: raizPeticion, dominio: ajustes.dominio,
+            aviso: String(url.searchParams.get('aviso') || ''),
+            error: codigo === 'clave' ? 'Falta la contraseña del buzón de recogida.'
+              : codigo === 'datos' ? 'Para activar la recogida hacen falta el servidor y el usuario del buzón.' : '',
+          }));
+        }
+        if (camino === '/admin/correo' && req.method === 'POST') {
+          const datos = form(await leerCuerpo(req));
+          const previa = (await almacen.configCorreo()) || {};
+          const modo = datos.modo === 'pop3' ? 'pop3' : 'imap';
+          const servidor = String(datos.servidor || '').trim();
+          const usuarioBuzon = String(datos.usuario || '').trim();
+          const carpeta = String(datos.carpeta || 'INBOX').trim() || 'INBOX';
+          const activo = datos.activo === '1';
+          let puerto = Number(String(datos.puerto || '').trim());
+          if (!Number.isFinite(puerto) || puerto <= 0 || puerto > 65535) puerto = 0;
+          const intervalo = Math.max(1, Math.min(1440, Number(datos.intervalo) || 5));
+          const clave = String(datos.clave || '');
+          let claveCifrada = previa.claveCifrada || '';
+          if (clave) claveCifrada = almacen.cifrador.cifrar(Buffer.from(clave, 'utf8')).toString('base64');
+          if (activo && !claveCifrada) return redirigir(res, ruta('/admin/correo?error=clave'));
+          if (activo && (!servidor || !usuarioBuzon)) return redirigir(res, ruta('/admin/correo?error=datos'));
+          const cambio = (previa.modo || 'imap') !== modo || (previa.servidor || '') !== servidor
+            || (previa.usuario || '') !== usuarioBuzon || (previa.carpeta || 'INBOX') !== carpeta;
+          await almacen.guardarConfigCorreo({
+            ...previa, activo, modo, servidor, puerto, tls: datos.tls === '1', usuario: usuarioBuzon,
+            carpeta, intervalo, borrar: datos.borrar === '1', claveCifrada,
+            ...(cambio ? { ultimoUid: 0, uidls: [], ultimaRecogida: '', ultimoResultado: null } : {}),
+          });
+          return redirigir(res, ruta('/admin/correo?aviso=guardado'));
+        }
+        if (camino === '/admin/correo/recoger' && req.method === 'POST') {
+          const dominioCorreo = String(ajustes.dominio || '').toLowerCase().split(':')[0];
+          await recogerCorreo(almacen, {
+            transporte: transporteDeCorreo, dominio: dominioCorreo, cuotaBase: ajustes.cuotaBase,
+          });
+          return redirigir(res, ruta('/admin/correo?aviso=recogido'));
+        }
+
         if (req.method === 'POST' && camino === '/admin/importar') {
           const crudo = await leerCuerpo(req);
           let cuerpo;
@@ -2973,6 +3074,26 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const avisar = (e) => console.error('remotemongo: la copia automática falló:', e.message);
     copiaSiToca(almacen).catch(avisar);
     setInterval(() => copiaSiToca(almacen).catch(avisar), 6 * 3600 * 1000).unref();
+  }
+  /* Buzón: cada minuto mira si toca recoger correo de la cuenta externa configurada. */
+  if (instalacion.configurado) {
+    const dominioCorreo = String(instalacion.dominio || '').toLowerCase().split(':')[0];
+    const mirarCorreo = async () => {
+      const cfg = await almacen.configCorreo();
+      if (!cfg || !cfg.activo) return;
+      const cada = Math.max(1, Number(cfg.intervalo) || 5) * 60000;
+      const ultima = cfg.ultimaRecogida ? Date.parse(cfg.ultimaRecogida) : 0;
+      if (Date.now() - ultima < cada) return;
+      const r = await recogerCorreo(almacen, {
+        transporte: transporteCorreo, dominio: dominioCorreo,
+        cuotaBase: Number(instalacion.cuotaBase) || CUOTA_BASE,
+      });
+      if (r.recibidos || r.error) {
+        console.log(`remotemongo: buzón · ${r.recibidos} recibidos · ${r.entregados} entregados`
+          + `${r.error ? ` · ${r.error}` : ''}`);
+      }
+    };
+    setInterval(() => mirarCorreo().catch((e) => console.error('remotemongo: buzón:', e.message)), 60000).unref();
   }
   for (const senal of ['SIGTERM', 'SIGINT']) {
     process.on(senal, () => servidor.close(() => process.exit(0)));
