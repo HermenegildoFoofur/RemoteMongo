@@ -29,6 +29,7 @@ import {
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
   alta, altaConPasskey, appDatos, appDetalle, appDocumentos, buzon, buzonCorreo, carpetasDeAlmacen, copiasAdmin, correoAdmin, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
+  fichaApp, misAppsPagina,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -1259,7 +1260,9 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
         const nombre = String(cuerpo.usuario || '').toLowerCase().trim();
         if (!usuarioValido(nombre)) return json(res, 400, { error: 'usuario no válido' });
-        if (await almacen.usuario(nombre)) return json(res, 409, { error: 'ese usuario ya existe' });
+        if (await almacen.usuario(nombre) || await almacen.grupo(nombre)) {
+          return json(res, 409, { error: 'ese usuario ya existe' });
+        }
         const opciones = await opcionesDeAlta({ ajustes: ajustesWeb, usuario: nombre });
         const id = retosPasskey.crear({
           reto: opciones.challenge, usuario: nombre, tipo: 'alta',
@@ -1279,7 +1282,9 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         if (!reto || reto.tipo !== 'alta' || reto.usuario !== nombre) {
           return json(res, 400, { error: 'el reto caducó: vuelve a intentarlo' });
         }
-        if (await almacen.usuario(nombre)) return json(res, 409, { error: 'ese usuario ya existe' });
+        if (await almacen.usuario(nombre) || await almacen.grupo(nombre)) {
+          return json(res, 409, { error: 'ese usuario ya existe' });
+        }
         try {
           const r = await conElOtroProtocolo(comprobarRegistro,
             { ajustes: ajustesWeb, reto: reto.reto, respuesta: cuerpo.respuesta });
@@ -1324,7 +1329,9 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         if (!datos.clave || String(datos.clave).length < 8) {
           return respuesta(res, 400, alta({ raiz: raizPeticion, abierto: true, error: 'La contraseña debe tener al menos 8 caracteres.', volver }));
         }
-        if (await almacen.usuario(nombre)) return respuesta(res, 409, alta({ raiz: raizPeticion, abierto: true, error: 'Ese usuario ya existe.', volver }));
+        if (await almacen.usuario(nombre) || await almacen.grupo(nombre)) {
+          return respuesta(res, 409, alta({ raiz: raizPeticion, abierto: true, error: 'Ese usuario ya existe.', volver }));
+        }
         const sal = crearSal();
         await almacen.crearUsuario({ usuario: nombre, hash: hashClave(datos.clave, sal), sal, rol: 'usuario' });
         const sesion = crearSesion(ajustes.secreto, nombre, 'usuario');
@@ -1741,6 +1748,200 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return json(res, 200, resultado);
       }
 
+      /* ------------------------------------------------------------ mis apps */
+      if (camino === '/panel/misapps' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const apps = await almacen.appsDe(cuenta.usuario);
+        const lista = [];
+        for (const g of apps) {
+          let documentos = 0;
+          let bytes = 0;
+          let conectadas = 0;
+          for (const espacio of Object.keys(g.almacenes || {})) {
+            const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
+            const m = await almacen.resumenMetadatos(dir);
+            documentos += m.categorias.reduce((s, c) => s + (Number(c.documentos) || 0), 0);
+            bytes += Number(m.totalBytes) || 0;
+            conectadas += m.apps.length;
+          }
+          lista.push({
+            ...g, dominio: ajustes.dominio, nAlmacenes: Object.keys(g.almacenes || {}).length,
+            documentos, bytes, conectadas,
+          });
+        }
+        return respuesta(res, 200, misAppsPagina({
+          usuario: cuenta.usuario, rol: cuenta.rol || 'usuario', apps: lista, dominio: ajustes.dominio,
+          raiz: raizPeticion, aviso: String(url.searchParams.get('aviso') || ''),
+        }));
+      }
+
+      if (camino.startsWith('/panel/misapps/') && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        let partes = [];
+        try {
+          partes = camino.slice('/panel/misapps/'.length).split('/').filter(Boolean).map(decodeURIComponent);
+        } catch { partes = []; }
+        const nombre = String(partes[0] || '').toLowerCase();
+        const seccion = ['almacenes', 'miembros', 'conectadas'].includes(partes[1]) ? partes[1] : 'resumen';
+        if (!nombre) return redirigir(res, ruta('/panel/misapps'));
+        const app = await almacen.app(nombre);
+        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+          return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        }
+        if (partes.length > 2) {
+          return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(nombre)}/${seccion}`));
+        }
+        const almacenes = [];
+        for (const espacio of Object.keys(app.almacenes || {})) {
+          const dir = espacio ? `${app.nombre}+${espacio}` : app.nombre;
+          const docs = await almacen.listadoDe(dir);
+          almacenes.push({
+            espacio, direccion: `${dir}@${ajustes.dominio}`, creador: app.almacenes[espacio].creador,
+            escritura: app.almacenes[espacio].escritura || [],
+            documentos: docs.length, bytes: docs.reduce((t, d) => t + (Number(d.tamano) || 0), 0),
+          });
+        }
+        const conectadas = [];
+        const vistos = new Set();
+        for (const al of almacenes) {
+          const dir = al.espacio ? `${app.nombre}+${al.espacio}` : app.nombre;
+          const tokens = await almacen.listarTokens(dir);
+          for (const t of tokens) {
+            if (vistos.has(t.id)) continue;
+            vistos.add(t.id);
+            const extra = (t.extra || []).find((e) => e.direccion === dir);
+            conectadas.push({
+              id: t.id, app: t.app, etiqueta: t.etiqueta || '',
+              scope: t.usuario === dir ? (t.scopePedido || t.scope) : (extra ? extra.scope : t.scope),
+              dispositivo: t.dispositivo || '', creado: t.creado, aprobadoPor: t.aprobadoPor || '',
+              direccion: al.direccion,
+            });
+          }
+        }
+        const cuentas = (await almacen.listarUsuarios()).map((u) => u.usuario);
+        const conPermiso = { ...app, puedeCrear: await almacen.puedeCrearAlmacen(app.nombre, cuenta.usuario) };
+        return respuesta(res, 200, fichaApp({
+          usuario: cuenta.usuario, rol: cuenta.rol || 'usuario', app: conPermiso, seccion,
+          almacenes, conectadas, cuentas, dominio: ajustes.dominio, raiz: raizPeticion,
+          aviso: String(url.searchParams.get('aviso') || ''),
+        }));
+      }
+
+      if (camino === '/panel/misapps/crear' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const nombre = String(datos.nombre || '').trim().toLowerCase();
+        if (!usuarioValido(nombre)) return redirigir(res, ruta('/panel/misapps?aviso=nombre'));
+        if (await almacen.usuario(nombre) || await almacen.grupo(nombre)) {
+          return redirigir(res, ruta('/panel/misapps?aviso=ocupado'));
+        }
+        await almacen.crearApp({ nombre, creador: cuenta.usuario });
+        return redirigir(res, ruta('/panel/misapps?aviso=creado'));
+      }
+
+      if (camino === '/panel/misapps/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (app && app.creador === cuenta.usuario) {
+          await almacen.anotar({
+            direccion: app.nombre, quien: cuenta.usuario, app: 'panel', accion: 'borrar app', ruta: '',
+          });
+          await almacen.borrarGrupo(app.nombre);
+          return redirigir(res, ruta('/panel/misapps?aviso=borrado'));
+        }
+        return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+      }
+
+      if (camino === '/panel/misapps/almacen' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        if (!(await almacen.puedeCrearAlmacen(app.nombre, cuenta.usuario))) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        const espacio = String(datos.espacio || '').trim().toLowerCase();
+        if (!espacioValido(espacio)) return redirigir(res, ruta(`${base}?aviso=nombre`));
+        const creado = await almacen.crearAlmacenGrupo(app.nombre, espacio, cuenta.usuario);
+        return redirigir(res, ruta(`${base}?aviso=${creado ? 'espacio' : 'ocupado'}`));
+      }
+
+      if (camino === '/panel/misapps/almacen/borrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        const espacio = String(datos.espacio || '').toLowerCase();
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        const almacenDatos = espacio && (app.almacenes || {})[espacio];
+        if (!almacenDatos || (almacenDatos.creador !== cuenta.usuario && app.creador !== cuenta.usuario)) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        await almacen.anotar({
+          direccion: `${app.nombre}+${espacio}`, quien: cuenta.usuario, app: 'panel', accion: 'borrar almacén', ruta: '',
+        });
+        await almacen.borrarAlmacenGrupo(app.nombre, espacio);
+        return redirigir(res, ruta(`${base}?aviso=borrado_almacen`));
+      }
+
+      if (camino === '/panel/misapps/miembro' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/miembros`;
+        if (app.creador !== cuenta.usuario) return redirigir(res, ruta(`${base}?aviso=permiso`));
+        const miembro = String(datos.miembro || '').trim().toLowerCase();
+        if (!miembro || miembro === app.creador || !(await almacen.usuario(miembro))) {
+          return redirigir(res, ruta(`${base}?aviso=miembro_malo`));
+        }
+        await almacen.ponerMiembro(app.nombre, miembro, String(datos.accion || '') !== 'quitar');
+        return redirigir(res, ruta(`${base}?aviso=miembro`));
+      }
+
+      if (camino === '/panel/misapps/escritura' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        const espacio = String(datos.espacio || '').toLowerCase();
+        const almacenDatos = (app.almacenes || {})[espacio];
+        if (!almacenDatos || (almacenDatos.creador !== cuenta.usuario && app.creador !== cuenta.usuario)) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        const miembro = String(datos.miembro || '').trim().toLowerCase();
+        if (!miembro || !(app.miembros || []).includes(miembro) || miembro === almacenDatos.creador) {
+          return redirigir(res, ruta(`${base}?aviso=miembro_malo`));
+        }
+        await almacen.darEscritura(app.nombre, espacio, miembro, String(datos.si || '') === '1');
+        return redirigir(res, ruta(`${base}?aviso=escritura`));
+      }
+
+      if (camino === '/panel/misapps/revocar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+          return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
+            texto: 'Esa app no es tuya.', enlace: '/panel/misapps', boton: 'Mis Apps' }));
+        }
+        const ids = String(datos.ids || '').split(',').map((x) => x.trim()).filter(Boolean);
+        for (const id of ids) await almacen.revocarPorIdDeGrupo(app.nombre, id);
+        return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(app.nombre)}/conectadas?aviso=revocado`));
+      }
+
       /* ---------------------------------------------------- almacenes compartidos */
       if (camino === '/panel/grupos') {
         const cuenta = await sesionDe(req);
@@ -1860,10 +2061,14 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         let todas = [];
 
         if (pedidoGrupo) {
-          /* Por grupo: lo de todos sus almacenes, para el creador (o administración). */
+          /* Por grupo o app: lo de todos sus almacenes, para el creador, un miembro de la app o administración. */
           const g = await almacen.grupo(pedidoGrupo);
+          const esApp = Boolean(g && g.tipo === 'app');
+          const volverReg = esApp ? `/panel/misapps/${encodeURIComponent(g.nombre)}` : '/panel/grupos';
           if (!g) return redirigir(res, ruta('/panel/grupos'));
-          if (g.creador !== cuenta.usuario && cuenta.rol !== 'admin') return redirigir(res, ruta('/panel/grupos'));
+          const permitidoReg = g.creador === cuenta.usuario || cuenta.rol === 'admin'
+            || (esApp && (g.miembros || []).includes(cuenta.usuario));
+          if (!permitidoReg) return redirigir(res, ruta(volverReg));
           for (const espacio of Object.keys(g.almacenes || {})) {
             const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
             const suyas = await almacen.operacionesDe(dir, 300);
@@ -2100,12 +2305,13 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
             };
           }
         }
+        const appPropia = grupo ? ((await almacen.app(grupo)) || null) : null;
         return respuesta(res, 200, appDocumentos({
           usuario: cuenta.usuario, app: { modulo: carpeta }, espacio: esp, docs, raiz: raizPeticion,
           grupo, almacenes, subcarpetas, aviso, anonimo, direccion: anonimo ? '' : dir, borrar, puedeBorrar,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
-          rol: (cuenta && cuenta.rol) || 'usuario',
+          rol: (cuenta && cuenta.rol) || 'usuario', appPropia: appPropia ? appPropia.nombre : '',
         }));
       }
 
@@ -2363,9 +2569,11 @@ if (camino === '/panel/app') {
         const fallo = codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
           : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.' : '';
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
+        const appPropia = grupo ? ((await almacen.app(grupo)) || null) : null;
         return respuesta(res, 200, documento({
           ruta: rutaDoc, espacio: esp, grupo, usuario: usuarioDueno || cuenta.usuario, tipo, raiz: raizPeticion,
           cifrado, dataUri, anonimo, rol: (cuenta && cuenta.rol) || 'usuario',
+          appPropia: appPropia ? appPropia.nombre : '',
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));

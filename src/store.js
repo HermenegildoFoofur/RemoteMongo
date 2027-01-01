@@ -69,6 +69,7 @@ function puedeAbrir(g, espacio, usuario) {
 function normalizaGrupo(g) {
   if (!g) return g;
   const grupo = { ...g };
+  grupo.tipo = grupo.tipo === 'app' ? 'app' : 'grupo';
   grupo.almacenes = grupo.almacenes || {};
   // lista antigua de espacios → cada uno con su creador y escritura del creador del grupo
   for (const e of (Array.isArray(grupo.espacios) ? grupo.espacios : [])) {
@@ -537,26 +538,39 @@ export class AlmacenMongo {
   }
 
   /* ----------------------------------------------------------------- grupos */
-  async crearGrupo({ nombre, creador, cuota = null }) {
+  async crearGrupo({ nombre, creador, cuota = null, tipo = 'grupo' }) {
     const doc = {
       nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
       miembros: [String(creador).toLowerCase()],
       almacenes: { '': { creador: String(creador).toLowerCase(), escritura: [String(creador).toLowerCase()] } },
-      cuota, creado: new Date().toISOString(),
+      cuota, tipo: tipo === 'app' ? 'app' : 'grupo', creado: new Date().toISOString(),
     };
     await this.grupos.insertOne(doc);
     return doc;
+  }
+
+  /** Una app es como un grupo con dueño: app@dominio y almacenes app+nombre@dominio. */
+  async crearApp({ nombre, creador }) {
+    return this.crearGrupo({ nombre, creador, tipo: 'app' });
   }
   async grupo(nombre) {
     const bruto = await this.grupos.findOne({ nombre: trocear(nombre).cuenta });
     return bruto ? normalizaGrupo(bruto) : null;
   }
   async listarGrupos() {
-    return (await this.grupos.find({}).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+    return (await this.grupos.find({ tipo: { $ne: 'app' } }).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
   }
   async gruposDe(usuario) {
     const usu = String(usuario).toLowerCase();
-    return (await this.grupos.find({ miembros: usu }).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+    return (await this.grupos.find({ miembros: usu, tipo: { $ne: 'app' } }).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+  }
+  async appsDe(usuario) {
+    const usu = String(usuario).toLowerCase();
+    return (await this.grupos.find({ tipo: 'app', miembros: usu }).sort({ nombre: 1 }).toArray()).map(normalizaGrupo);
+  }
+  async app(nombre) {
+    const g = await this.grupo(nombre);
+    return g && g.tipo === 'app' ? g : null;
   }
   async esMiembro(nombre, usuario) {
     const g = await this.grupo(nombre);
@@ -1300,24 +1314,41 @@ export class AlmacenMemoria {
     return fuera;
   }
 
-  async crearGrupo({ nombre, creador, cuota = null }) {
+  async crearGrupo({ nombre, creador, cuota = null, tipo = 'grupo' }) {
     const doc = {
       nombre: String(nombre).toLowerCase(), creador: String(creador).toLowerCase(),
       miembros: [String(creador).toLowerCase()],
       almacenes: { '': { creador: String(creador).toLowerCase(), escritura: [String(creador).toLowerCase()] } },
-      cuota, creado: new Date().toISOString(),
+      cuota, tipo: tipo === 'app' ? 'app' : 'grupo', creado: new Date().toISOString(),
     };
     this.grupos.set(doc.nombre, doc);
     return normalizaGrupo(doc);
+  }
+
+  async crearApp({ nombre, creador }) {
+    return this.crearGrupo({ nombre, creador, tipo: 'app' });
   }
   async grupo(nombre) {
     const bruto = this.grupos.get(trocear(nombre).cuenta);
     return bruto ? normalizaGrupo(bruto) : null;
   }
-  async listarGrupos() { return [...this.grupos.values()].map(normalizaGrupo); }
+  async listarGrupos() {
+    return [...this.grupos.values()].map(normalizaGrupo).filter((g) => g.tipo !== 'app');
+  }
   async gruposDe(usuario) {
     const usu = String(usuario).toLowerCase();
-    return [...this.grupos.values()].filter((g) => normalizaGrupo(g).miembros.includes(usu)).map(normalizaGrupo);
+    return [...this.grupos.values()].map(normalizaGrupo)
+      .filter((g) => g.tipo !== 'app' && g.miembros.includes(usu));
+  }
+  async appsDe(usuario) {
+    const usu = String(usuario).toLowerCase();
+    return [...this.grupos.values()].map(normalizaGrupo)
+      .filter((g) => g.tipo === 'app' && g.miembros.includes(usu))
+      .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)));
+  }
+  async app(nombre) {
+    const g = await this.grupo(nombre);
+    return g && g.tipo === 'app' ? g : null;
   }
   async esMiembro(nombre, usuario) {
     const g = await this.grupo(nombre);

@@ -335,6 +335,30 @@ botones de crear, borrar ni editar). Con sesión, la misma carpeta se ve como si
 - Lo que se guarda en `public/` no se puede ocultar después: si dejas de querer que sea
   público, borra el documento o muévelo fuera de esa carpeta.
 
+## Mis Apps (`/panel/misapps`)
+
+Cada cuenta puede crear **apps propias** dentro del servidor. Una app es una dirección
+`app@dominio` con sus almacenes, como un grupo pero con dueño, para conectar aplicaciones y
+separar sus datos de la cuenta.
+
+- **Crear una app**: nombre en minúsculas, números, punto, guion o guion bajo; **único** entre
+  cuentas, grupos y apps. La cuenta que la crea es su **dueña**.
+- **Almacenes**: raíz `app@dominio` y extra `app+nombre@dominio` (como en un grupo). Cualquier
+  miembro crea almacenes salvo que el dueño lo restrinja; la escritura se da almacén por almacén
+  por quien lo creó (o el dueño).
+- **Miembros**: el dueño añade o quita cuentas; ser miembro da lectura de todos los almacenes de
+  la app.
+- **Usarla desde una aplicación**: se conecta al servidor con la dirección `app@dominio` (o
+  `app+nombre@dominio`) igual que un grupo; las conexiones autorizadas se ven y desconectan en
+  la pestaña **Apps conectadas** de la app (cualquier miembro puede desconectar).
+- **Configuración con su propio menú lateral**: al entrar en una app (`/panel/misapps/<app>`) el
+  sidebar cambia a **Resumen, Almacenes, Miembros, Apps conectadas, Datos y Registro**, con un
+  enlace de vuelta a Mis Apps. Los datos se exploran en `/datos/grupo/<app>/…` y el registro en
+  `/panel/registro?grupo=<app>`.
+- **Borrar la app** (solo el dueño) borra sus almacenes, documentos y conexiones. Por dentro las
+  apps se guardan en la colección `grupos` con `tipo: "app"`, así que entran en las copias
+  completas y no aparecen mezcladas en `/panel/grupos` ni en los listados de grupos.
+
 ## Almacenes compartidos
 
 Además de las cuentas, un grupo es **otra dirección** del servidor: `familia@midominio.net`. Sirve

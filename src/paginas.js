@@ -109,7 +109,7 @@ const SCRIPT_BOTON_TEMA = `<script>
 
 /** Menú lateral de la zona privada. `modo` cambia entre el menú de la cuenta y el de
  *  administración del servidor; `activo` marca la entrada de la página actual. */
-function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuario' } = {}) {
+function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuario', app = '' } = {}) {
   const enlace = (id, href, icono, texto, extra = '') => `
     <a href="${href}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${activo === id
       ? 'boton-activo' : 'text-texto hover:bg-superficie-2'}"
@@ -127,7 +127,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('apps', '/panel?vista=app', '📱', 'Apps conectadas')}
       ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, '🗂️', 'Datos')}
       ${enlace('buzon', '/panel/buzon', '✉️', 'Buzón')}
-      ${pronto('🧩', 'Mis Apps')}
+      ${enlace('misapps', '/panel/misapps', '🧩', 'Mis Apps')}
       ${enlace('ajustes', '/panel/passkeys', '⚙️', 'Ajustes')}
       ${rol === 'admin' ? `<div class="mt-5 border-t border-borde pt-4">
         ${enlace('admin', '/admin', '🛠️', 'Administrador del servidor')}</div>` : ''}
@@ -143,11 +143,28 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('correo', '/admin/correo', '✉️', 'Correo entrante')}
     </nav>`;
 
+  const appCod = encodeURIComponent(app);
+  const bloqueApp = `
+    <a href="/panel/misapps" class="mb-3 inline-flex items-center gap-1 px-3 text-xs text-acento hover:underline">← Mis Apps</a>
+    <div class="mb-4 px-3">
+      <div class="text-[0.65rem] font-semibold uppercase tracking-wide text-tenue">App</div>
+      <div class="mono break-all text-sm font-semibold">${esc(app)}</div>
+    </div>
+    <nav aria-label="Menú de la app" class="space-y-1">
+      ${enlace('resumen', `/panel/misapps/${appCod}`, '📋', 'Resumen')}
+      ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, '🗄️', 'Almacenes')}
+      ${enlace('miembros', `/panel/misapps/${appCod}/miembros`, '👥', 'Miembros')}
+      ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, '📱', 'Apps conectadas')}
+      ${enlace('datos', `/datos/grupo/${appCod}`, '🗂️', 'Datos')}
+      ${enlace('registro', `/panel/registro?grupo=${appCod}`, '📋', 'Registro')}
+    </nav>`;
+  const inicio = modo === 'admin' ? '/admin' : modo === 'app' ? `/panel/misapps/${appCod}` : '/panel';
+
   return `
   <aside id="menu-lateral" aria-label="Menú lateral"
          class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-borde bg-superficie transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0">
     <div class="flex items-center justify-between gap-2 border-b border-borde px-4 py-4">
-      <a href="${modo === 'admin' ? '/admin' : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
+      <a href="${inicio}" class="flex items-center gap-2 font-semibold tracking-tight">
         <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
         <span>RemoteMongo</span>
       </a>
@@ -155,7 +172,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
               class="rounded-lg border border-borde px-2 py-1 text-sm leading-none lg:hidden">✕</button>
     </div>
     <div class="flex-1 overflow-y-auto px-3 py-4">
-      ${modo === 'admin' ? bloqueAdmin : bloqueUsuario}
+      ${modo === 'admin' ? bloqueAdmin : modo === 'app' ? bloqueApp : bloqueUsuario}
     </div>
     <div class="border-t border-borde px-4 py-3">
       <div class="mono truncate text-xs text-tenue" title="${esc(usuario)}">${esc(usuario)}</div>
@@ -211,7 +228,7 @@ ${SCRIPT_TEMA}
     <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-borde bg-superficie/85 px-4 py-3 backdrop-blur lg:hidden">
       <button id="abrir-menu" type="button" aria-label="Abrir menú"
               class="rounded-lg border border-borde px-2.5 py-1.5 text-base leading-none">☰</button>
-      <a href="${lateral.modo === 'admin' ? '/admin' : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
+      <a href="${lateral.modo === 'admin' ? '/admin' : lateral.modo === 'app' ? `/panel/misapps/${encodeURIComponent(lateral.app || '')}` : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
         <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
         <span>RemoteMongo</span>
       </a>
@@ -1766,7 +1783,7 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '', anonimo = false, rol = 'usuario' } = {}) {
+export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '', anonimo = false, rol = 'usuario', appPropia = '' } = {}) {
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
@@ -1962,7 +1979,9 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
       ${acciones}
     </div>
     ${sustituir}
-    ${script}`, { raiz, lateral: anonimo ? null : { activo: 'datos', usuario, rol } });
+    ${script}`, { raiz, lateral: anonimo ? null : (appPropia
+    ? { modo: 'app', activo: 'datos', usuario, rol, app: appPropia }
+    : { activo: 'datos', usuario, rol }) });
 }
 
 
@@ -2446,7 +2465,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true, anonimo = false, rol = 'usuario' } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true, anonimo = false, rol = 'usuario', appPropia = '' } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2491,7 +2510,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
           <button class="boton-peligro px-2 py-0.5 text-xs">${esc(borrar.etiqueta)}</button>
         </form>` : ''}
       </div>
-      <p class="mt-1 text-sm text-tenue">${esc(grupo ? `Almacén compartido · ${grupo}${espacio ? '+' + espacio : ''}` : usuario)}${espacio ? ` · almacén «${esc(espacio)}»` : ''}</p>
+      <p class="mt-1 text-sm text-tenue">${esc(grupo ? `Almacén · ${grupo}${espacio ? '+' + espacio : ''}` : usuario)}${espacio ? ` · almacén «${esc(espacio)}»` : ''}</p>
       ${almacenes.length > 1 ? `<div class="mt-2 flex flex-wrap items-center gap-2 text-xs">
         <span class="text-tenue">Está en:</span>
         ${almacenes.map((a) => `<a class="pastilla ${a.activo ? 'pastilla-bien' : ''} mono"
@@ -2616,7 +2635,9 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
     })();
     </script>`, {
     raiz,
-    lateral: anonimo ? null : { activo: 'datos', usuario, rol },
+    lateral: anonimo ? null : (appPropia
+      ? { modo: 'app', activo: 'datos', usuario, rol, app: appPropia }
+      : { activo: 'datos', usuario, rol }),
   });
 }
 
@@ -3284,4 +3305,260 @@ export function buzonCorreo({ usuario = '', correo = {}, raiz = '', rol = 'usuar
         </details>` : '<p class="mt-2 text-xs text-tenue">El HTML se muestra aislado: no puede ejecutar scripts ni cargar la sesión.</p>'}`
       : `<pre class="whitespace-pre-wrap break-words font-sans text-sm">${esc(c.texto || '(sin contenido)')}</pre>`}
     </section>`, { raiz, lateral: { activo: 'buzon', usuario, rol } });
+}
+
+/* ---------------------------------------------------------------- mis apps */
+/** Listado de apps propias (cada app es app@dominio con sus almacenes). */
+export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz = '', dominio = '', aviso = '', error = '' } = {}) {
+  const textos = {
+    creado: 'App creada.', borrado: 'App borrada.', ocupado: 'Ese nombre ya es de una cuenta, de un grupo o de otra app.',
+    nombre: 'El nombre no vale: minúsculas, números, punto, guion o guion bajo (2 a 32 caracteres).',
+    permiso: 'No tienes permiso para hacer eso en esa app.',
+  };
+  return pagina('Mis Apps', `
+    <div class="mb-5">
+      <h1 class="text-2xl font-semibold">Mis Apps</h1>
+      <p class="mt-1 text-sm text-tenue">Apps propias dentro de RemoteMongo: cada una tiene su dirección
+        <span class="mono">app@${esc(dominio)}</span> y sus propios almacenes, como un grupo con dueño.
+        Sirven para conectar aplicaciones y separar sus datos de tu cuenta.</p>
+    </div>
+
+    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+
+    ${!apps.length ? `<div class="caja text-sm text-tenue">Todavía no tienes ninguna app. Crea una abajo para
+      tener una dirección propia con sus almacenes.</div>` : ''}
+    <ul class="space-y-3">
+      ${apps.map((a) => `
+      <li class="caja">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="mono break-all text-base font-semibold">${esc(a.nombre)}@${esc(dominio)}</h2>
+            <p class="mt-1 text-xs text-tenue">
+              ${a.nAlmacenes} almacén${a.nAlmacenes === 1 ? '' : 'es'} ·
+              ${a.documentos} documento${a.documentos === 1 ? '' : 's'} · ${kb(a.bytes)} ·
+              ${a.miembros.length} miembro${a.miembros.length === 1 ? '' : 's'}
+              ${a.conectadas ? ` · ${a.conectadas} conexión${a.conectadas === 1 ? '' : 'es'}` : ''}
+            </p>
+            <p class="mt-1 text-xs text-tenue">Dueño: <span class="mono">${esc(a.creador)}</span></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <a class="boton-principal px-3 py-1 text-xs" href="panel/misapps/${encodeURIComponent(a.nombre)}">Configurar</a>
+            <a class="boton-suave px-3 py-1 text-xs" href="datos/grupo/${encodeURIComponent(a.nombre)}">Datos</a>
+          </div>
+        </div>
+      </li>`).join('')}
+    </ul>
+
+    <section class="caja mt-6">
+      <h2 class="text-base font-semibold">Crear una app</h2>
+      <p class="mt-1 text-sm text-tenue">El nombre es su dirección: no puede coincidir con una cuenta ni con
+        un grupo. Después podrás añadir almacenes <span class="mono">app+nombre@${esc(dominio)}</span>, miembros y
+        conectar tus aplicaciones a ella.</p>
+      <form method="post" action="panel/misapps/crear" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <div class="sm:max-w-xs">
+          <label class="etiqueta" for="nombre">Nombre de la app</label>
+          <input class="campo font-mono" id="nombre" name="nombre" required pattern="[a-z0-9][a-z0-9._-]{1,31}"
+                 placeholder="recetas" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="boton-principal">Crear app</button>
+      </form>
+    </section>`, { raiz, lateral: { activo: 'misapps', usuario, rol } });
+}
+
+/** Configuración de una app: secciones con su propio menú lateral. */
+export function fichaApp({
+  usuario = '', rol = 'usuario', app = {}, seccion = 'resumen', almacenes = [], conectadas = [],
+  cuentas = [], raiz = '', dominio = '', aviso = '', error = '',
+} = {}) {
+  const nombre = String(app.nombre || '');
+  const cod = encodeURIComponent(nombre);
+  const esDuenio = app.creador === usuario;
+  const miembros = app.miembros || [];
+  const base = `panel/misapps/${cod}`;
+  const direccion = (e) => `${nombre}${e ? `+${e}` : ''}@${dominio}`;
+  const enlaceDatos = (e) => `datos/grupo/${cod}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`;
+  const enlaceRegistro = (e) => `panel/registro?grupo=${cod}${e ? `&espacio=${encodeURIComponent(e)}` : ''}`;
+  const textos = {
+    creado: 'App creada.', borrado: 'App borrada.', espacio: 'Almacén creado.', ocupado: 'Ese nombre de almacén ya existe.',
+    nombre: 'El nombre no vale: minúsculas, números, punto, guion o guion bajo.',
+    miembro: 'Miembros actualizados.', miembro_malo: 'Esa cuenta no existe o no puede ser miembro.',
+    permiso: 'No tienes permiso para eso.', escritura: 'Permiso de escritura actualizado.',
+    revocado: 'Conexión desconectada.', borrado_almacen: 'Almacén borrado.',
+  };
+  const totalDocs = almacenes.reduce((s, a) => s + (a.documentos || 0), 0);
+  const totalBytes = almacenes.reduce((s, a) => s + (a.bytes || 0), 0);
+  const puedeCrear = Boolean(app.puedeCrear);
+
+  const bloqueAlmacenes = `
+    ${!almacenes.length ? '<div class="caja text-sm text-tenue">Todavía no hay almacenes.</div>' : ''}
+    <ul class="space-y-3">
+      ${almacenes.map((al) => {
+        const espCod = encodeURIComponent(al.espacio || '');
+        const escriben = al.escritura || [];
+        const soyCreadorAlmacen = al.creador === usuario;
+        return `
+      <li class="caja">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="mono break-all text-base font-semibold">${esc(al.direccion)}</h2>
+            <p class="mt-1 text-xs text-tenue">
+              ${al.espacio ? `Almacén «${esc(al.espacio)}»` : 'Almacén principal (la raíz de la app)'} ·
+              creado por <span class="mono">${esc(al.creador || '')}</span> ·
+              ${al.documentos} documento${al.documentos === 1 ? '' : 's'} · ${kb(al.bytes || 0)}
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlaceDatos(al.espacio || '')}">Ver datos</a>
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlaceRegistro(al.espacio || '')}">Registro</a>
+            ${al.espacio && (soyCreadorAlmacen || esDuenio) ? `<form method="post" action="panel/misapps/almacen/borrar" class="m-0"
+              data-confirmar="Se borrará el almacén ${esc(al.direccion)} y todos sus documentos.">
+              <input type="hidden" name="app" value="${esc(nombre)}">
+              <input type="hidden" name="espacio" value="${esc(al.espacio)}">
+              <button class="boton-peligro px-3 py-1 text-xs">Borrar almacén</button>
+            </form>` : ''}
+          </div>
+        </div>
+        ${soyCreadorAlmacen && miembros.length ? `<div class="mt-3 flex flex-wrap items-center gap-2 border-t border-borde pt-3 text-xs">
+          <span class="text-tenue">Escriben en este almacén:</span>
+          ${miembros.map((m) => {
+            if (m === al.creador) return `<span class="pastilla pastilla-bien mono">${esc(m)} · creador</span>`;
+            const tiene = escriben.includes(m);
+            return `<form method="post" action="panel/misapps/escritura" class="m-0">
+              <input type="hidden" name="app" value="${esc(nombre)}">
+              <input type="hidden" name="espacio" value="${esc(al.espacio || '')}">
+              <input type="hidden" name="miembro" value="${esc(m)}">
+              <input type="hidden" name="si" value="${tiene ? '0' : '1'}">
+              <button class="pastilla ${tiene ? 'pastilla-bien' : ''} mono"
+                      title="${tiene ? 'Quitar escritura' : 'Dar escritura'}">${esc(m)} ${tiene ? '✓ quitar' : '+ dar escribir'}</button>
+            </form>`;
+          }).join('')}
+        </div>` : ''}
+      </li>`;
+      }).join('')}
+    </ul>
+    ${puedeCrear ? `<section class="caja mt-6">
+      <h2 class="text-base font-semibold">Crear un almacén</h2>
+      <p class="mt-1 text-sm text-tenue">Un almacén extra se llama <span class="mono">${esc(nombre)}+nombre@${esc(dominio)}</span>
+        y tiene sus propios datos; la app lo elige conectándose a esa dirección.</p>
+      <form method="post" action="panel/misapps/almacen" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <div class="sm:max-w-xs">
+          <label class="etiqueta" for="espacio">Nombre del almacén</label>
+          <input class="campo font-mono" id="espacio" name="espacio" required
+                 pattern="[a-z0-9][a-z0-9._-]{0,31}" placeholder="fotos" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="boton-principal">Crear almacén</button>
+      </form>
+    </section>` : `<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app o los miembros autorizados pueden crear almacenes.</p>`}`;
+
+  const bloqueMiembros = `
+    <section class="caja">
+      <h2 class="text-base font-semibold">Miembros</h2>
+      <p class="mt-1 text-sm text-tenue">Los miembros leen todos los almacenes de la app; para escribir en uno,
+        su creador tiene que dárselo (en <a class="text-acento hover:underline" href="${base}/almacenes">Almacenes</a>).</p>
+      <ul class="mt-4 divide-y divide-borde">
+        ${miembros.map((m) => `<li class="flex flex-wrap items-center justify-between gap-3 py-2">
+          <div class="text-sm"><span class="mono">${esc(m)}</span>
+            ${m === app.creador ? '<span class="pastilla ml-2">dueño</span>' : ''}</div>
+          ${esDuenio && m !== app.creador ? `<form method="post" action="panel/misapps/miembro" class="m-0">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="miembro" value="${esc(m)}">
+            <input type="hidden" name="accion" value="quitar">
+            <button class="boton-peligro px-3 py-1 text-xs">Quitar</button>
+          </form>` : ''}
+        </li>`).join('')}
+      </ul>
+      ${esDuenio ? `<form method="post" action="panel/misapps/miembro" class="mt-4 flex flex-col gap-3 border-t border-borde pt-4 sm:flex-row sm:items-end">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <input type="hidden" name="accion" value="poner">
+        <div class="sm:max-w-xs">
+          <label class="etiqueta" for="miembro-nuevo">Añadir miembro</label>
+          <select class="campo font-mono" id="miembro-nuevo" name="miembro" required>
+            ${cuentas.filter((c) => !miembros.includes(c)).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('') || '<option value="">(no hay otras cuentas)</option>'}
+          </select>
+        </div>
+        <button class="boton-principal">Añadir</button>
+      </form>` : '<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app puede cambiar los miembros.</p>'}
+    </section>`;
+
+  const bloqueConectadas = `
+    ${!conectadas.length ? `<div class="caja text-sm text-tenue">Ninguna aplicación conectada todavía. Conecta una app
+      usando la dirección <span class="mono">${esc(nombre)}@${esc(dominio)}</span>; cuando la autorices aparecerá aquí.</div>` : ''}
+    <ul class="space-y-3">
+      ${conectadas.map((t) => `<li class="caja">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="break-all text-sm font-semibold">${esc(t.app || 'app')}</div>
+            <div class="mono mt-0.5 break-all text-xs text-tenue">${esc(t.scope || '')}${t.extra ? ` · ${esc(t.extra)}` : ''}</div>
+            <div class="mt-1 text-xs text-tenue">
+              ${esc(t.dispositivo || 'dispositivo sin nombre')} · desde ${esc(String(t.creado || '').slice(0, 10))}
+              ${t.aprobadoPor ? ` · aprobó <span class="mono">${esc(t.aprobadoPor)}</span>` : ''}
+              · almacén <span class="mono">${esc(t.direccion || '')}</span>
+            </div>
+          </div>
+          <form method="post" action="panel/misapps/revocar" class="m-0"
+                data-confirmar="Se desconectará esa aplicación de la app ${esc(nombre)}.">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="ids" value="${esc(t.id)}">
+            <button class="boton-peligro px-3 py-1 text-xs">Desconectar</button>
+          </form>
+        </div>
+      </li>`).join('')}
+    </ul>
+    <p class="mt-4 text-xs text-tenue">Cualquier miembro de la app puede desconectar una conexión.</p>`;
+
+  const bloqueResumen = `
+    <section class="caja">
+      <h2 class="text-base font-semibold">Qué es</h2>
+      <p class="mt-1 text-sm text-tenue">Una app de RemoteMongo es una dirección propia con sus almacenes, separada
+        de tu cuenta. Conecta tus aplicaciones a <span class="mono">${esc(nombre)}@${esc(dominio)}</span> y todo lo
+        que guarden quedará aquí.</p>
+      <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Dirección</dt><dd class="mono break-all">${esc(nombre)}@${esc(dominio)}</dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Dueño</dt><dd class="mono">${esc(app.creador || '')}</dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Miembros</dt><dd>${miembros.length} <span class="text-tenue">(<span class="mono">${esc(miembros.join(', '))}</span>)</span></dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Almacenes</dt><dd>${almacenes.length}</dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Documentos</dt><dd>${totalDocs} · ${kb(totalBytes)}</dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Creada</dt><dd>${esc(String(app.creado || '').slice(0, 10))}</dd></div>
+      </dl>
+    </section>
+    <section class="caja">
+      <h2 class="text-base font-semibold">Secciones</h2>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <a class="caja p-3! hover:border-acento" href="${base}/almacenes"><strong>🗄️ Almacenes</strong>
+          <p class="mt-1 text-xs text-tenue">Crear almacenes app+nombre@ y repartir la escritura.</p></a>
+        <a class="caja p-3! hover:border-acento" href="${base}/miembros"><strong>👥 Miembros</strong>
+          <p class="mt-1 text-xs text-tenue">Cuentas que pueden leer y usar la app.</p></a>
+        <a class="caja p-3! hover:border-acento" href="${base}/conectadas"><strong>📱 Apps conectadas</strong>
+          <p class="mt-1 text-xs text-tenue">Conexiones autorizadas y desconectar.</p></a>
+        <a class="caja p-3! hover:border-acento" href="datos/grupo/${cod}"><strong>🗂️ Datos</strong>
+          <p class="mt-1 text-xs text-tenue">Explorar y editar los documentos de sus almacenes.</p></a>
+      </div>
+    </section>
+    ${esDuenio ? `<section class="caja">
+      <h2 class="text-base font-semibold text-peligro">Borrar app</h2>
+      <p class="mt-1 text-sm text-tenue">Se borrarán la app, todos sus almacenes, documentos y las conexiones
+        de las aplicaciones que la usen. No se puede deshacer.</p>
+      <form method="post" action="panel/misapps/borrar" class="mt-3"
+            data-confirmar="Se borrará la app ${esc(nombre)} con todos sus almacenes y datos.">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <button class="boton-peligro">Borrar app</button>
+      </form>
+    </section>` : ''}`;
+
+  const contenido = seccion === 'almacenes' ? bloqueAlmacenes
+    : seccion === 'miembros' ? bloqueMiembros
+      : seccion === 'conectadas' ? bloqueConectadas : bloqueResumen;
+
+  return pagina(`App ${nombre}`, `
+    <div class="mb-5">
+      <h1 class="break-all text-2xl font-semibold"><span class="mono">${esc(nombre)}</span><span class="text-tenue">@${esc(dominio)}</span></h1>
+      <p class="mt-1 text-sm text-tenue">App · dueño <span class="mono">${esc(app.creador || '')}</span> ·
+        ${miembros.length} miembro${miembros.length === 1 ? '' : 's'} · ${almacenes.length} almacén${almacenes.length === 1 ? '' : 'es'} ·
+        ${totalDocs} documento${totalDocs === 1 ? '' : 's'} · ${kb(totalBytes)}</p>
+    </div>
+    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
+    ${contenido}`, { raiz, lateral: { modo: 'app', activo: seccion, usuario, rol, app: nombre } });
 }

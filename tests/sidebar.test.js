@@ -37,6 +37,8 @@ test('sidebar: el panel privado lo lleva con todas las entradas y Perfil activo'
   }
   assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,120}Perfil/);
   assert.match(html, /href="datos\/usuario\/herme"/);
+  assert.match(html, /href="panel\/buzon"/, 'Buzón ya es un enlace');
+  assert.match(html, /href="panel\/misapps"/, 'Mis Apps ya es un enlace');
   assert.match(html, /id="abrir-menu"/, 'en móvil hay botón para abrir el cajón');
   await cerrar();
 });
@@ -56,7 +58,7 @@ test('sidebar: la administración cambia el menú a las opciones del servidor', 
   const { base, cookie, cerrar } = await arrancar();
   const html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
   assert.match(html, /id="menu-lateral"/);
-  for (const texto of ['Cuentas y cuotas', 'Copias de seguridad', 'Registro de operaciones']) {
+  for (const texto of ['Cuentas y cuotas', 'Copias de seguridad', 'Registro de operaciones', 'Correo entrante']) {
     assert.ok(html.includes(texto), `falta «${texto}» en el menú de administración`);
   }
   assert.doesNotMatch(html, /aria-current="page"[^>]*>[\s\S]{0,120}Mis Apps/);
