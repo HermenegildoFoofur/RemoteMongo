@@ -235,7 +235,8 @@ export class AlmacenMongo {
     for (const m of marcas) {
       const resto = m.path.slice(prefijo.length).replace(/\/+$/, '');
       const [primero, ...demas] = resto.split('/');
-      if (primero && demas.length) carpetas[primero] = '';
+      /* Una carpeta vacía en este mismo nivel (marcador «juegos/») también cuenta aunque haya ficheros */
+      if (primero && (demas.length || m.path.endsWith('/'))) carpetas[primero] = '';
     }
     return { items, carpetas };
   }

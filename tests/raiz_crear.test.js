@@ -40,7 +40,9 @@ test('raíz: Nueva carpeta y Nuevo fichero funcionan en la raíz de cuenta y de 
   const raiz = await (await fetch(`${base}/datos/usuario/herme`, { headers: { cookie: herme } })).text();
   assert.match(raiz, /action="[^"]*panel\/datos\/carpeta"/);
   assert.match(raiz, /Nueva carpeta/);
-  assert.match(raiz, /action="[^"]*panel\/datos\/nuevo"/);
+  assert.doesNotMatch(raiz, /action="[^"]*panel\/datos\/nuevo"/, 'en la raíz no se ofrece Nuevo fichero');
+  assert.doesNotMatch(raiz, /Nuevo fichero/);
+  assert.match(raiz, /solo se crean carpetas/);
 
   const r1 = await post(herme, { espacio: '', grupo: '', carpeta: '', nombre: 'notas' });
   assert.equal(r1.status, 302);
@@ -49,14 +51,22 @@ test('raíz: Nueva carpeta y Nuevo fichero funcionan en la raíz de cuenta y de 
   const tras = await (await fetch(`${base}/datos/usuario/herme`, { headers: { cookie: herme } })).text();
   assert.match(tras, /href="datos\/usuario\/herme\/carpeta\/notas"/);
 
-  // Un fichero también en la raíz
+  // Un fichero en la raíz por POST directo: no se crea, vuelve a la raíz
   const rn = await fetch(`${base}/panel/datos/nuevo`, {
     ...formulario({ espacio: '', grupo: '', carpeta: '', nombre: 'hola.txt' }),
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: herme },
   });
   assert.equal(rn.status, 302);
-  assert.match(rn.headers.get('location'), /^\/panel\/datos\/ver\?.*ruta=hola\.txt/);
-  assert.ok(await almacen.leer('herme', 'hola.txt'));
+  assert.equal(rn.headers.get('location'), '/datos/usuario/herme');
+  assert.equal(await almacen.leer('herme', 'hola.txt'), null, 'en la raíz nada de ficheros desde el panel');
+  // dentro de una carpeta sí se crea el fichero
+  const rf = await fetch(`${base}/panel/datos/nuevo`, {
+    ...formulario({ espacio: '', grupo: '', carpeta: 'notas', nombre: 'dentro.txt' }),
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', cookie: herme },
+  });
+  assert.equal(rf.status, 302);
+  assert.match(rf.headers.get('location'), /^\/panel\/datos\/ver\?.*ruta=notas%2Fdentro\.txt/);
+  assert.ok(await almacen.leer('herme', 'notas/dentro.txt'));
 
   // Grupo (almacén por defecto)
   const g1 = await post(herme, { espacio: '', grupo: 'playgamic', carpeta: '', nombre: 'juegos' });

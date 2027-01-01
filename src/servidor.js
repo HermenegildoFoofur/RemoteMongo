@@ -2388,8 +2388,10 @@ if (camino === '/panel/app') {
         if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         const nombre = String(datos.nombre || '').trim();
+        /* En la raíz no se crean ficheros desde el panel: solo carpetas */
+        if (!carpeta) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, '', {}, d.cuenta.usuario)));
         if (!nombreSimple(nombre)) return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'nombre' }, d.cuenta.usuario)));
-        const rutaDoc = carpeta ? `${carpeta}/${nombre}` : nombre;
+        const rutaDoc = `${carpeta}/${nombre}`;
         const tipo = String(datos.tipo || 'text/plain; charset=utf-8');
         const r = await almacen.escribir(d.dir, rutaDoc, '', tipo);
         if (r.conflicto === 'existe') return redirigir(res, ruta(volverADatos(d.esp, d.grupo, carpeta, { aviso: 'existe' }, d.cuenta.usuario)));

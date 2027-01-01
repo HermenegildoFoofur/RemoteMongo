@@ -2409,7 +2409,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
 
     ${!anonimo && puedeBorrar ? `<section class="caja mb-3">
       <div class="flex flex-wrap items-end gap-4">
-        <form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
+        ${carpeta ? `<form method="post" action="panel/datos/nuevo" class="flex flex-wrap items-end gap-2">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="grupo" value="${esc(grupo)}">
           <input type="hidden" name="carpeta" value="${esc(carpeta)}">
@@ -2418,7 +2418,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
             <input class="campo" id="nuevo-nombre" name="nombre" placeholder="nota.txt" required>
           </div>
           <button class="boton-suave px-3 py-1 text-xs">Crear</button>
-        </form>
+        </form>` : ''}
         <form method="post" action="panel/datos/carpeta" class="flex flex-wrap items-end gap-2">
           <input type="hidden" name="espacio" value="${esc(espacio)}">
           <input type="hidden" name="grupo" value="${esc(grupo)}">
@@ -2430,7 +2430,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
           <button class="boton-suave px-3 py-1 text-xs">Crear carpeta</button>
         </form>
       </div>
-      <p class="mt-1 text-xs text-tenue">${carpeta ? 'El fichero se crea vacío y se abre para editarlo.' : 'En la raíz del almacén. El fichero se crea vacío y se abre para editarlo.'}</p>
+      <p class="mt-1 text-xs text-tenue">${carpeta ? 'El fichero se crea vacío y se abre para editarlo.' : 'En la raíz del almacén solo se crean carpetas; los ficheros, dentro de una carpeta.'}</p>
     </section>` : ''}
 
     <section class="caja">
