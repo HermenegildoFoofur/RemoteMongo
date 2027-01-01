@@ -107,8 +107,9 @@ const SCRIPT_BOTON_TEMA = `<script>
   })();
 </script>`;
 
-/** Menú lateral de la zona privada. `modo` cambia entre el menú de la cuenta y el de
- *  administración del servidor; `activo` marca la entrada de la página actual. */
+/** Menú lateral de la zona privada. `activo` marca la entrada de la página actual; la cuenta de
+ *  administración ve además las opciones del servidor en el mismo menú. `modo: 'app'` cambia al
+ *  menú de una app (resumen, almacenes, miembros…). */
 function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuario', app = '' } = {}) {
   const enlace = (id, href, icono, texto, extra = '') => `
     <a href="${href}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${activo === id
@@ -122,27 +123,24 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
 
   const bloqueUsuario = `
     <nav aria-label="Menú principal" class="space-y-1">
-      ${enlace('perfil', '/panel', 'fa-solid fa-user', 'Perfil')}
+      ${enlace('almacenes', '/panel/almacenes', 'fa-solid fa-database', 'Almacenes')}
       ${enlace('grupos', '/panel/grupos', 'fa-solid fa-users', 'Grupos')}
       ${enlace('apps', '/panel?vista=app', 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
       ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, 'fa-solid fa-folder-open', 'Datos')}
       ${enlace('buzon', '/panel/buzon', 'fa-solid fa-envelope', 'Buzón')}
       ${enlace('misapps', '/panel/misapps', 'fa-solid fa-puzzle-piece', 'Mis Apps')}
       ${enlace('ajustes', '/panel/passkeys', 'fa-solid fa-gear', 'Ajustes')}
-      ${rol === 'admin' ? `<div class="mt-5 border-t border-borde pt-4">
-        ${enlace('admin', '/admin', 'fa-solid fa-screwdriver-wrench', 'Administrador del servidor')}</div>` : ''}
-    </nav>`;
-
-  const bloqueAdmin = `
-    <a href="/panel" class="mb-4 inline-flex items-center gap-1 px-3 text-xs text-acento hover:underline">← Mi panel</a>
-    <p class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-tenue">Administrador del servidor</p>
-    <nav aria-label="Menú de administración" class="space-y-1">
-      ${enlace('cuentas', '/admin', 'fa-solid fa-users-gear', 'Cuentas y cuotas')}
-      ${enlace('copias', '/admin/copias', 'fa-solid fa-floppy-disk', 'Copias de seguridad')}
-      ${enlace('registro', '/panel/registro', 'fa-solid fa-clipboard-list', 'Registro de operaciones')}
-      ${enlace('correo', '/admin/correo', 'fa-solid fa-envelope-open-text', 'Correo entrante')}
-    </nav>`;
-
+    </nav>
+    ${rol === 'admin' ? `
+    <div class="mt-5 border-t border-borde pt-4">
+      <p class="mb-2 px-3 text-[0.65rem] font-semibold uppercase tracking-wide text-tenue">Administración</p>
+      <nav aria-label="Menú de administración" class="space-y-1">
+        ${enlace('admin-cuentas', '/admin', 'fa-solid fa-users-gear', 'Cuentas y cuotas')}
+        ${enlace('admin-copias', '/admin/copias', 'fa-solid fa-floppy-disk', 'Copias de seguridad')}
+        ${enlace('admin-registro', '/panel/registro', 'fa-solid fa-clipboard-list', 'Registro de operaciones')}
+        ${enlace('admin-correo', '/admin/correo', 'fa-solid fa-envelope-open-text', 'Correo entrante')}
+      </nav>
+    </div>` : ''}`;
   const appCod = encodeURIComponent(app);
   const bloqueApp = `
     <a href="/panel/misapps" class="mb-3 inline-flex items-center gap-1 px-3 text-xs text-acento hover:underline">← Mis Apps</a>
@@ -158,7 +156,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('datos', `/datos/grupo/${appCod}`, 'fa-solid fa-folder-open', 'Datos')}
       ${enlace('registro', `/panel/registro?grupo=${appCod}`, 'fa-solid fa-clipboard-list', 'Registro')}
     </nav>`;
-  const inicio = modo === 'admin' ? '/admin' : modo === 'app' ? `/panel/misapps/${appCod}` : '/panel';
+  const inicio = modo === 'app' ? `/panel/misapps/${appCod}` : '/panel';
 
   return `
   <aside id="menu-lateral" aria-label="Menú lateral"
@@ -172,7 +170,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
               class="rounded-lg border border-borde px-2 py-1 text-sm leading-none lg:hidden"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="flex-1 overflow-y-auto px-3 py-4">
-      ${modo === 'admin' ? bloqueAdmin : modo === 'app' ? bloqueApp : bloqueUsuario}
+      ${modo === 'app' ? bloqueApp : bloqueUsuario}
     </div>
     <div class="border-t border-borde px-4 py-3">
       <div class="mono truncate text-xs text-tenue" title="${esc(usuario)}">${esc(usuario)}</div>
@@ -229,7 +227,7 @@ ${SCRIPT_TEMA}
     <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-borde bg-superficie/85 px-4 py-3 backdrop-blur lg:hidden">
       <button id="abrir-menu" type="button" aria-label="Abrir menú"
               class="rounded-lg border border-borde px-2.5 py-1.5 text-base leading-none"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
-      <a href="${lateral.modo === 'admin' ? '/admin' : lateral.modo === 'app' ? `/panel/misapps/${encodeURIComponent(lateral.app || '')}` : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
+      <a href="${lateral.modo === 'app' ? `/panel/misapps/${encodeURIComponent(lateral.app || '')}` : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
         <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
         <span>RemoteMongo</span>
       </a>
@@ -644,7 +642,6 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
             </p>
             <div class="barra mt-2 max-w-sm"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
             <div class="mt-4 flex flex-wrap gap-3">
-              <a class="boton-suave text-xs" href="panel/grupos"><i class="fa-solid fa-users" aria-hidden="true"></i> Compartidos</a>
               <a class="boton-suave text-xs" href="panel/exportar"><i class="fa-solid fa-download" aria-hidden="true"></i> Exportar toda la cuenta (JSON)</a>
             </div>
 
@@ -671,45 +668,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
           </div>
         </div>
 
-        <details class="caja" open>
-          <summary class="cursor-pointer font-semibold">Almacenes de tu cuenta</summary>
-          <p class="mt-2 text-sm text-tenue">Cada carpeta se guarda en el almacén por defecto, salvo que conectes
-            la app con <span class="mono">{{ usuario }}+nombre@{{ dominio }}</span>. Copia aquí la dirección que
-            le vas a dar a la app.</p>
-          <ul class="mt-4 divide-y divide-borde">
-            <li v-for="al in almacenes" :key="al.espacio"
-                class="flex flex-wrap items-center justify-between gap-4 py-3">
-              <div>
-                <div class="mono text-sm">{{ al.direccion }}</div>
-                <div class="mt-1 text-xs text-tenue">{{ al.documentos }} documentos · {{ kb(al.bytes) }}</div>
-              </div>
-              <div class="flex flex-wrap items-center gap-3">
-                <a class="boton-suave px-3 py-1 text-xs"
-                   :href="'panel/carpetas?espacio=' + encodeURIComponent(al.espacio)">Ver carpetas</a>
-                <a class="boton-suave px-3 py-1 text-xs"
-                   :href="'panel/exportar?espacio=' + encodeURIComponent(al.espacio)"><i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
-                <button type="button" class="boton-suave px-3 py-1 text-xs"
-                        @click="copiar(al.direccion, 'dir-' + al.espacio)">
-                  <i :class="copiado['dir-' + al.espacio] ? 'fa-solid fa-check' : 'fa-solid fa-copy'" aria-hidden="true"></i> {{ copiado['dir-' + al.espacio] ? 'Copiada' : 'Copiar' }}</button>
-                <form v-if="al.espacio" method="post" action="panel/espacio" class="m-0"
-                      data-confirmar="Se borrará este almacén y todo lo que tenga dentro.">
-                  <input type="hidden" name="accion" value="borrar">
-                  <input type="hidden" name="espacio" :value="al.espacio">
-                  <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
-                </form>
-              </div>
-            </li>
-          </ul>
-          <form method="post" action="panel/espacio" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
-            <div class="sm:max-w-xs">
-              <label class="etiqueta" for="espacio">Crear otro almacén</label>
-              <input class="campo font-mono" id="espacio" name="espacio" required
-                     pattern="[a-z0-9][a-z0-9._-]{0,31}" placeholder="trabajo">
-            </div>
-            <button class="boton-principal">Crear almacén</button>
-          </form>
-        </details>
-
+        
         <div class="mt-6 flex flex-wrap gap-2" role="tablist">
           <button type="button" role="tab"
                   :class="vista === 'carpeta' ? 'boton-principal text-xs' : 'boton-suave text-xs'"
@@ -998,12 +957,11 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
 
 /** Administración: solo metadatos. Datos de api/admin; acciones por formulario. */
 /* ------------------------------------------------------- copias de seguridad */
-export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '' } = {}) {
+export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '', rol = 'admin' } = {}) {
   const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
   return pagina('Copias de seguridad', `
     <div class="mx-auto max-w-2xl">
-      <a class="text-sm text-acento hover:underline" href="admin">← Administración</a>
-      <h1 class="mt-2 text-2xl font-semibold">Copias de seguridad</h1>
+      <h1 class="text-2xl font-semibold">Copias de seguridad</h1>
       <p class="mt-1 text-sm text-tenue">Copia completa de la base y de la clave de cifrado. Se hace una
         automáticamente cada 7 días (<span class="mono">RM_COPIAS_DIAS</span>) y se conservan las 10 últimas en
         <span class="mono">state/copias</span>. Descárgala también fuera del servidor: si se pierde el volumen y
@@ -1068,10 +1026,10 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '' }
           });
         })();
       </script>
-    </div>`, { raiz, lateral: { modo: 'admin', activo: 'copias', usuario } });
+    </div>`, { raiz, lateral: { activo: 'admin-copias', usuario, rol } });
 }
 
-export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
+export function panelAdmin({ error = '', raiz = '', usuario = '', rol = 'admin' } = {}) {
   return pagina('Administración', `
     ${VUE}
     <div id="app">
@@ -1081,10 +1039,6 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
           <h1 class="text-2xl font-semibold">Administración</h1>
           <p class="mt-1 text-sm text-tenue">Esto es solo <strong>metadatos</strong>: apps conectadas y espacio
             ocupado. El contenido de las cuentas no se puede leer desde aquí.</p>
-          <a class="boton-suave mt-2 inline-block px-3 py-1 text-xs" href="panel/registro">
-            Registro de operaciones (todas las cuentas)</a>
-          <a class="boton-suave ml-1 mt-2 inline-block px-3 py-1 text-xs" href="admin/copias">
-            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Copias de seguridad</a>
         </div>
 
         <div v-if="error" class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -1445,7 +1399,7 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
     }).mount('#app');
     </script>
   <script src="importar.js${sufijoCss()}" defer></script>`,
-  { raiz, lateral: { modo: 'admin', activo: 'cuentas', usuario } });
+  { raiz, lateral: { activo: 'admin-cuentas', usuario, rol } });
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
@@ -1617,7 +1571,6 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error 
         <p class="mt-1 text-sm text-tenue">Almacén <span class="mono">${esc(dir)}</span> ·
           ${apps.length} app${apps.length === 1 ? '' : 's'} · ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
       </div>
-      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
 
@@ -1799,7 +1752,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
     return `${base}${conEsp}${resto ? `/carpeta/${resto}` : ''}`;
   };
   const volver = enExplorador(carpetaPadre);
-  const textoVolver = carpetaPadre ? `← Volver a ${carpetaPadre}` : '← Volver a la raíz del almacén';
+  const textoVolver = carpetaPadre ? `← Volver a la carpeta ${carpetaPadre}` : '← Volver a la raíz del almacén';
 
   /* El tipo real: si el cuerpo es un data: URI (una app que guarda la imagen dentro de
      un JSON), manda lo que diga el propio data URI. */
@@ -2022,7 +1975,6 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           <p class="mt-1 text-sm text-tenue">Cómo entras en este servidor: passkeys (huella, cara o PIN del
             dispositivo), contraseña y recordatorio de contraseña.</p>
         </div>
-        <a class="boton-suave text-xs" href="panel">← Mi panel</a>
       </div>
 
       ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
@@ -2319,7 +2271,6 @@ export function misApps({ usuario = '', apps = [], raiz = '', grupo = '', rol = 
         <p class="mt-1 text-sm text-tenue">${esc(usuario)} · ${apps.length} app${apps.length === 1 ? '' : 's'} ·
           ${totalDocs} documento${totalDocs === 1 ? '' : 's'} · ${kb(totalBytes)}</p>
       </div>
-      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
 
     ${apps.length ? `<div class="grid gap-3 sm:grid-cols-2">${apps.map((a) => `
@@ -2357,8 +2308,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
 
   return pagina(`App ${app.nombre || app.modulo}`, `
     <div class="mb-4">
-      <a class="text-sm text-acento hover:underline" href="panel/apps">← Tus apps</a>
-      <h1 class="mt-2 flex items-center gap-2 text-2xl font-semibold">
+      <h1 class="flex items-center gap-2 text-2xl font-semibold">
         <i class="fa-solid fa-box" aria-hidden="true"></i><span class="truncate">${esc(app.nombre || app.modulo)}</span></h1>
       <p class="mt-1 text-sm text-tenue">${esc(usuario)} ·
         <span class="mono">${esc(app.modulo)}/</span> · ${app.documentos} documento${app.documentos === 1 ? '' : 's'} ·
@@ -2436,15 +2386,11 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
 export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carpetas = [], raiz = '' } = {}) {
   const dominio = raiz ? raiz.replace(/^https?:\/\//, '').replace(/\/$/, '') : '';
   const direccion = espacio ? `${grupo || usuario}+${espacio}@${dominio}` : `${grupo || usuario}@${dominio}`;
-  const volver = grupo ? 'panel/grupos' : 'panel';
   const enlace = (c) => `panel/datos?folder=${encodeURIComponent(c.carpeta)}&espacio=${encodeURIComponent(espacio)}`
     + (grupo ? `&grupo=${encodeURIComponent(grupo)}` : '');
   const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${(n / 1024).toFixed(0)} kB` : `${n} B`);
 
   return pagina(grupo ? `Carpetas de ${grupo}` : 'Carpetas del almacén', `
-    <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-      <a class="text-acento hover:underline" href="${volver}">← ${grupo ? 'Volver al grupo' : 'Mi panel'}</a>
-    </div>
     <h1 class="text-xl font-semibold">Carpetas <span class="text-tenue">en ${esc(direccion)}</span></h1>
     <p class="mt-1 text-sm text-tenue">Aquí están los datos. Cada carpeta puede tenerlos en este almacén
       o en otro; dentro se ven los documentos.</p>
@@ -2477,8 +2423,6 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
   const baseHijos = carpeta ? base : `${base}/carpeta`;
   const nombrePadre = segmentos.length > 1 ? segmentos[segmentos.length - 2] : (grupo || usuario);
   const enlace = (d) => `panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}${grupo ? `&grupo=${encodeURIComponent(grupo)}` : `&usuario=${encodeURIComponent(usuario)}`}`;
-  const volverPanel = `panel${espacio ? `?espacio=${encodeURIComponent(espacio)}` : ''}`;
-  const volverGrupo = grupo ? 'panel/grupos' : '';
   const nombreDoc = (d) => {
     const p = String(d.path || '');
     return carpeta && p.startsWith(`${carpeta}/`) ? p.slice(carpeta.length + 1) : p;
@@ -2488,12 +2432,8 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
 
   return pagina(`${carpeta || (grupo || usuario)}`, `
     <div class="mb-4">
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        ${anonimo ? '<span class="pastilla">Solo lectura · carpeta pública</span>' : `<a class="text-acento hover:underline" href="${volverPanel}">← Mi panel</a>
-        ${volverGrupo ? `<a class="text-acento hover:underline" href="${volverGrupo}">Volver al grupo</a>` : ''}
-        <a class="text-acento hover:underline" href="panel?vista=app">Apps por carpeta</a>`}
-      </div>
-      <div class="mt-2 flex flex-wrap items-center gap-2">
+      ${anonimo ? '<div class="mb-2 flex flex-wrap items-center gap-2 text-sm"><span class="pastilla">Solo lectura · carpeta pública</span></div>' : ''}
+      <div class="flex flex-wrap items-center gap-2">
         <h1 class="text-xl font-semibold break-all">${esc(carpeta || (grupo ? grupo : usuario))}</h1>
         ${carpeta && direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
            href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta)}">Registro de esta carpeta</a>` : ''}
@@ -2559,7 +2499,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
       <ul class="divide-y divide-borde">
         ${segmentos.length ? `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline" href="${esc(padre)}">
-            <i class="fa-solid fa-arrow-up" aria-hidden="true"></i><span>Volver a la carpeta superior</span>
+            <i class="fa-solid fa-arrow-up" aria-hidden="true"></i><span>Subir a la carpeta</span>
             <span class="mono text-xs text-tenue">${esc(nombrePadre)}</span></a>
         </li>` : ''}
         ${subcarpetas.map((sub) => `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
@@ -2923,7 +2863,6 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         <p class="mt-1 text-sm text-tenue">Un grupo es una dirección más (<span class="mono">grupo@${esc(grupos[0]?.dominio || 'servidor')}</span>).
           Todos sus miembros leen todos sus almacenes; para escribir hace falta que el creador del almacén lo conceda.</p>
       </div>
-      <a class="boton-suave text-xs" href="panel">← Mi panel</a>
     </div>
 
     ${aviso ? `<div class="mb-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
@@ -3034,9 +2973,6 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
   }).join('') : '';
 
   return pagina('Registro de operaciones', `
-  <div class="mb-4">
-    <a class="text-sm text-acento hover:underline" href="panel/grupos">← Almacenes compartidos</a>
-  </div>
   <section class="caja">
     <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
       <div>
@@ -3046,7 +2982,6 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
       </div>
       <div class="flex flex-wrap gap-1">
         <a class="boton-suave px-2 py-0.5 text-xs" href="${esc(conBase())}">Ver todo</a>
-        <a class="boton-suave px-2 py-0.5 text-xs" href="panel/grupos">Volver a grupos</a>
       </div>
     </div>
     <p class="mt-1 text-xs text-tenue">«Quién» es la cuenta que autorizó la app (o la que hizo la operación
@@ -3064,7 +2999,7 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
   </section>`, {
     raiz,
     lateral: rol === 'admin' && !direccion
-      ? { modo: 'admin', activo: 'registro', usuario, rol }
+      ? { activo: 'admin-registro', usuario, rol }
       : { activo: 'datos', usuario, rol },
   });
 }
@@ -3083,7 +3018,7 @@ function fechaDeCorreo(iso) {
 }
 
 /** Administrador → Correo entrante: la cuenta externa de la que se recoge el correo. */
-export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = '', aviso = '', error = '' } = {}) {
+export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = '', aviso = '', error = '', rol = 'admin' } = {}) {
   const c = config || {};
   const modo = c.modo === 'pop3' ? 'pop3' : 'imap';
   const r = c.ultimoResultado || null;
@@ -3100,7 +3035,12 @@ export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = 
         reparte entre las cuentas del servidor. <strong>Solo recepción</strong>: aquí no se envía nada.</p>
     </div>
 
-    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${aviso && textos[aviso] && !(aviso === 'recogido' && r && r.error) ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+    ${aviso === 'recogido' && r && r.error ? `<div role="alert" class="mb-4 flex gap-2 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
+      <i class="fa-solid fa-triangle-exclamation pt-0.5" aria-hidden="true"></i>
+      <div><strong>No se pudo recoger el correo:</strong> ${esc(r.error)}
+      ${r.errorDetalle && r.errorDetalle !== r.error ? `<span class="mt-0.5 block text-xs text-peligro/80">${esc(r.errorDetalle)}</span>` : ''}</div>
+    </div>` : ''}
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
 
     <form method="post" action="/admin/correo" class="space-y-4">
@@ -3191,7 +3131,7 @@ export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = 
           ${Number(r.recibidos) || 0} recibido${Number(r.recibidos) === 1 ? '' : 's'},
           ${Number(r.entregados) || 0} entregado${Number(r.entregados) === 1 ? '' : 's'}${Number(r.duplicados) ? `, ${r.duplicados} repetido${r.duplicados === 1 ? '' : 's'}` : ''}${Number(r.descartados) ? `, ${r.descartados} descartado${r.descartados === 1 ? '' : 's'}` : ''}${Number(r.sinEspacio) ? `, ${r.sinEspacio} sin sitio (cuota)` : ''}${Number(r.errores) ? `, ${r.errores} con error` : ''}.</div>
         ${r.destinatarios && r.destinatarios.length ? `<div class="mt-1 text-xs text-tenue">Cuentas: <span class="mono">${esc(r.destinatarios.join(', '))}</span></div>` : ''}
-        ${r.error ? `<div class="mt-1 text-xs text-peligro">${esc(r.error)}</div>` : ''}
+        ${r.error ? `<div class="mt-1 text-xs text-peligro">${esc(r.error)}${r.errorDetalle && r.errorDetalle !== r.error ? ` · ${esc(r.errorDetalle)}` : ''}</div>` : ''}
       </div>` : ''}
     </section>` : ''}
 
@@ -3209,7 +3149,7 @@ export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = 
       </ol>
       <p class="mt-3 text-xs text-tenue">RemoteMongo no abre el puerto 25 ni recibe correo directamente; solo
         lee la cuenta de recogida.</p>
-    </section>`, { raiz, lateral: { modo: 'admin', activo: 'correo', usuario } });
+    </section>`, { raiz, lateral: { activo: 'admin-correo', usuario, rol } });
 }
 
 /** Buzón de una cuenta: lista de correos recibidos (solo recepción). */
@@ -3562,4 +3502,99 @@ export function fichaApp({
     ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
     ${contenido}`, { raiz, lateral: { modo: 'app', activo: seccion, usuario, rol, app: nombre } });
+}
+
+/* --------------------------------------------------------------- almacenes */
+/** Almacenes de la cuenta: el de por defecto, los extra y crear uno nuevo. */
+export function almacenesPagina({ usuario = '', dominio = '', rol = 'usuario', almacenes = [], cuota = 0, usado = 0, raiz = '', aviso = '' } = {}) {
+  const pct = cuota > 0 ? Math.min(100, Math.round((usado / cuota) * 100)) : 0;
+  const textos = {
+    creado: 'Almacén creado.', borrado: 'Almacén borrado con todos sus documentos.',
+    nombre: 'Ese nombre no vale: minúsculas, números, punto, guion o guion bajo (hasta 32).',
+  };
+  const enlaceDatos = (e) => `datos/usuario/${encodeURIComponent(usuario)}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`;
+  return pagina('Almacenes', `
+    <div class="mb-5">
+      <h1 class="text-2xl font-semibold">Almacenes</h1>
+      <p class="mt-1 text-sm text-tenue">Cada almacén es una dirección tuya: el de por defecto es
+        <span class="mono">${esc(usuario)}@${esc(dominio)}</span> y los extra se llaman
+        <span class="mono">${esc(usuario)}+nombre@${esc(dominio)}</span>. Cada uno guarda sus propios documentos.</p>
+      <p class="mt-2 text-xs text-tenue">${kb(usado)} de ${kb(cuota)} (${pct} %) de tu cuota</p>
+      <div class="barra mt-1 max-w-sm"><div class="barra-llena" style="width: ${pct}%"></div></div>
+    </div>
+
+    ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
+
+    <section class="caja">
+      <h2 class="mb-3 text-base font-semibold">Almacenes de tu cuenta</h2>
+      <ul class="divide-y divide-borde">
+        ${almacenes.map((al) => `
+        <li class="flex flex-wrap items-center justify-between gap-4 py-3">
+          <div class="min-w-0">
+            <div class="mono break-all text-sm font-medium">${esc(al.direccion)}</div>
+            <div class="mt-1 text-xs text-tenue">
+              ${al.espacio ? `Almacén «${esc(al.espacio)}»` : 'Almacén por defecto'} ·
+              ${al.documentos} documento${al.documentos === 1 ? '' : 's'} · ${kb(al.bytes)}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <a class="boton-suave px-3 py-1 text-xs" href="${enlaceDatos(al.espacio)}">Ver datos</a>
+            <a class="boton-suave px-3 py-1 text-xs"
+               href="panel/exportar${al.espacio ? `?espacio=${encodeURIComponent(al.espacio)}` : ''}">
+              <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
+            <button type="button" class="boton-suave px-3 py-1 text-xs" data-copiar="${esc(al.direccion)}">
+              <i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
+            ${al.espacio ? `<form method="post" action="panel/espacio" class="m-0"
+                  data-confirmar="Se borrará este almacén y todo lo que tenga dentro.">
+              <input type="hidden" name="accion" value="borrar">
+              <input type="hidden" name="espacio" value="${esc(al.espacio)}">
+              <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
+            </form>` : ''}
+          </div>
+        </li>`).join('')}
+      </ul>
+    </section>
+
+    <section class="caja mt-4">
+      <h2 class="text-base font-semibold">Crear un almacén nuevo</h2>
+      <p class="mt-1 text-sm text-tenue">Se llamará <span class="mono">${esc(usuario)}+nombre@${esc(dominio)}</span>.
+        Para usarlo, conecta la app con esa dirección en vez de con la de tu cuenta.</p>
+      <form method="post" action="panel/espacio" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <input type="hidden" name="accion" value="crear">
+        <div class="sm:max-w-xs">
+          <label class="etiqueta" for="espacio">Nombre del almacén</label>
+          <input class="campo font-mono" id="espacio" name="espacio" required
+                 pattern="[a-z0-9][a-z0-9._-]{0,31}" placeholder="trabajo" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="boton-principal">Crear almacén</button>
+      </form>
+    </section>
+
+    <script>
+    (function () {
+      function copiar(texto) {
+        if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(texto);
+        return new Promise(function (ok, mal) {
+          var campo = document.createElement('textarea');
+          campo.value = texto; campo.style.position = 'fixed'; campo.style.opacity = '0';
+          document.body.appendChild(campo); campo.select();
+          try { document.execCommand('copy') ? ok() : mal(); } catch (e) { mal(); }
+          campo.remove();
+        });
+      }
+      document.querySelectorAll('[data-copiar]').forEach(function (boton) {
+        boton.addEventListener('click', function () {
+          var antes = boton.innerHTML;
+          copiar(boton.dataset.copiar).then(function () {
+            boton.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Copiada';
+            setTimeout(function () { boton.innerHTML = antes; }, 1600);
+          }).catch(function () {
+            boton.innerHTML = '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Copia a mano';
+            prompt('Copia la dirección', boton.dataset.copiar);
+            setTimeout(function () { boton.innerHTML = antes; }, 1600);
+          });
+        });
+      });
+    })();
+    </script>`, { raiz, lateral: { activo: 'almacenes', usuario, rol } });
 }

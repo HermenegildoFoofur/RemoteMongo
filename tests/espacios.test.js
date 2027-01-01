@@ -162,7 +162,7 @@ test('almacenes: nombre inválido no se crea y el suyo no se puede borrar', asyn
   const malo = await fetch(`${base}/panel/espacio`, {
     ...formulario({ espacio: 'con espacio' }), headers: cabeceras, redirect: 'manual',
   });
-  assert.equal(malo.headers.get('location'), '/panel?error=espacio');
+  assert.equal(malo.headers.get('location'), '/panel/almacenes?aviso=nombre');
   assert.deepEqual(await almacen.espaciosDe('herme'), []);
 
   // intentar borrar el almacén por defecto no hace nada

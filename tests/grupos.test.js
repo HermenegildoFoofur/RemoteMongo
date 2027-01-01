@@ -201,7 +201,8 @@ test('grupos: se pueden ver los documentos de un almacén compartido', async () 
   const lista = await fetch(`${base}/panel/app/datos?app=notas&grupo=familia`, { headers: { cookie: cookieJefa } });
   assert.equal(lista.status, 200, 'la dueña ve el almacén del grupo');
   const html = await lista.text();
-  assert.match(html, /Volver al grupo/);
+  assert.ok(!html.includes('Volver al grupo'), 'sin enlaces repetidos: Grupos ya está en el menú');
+  assert.match(html, /id="menu-lateral"/);
   assert.match(html, /una\.txt/);
 
   // el miembro también lo ve (lectura mínima)
@@ -378,7 +379,8 @@ test('grupos: de la app del grupo se va directo a sus documentos', async () => {
 
   // y los documentos vuelven al grupo
   const docs = await (await fetch(`${base}/panel/app/datos?app=cuadra&grupo=familia`, { headers: { cookie: cookieJefa } })).text();
-  assert.match(docs, /href="panel\/grupos">Volver al grupo/);
+  assert.ok(!docs.includes('Volver al grupo'), 'no repite el enlace de Grupos en la página');
+  assert.match(docs, /id="menu-lateral"/);
   await cerrar();
 });
 

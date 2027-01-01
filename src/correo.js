@@ -40,6 +40,18 @@ function direccionesDe(correo, cabeceras) {
   return [...vistas].filter((d) => d.includes('@'));
 }
 
+/** Traduce los fallos de conexión/POP3/IMAP a un mensaje claro para la pantalla de administración. */
+export function errorLegible(e) {
+  const t = String((e && e.message) || e || '').toLowerCase();
+  if (/tiempo agotado|timeout|timed out|etimedout/.test(t)) return 'El servidor de correo no responde (tiempo agotado).';
+  if (/enotfound|eai_again|getaddrinfo/.test(t)) return 'No se encuentra el servidor de correo: revisa el nombre.';
+  if (/econnrefused|connection refused/.test(t)) return 'El servidor rechaza la conexión: revisa el puerto y si pide TLS.';
+  if (/econnreset|socket.*closed|conexión cerrada|connection closed/.test(t)) return 'La conexión con el servidor de correo se cortó antes de tiempo.';
+  if (/authentication|rechazados|invalid credentials|auth.*fail|login/i.test(t)) return 'El usuario o la contraseña del buzón no valen.';
+  if (/cert|self[- ]signed|tls|ssl/.test(t)) return 'El certificado TLS del servidor no es válido.';
+  return String((e && e.message) || e || 'Error desconocido');
+}
+
 /** La contraseña del buzón externo, descifrada con la clave del servidor. */
 export function claveDeConfig(almacen, cfg) {
   if (!cfg || !cfg.claveCifrada) return '';
@@ -55,7 +67,7 @@ async function abrirImap(cfg, estado) {
   const cliente = new ImapFlow({
     host: cfg.servidor, port: puerto, secure: cfg.tls !== false,
     auth: { user: cfg.usuario, pass: cfg.clave || '' }, logger: false,
-    connectionTimeout: 20000, greetingTimeout: 20000, socketTimeout: 60000,
+    connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 20000,
   });
   await cliente.connect();
   const bloqueo = await cliente.getMailboxLock(cfg.carpeta || 'INBOX');
@@ -96,7 +108,7 @@ function conectarPop3(cfg) {
     const socket = seguro
       ? tls.connect({ host: cfg.servidor, port: puerto, servername: cfg.servidor })
       : net.connect({ host: cfg.servidor, port: puerto });
-    socket.setTimeout(30000, () => socket.destroy(new Error('POP3: tiempo agotado')));
+    socket.setTimeout(8000, () => socket.destroy(new Error('POP3: tiempo agotado')));
     const listo = seguro ? 'secureConnect' : 'connect';
     socket.once('error', reject);
     socket.once(listo, () => { socket.removeListener('error', reject); resolve(socket); });
@@ -249,11 +261,12 @@ async function entregarMensaje({ almacen, config, crudo, cuotaBase }) {
 }
 
 /** Recoge el correo pendiente de la cuenta externa y lo reparte. Guarda el resultado en la config. */
-export async function recogerCorreo(almacen, { transporte = transporteCorreo, dominio = '', cuotaBase = 0 } = {}) {
+export async function recogerCorreo(almacen, { transporte = transporteCorreo, dominio = '', cuotaBase = 0, limiteApertura = 15000 } = {}) {
   const cfg = await almacen.configCorreo();
   const resumen = {
     fecha: new Date().toISOString(), activo: true, recibidos: 0, entregados: 0,
-    descartados: 0, duplicados: 0, sinEspacio: 0, errores: 0, error: '', destinatarios: [],
+    descartados: 0, duplicados: 0, sinEspacio: 0, errores: 0, error: '', errorDetalle: '',
+    destinatarios: [],
   };
   if (!cfg || !cfg.activo || !cfg.servidor || !cfg.usuario) {
     return { ...resumen, activo: false, error: 'sin-configurar' };
@@ -261,8 +274,16 @@ export async function recogerCorreo(almacen, { transporte = transporteCorreo, do
   const config = { ...cfg, clave: claveDeConfig(almacen, cfg), dominio: dominio || cfg.dominio || '' };
   const estado = { ultimoUid: Number(cfg.ultimoUid) || 0, uidls: Array.isArray(cfg.uidls) ? [...cfg.uidls] : [] };
   let sesion = null;
+  /* La apertura no puede dejar la petición colgada: si el servidor no contesta, se corta y se avisa. */
+  const conLimite = (promesa, ms) => {
+    let reloj = null;
+    const corte = new Promise((_, rechazar) => {
+      reloj = setTimeout(() => rechazar(new Error('tiempo agotado')), ms);
+    });
+    return Promise.race([promesa, corte]).finally(() => clearTimeout(reloj));
+  };
   try {
-    sesion = await transporte.abrir(config, estado);
+    sesion = await conLimite(transporte.abrir(config, estado), limiteApertura);
     for (const m of sesion.mensajes || []) {
       resumen.recibidos += 1;
       try {
@@ -278,11 +299,13 @@ export async function recogerCorreo(almacen, { transporte = transporteCorreo, do
         else if (Number(m.uid) > estado.ultimoUid) estado.ultimoUid = Number(m.uid);
       } catch (e) {
         resumen.errores += 1;
-        resumen.error = String(e.message || e);
+        resumen.error = errorLegible(e);
+        resumen.errorDetalle = String(e.message || e);
       }
     }
   } catch (e) {
-    resumen.error = String(e.message || e);
+    resumen.error = errorLegible(e);
+    resumen.errorDetalle = String(e.message || e);
   } finally {
     if (sesion && typeof sesion.cerrar === 'function') await sesion.cerrar().catch(() => {});
   }

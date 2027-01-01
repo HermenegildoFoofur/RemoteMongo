@@ -62,7 +62,7 @@ test('público: la carpeta public de una cuenta se ve sin sesión y en solo lect
   assert.equal(doc.status, 200);
   const hd = await doc.text();
   assert.match(hd, /hola mundo/);
-  assert.match(hd, /href="datos\/usuario\/herme\/carpeta\/public"[^>]*>← Volver a public</);
+  assert.match(hd, /href="datos\/usuario\/herme\/carpeta\/public"[^>]*>← Volver a la carpeta public</);
   assert.doesNotMatch(hd, /Guardar cambios|Borrar documento|Sustituir el contenido|name="texto"/);
   assert.match(hd, /<pre[^>]*>hola mundo<\/pre>/, 'el texto se lee en la pestaña de solo lectura');
   assert.match(hd, /Descargar/);
@@ -99,7 +99,7 @@ test('público: también los public de los almacenes de grupo', async () => {
   assert.equal(doc.status, 200);
   const hd = await doc.text();
   assert.match(hd, /hola grupo/);
-  assert.match(hd, /href="datos\/grupo\/familia\/carpeta\/public"[^>]*>← Volver a public</);
+  assert.match(hd, /href="datos\/grupo\/familia\/carpeta\/public"[^>]*>← Volver a la carpeta public</);
   assert.doesNotMatch(hd, /Borrar documento|Guardar cambios/);
   assert.match(hd, /<pre[^>]*>hola grupo<\/pre>/);
 

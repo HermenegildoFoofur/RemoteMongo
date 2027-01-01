@@ -22,14 +22,14 @@ import {
   opcionesDeAlta,
 } from './passkeys.js';
 import { fusionarTexto } from './mezcla.js';
-import { recogerCorreo, transporteCorreo } from './correo.js';
+import { recogerCorreo, transporteCorreo, errorLegible } from './correo.js';
 import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE, dirCopias,
 } from './instalacion.js';
 import { crearCifrador, nuevaClave } from './cifrado.js';
 import {
   alta, altaConPasskey, appDatos, appDetalle, appDocumentos, buzon, buzonCorreo, carpetasDeAlmacen, copiasAdmin, correoAdmin, avisoPagina, BOTON_PASSKEY, datos, documento, entrar,
-  fichaApp, misAppsPagina,
+  almacenesPagina, fichaApp, misAppsPagina,
   grupos as paginaGrupos, ponerVersionCss,
   instalar,
   misApps, panelAdmin, panelUsuario,
@@ -1573,6 +1573,27 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
       }
 
+      /* ---------------------------------------------------------- almacenes */
+      if (camino === '/panel/almacenes' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const lista = [];
+        for (const e of ['', ...(cuenta.espacios || [])]) {
+          const dir = e ? `${cuenta.usuario}+${e}` : cuenta.usuario;
+          const docs = await almacen.listadoDe(dir);
+          lista.push({
+            espacio: e, direccion: `${dir}@${ajustes.dominio}`,
+            documentos: docs.length, bytes: docs.reduce((t, d) => t + (Number(d.tamano) || 0), 0),
+          });
+        }
+        const cuota = cuenta.cuota != null ? Number(cuenta.cuota) : ajustes.cuotaBase;
+        return respuesta(res, 200, almacenesPagina({
+          usuario: cuenta.usuario, dominio: ajustes.dominio, rol: cuenta.rol || 'usuario', almacenes: lista,
+          cuota, usado: await almacen.totalUsado(cuenta.usuario), raiz: raizPeticion,
+          aviso: String(url.searchParams.get('aviso') || ''),
+        }));
+      }
+
       /* ------------------------------------------------------------- buzón */
       if (camino === '/panel/buzon' && req.method === 'GET') {
         const cuenta = await sesionDe(req);
@@ -1672,13 +1693,16 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         const datos = form(await leerCuerpo(req));
         if (datos.accion === 'borrar') {
           const esp = String(datos.espacio || '').toLowerCase();
-          if (esp && (cuenta.espacios || []).includes(esp)) await almacen.borrarEspacio(cuenta.usuario, esp);
-          return redirigir(res, ruta('/panel'));
+          if (esp && (cuenta.espacios || []).includes(esp)) {
+            await almacen.borrarEspacio(cuenta.usuario, esp);
+            return redirigir(res, ruta('/panel/almacenes?aviso=borrado'));
+          }
+          return redirigir(res, ruta('/panel/almacenes'));
         }
         const nombre = String(datos.espacio || '').toLowerCase().trim();
-        if (!espacioValido(nombre)) return redirigir(res, ruta('/panel?error=espacio'));
+        if (!espacioValido(nombre)) return redirigir(res, ruta('/panel/almacenes?aviso=nombre'));
         await almacen.crearEspacio(cuenta.usuario, nombre);
-        return redirigir(res, ruta('/panel'));
+        return redirigir(res, ruta('/panel/almacenes?aviso=creado'));
       }
 
       if (camino === '/panel/app/exportar') {
@@ -2820,7 +2844,7 @@ if (camino === '/panel/app') {
           const configCorreo = await almacen.configCorreo();
           const codigo = String(url.searchParams.get('error') || '');
           return respuesta(res, 200, correoAdmin({
-            config: configCorreo, usuario: cuenta.usuario, raiz: raizPeticion, dominio: ajustes.dominio,
+            config: configCorreo, usuario: cuenta.usuario, rol: cuenta.rol || 'admin', raiz: raizPeticion, dominio: ajustes.dominio,
             aviso: String(url.searchParams.get('aviso') || ''),
             error: codigo === 'clave' ? 'Falta la contraseña del buzón de recogida.'
               : codigo === 'datos' ? 'Para activar la recogida hacen falta el servidor y el usuario del buzón.' : '',
@@ -2853,9 +2877,22 @@ if (camino === '/panel/app') {
         }
         if (camino === '/admin/correo/recoger' && req.method === 'POST') {
           const dominioCorreo = String(ajustes.dominio || '').toLowerCase().split(':')[0];
-          await recogerCorreo(almacen, {
-            transporte: transporteDeCorreo, dominio: dominioCorreo, cuotaBase: ajustes.cuotaBase,
-          });
+          try {
+            await recogerCorreo(almacen, {
+              transporte: transporteDeCorreo, dominio: dominioCorreo, cuotaBase: ajustes.cuotaBase,
+            });
+          } catch (e) {
+            /* Nunca una página en blanco: el fallo queda guardado y la pantalla lo enseña. */
+            const cfg = (await almacen.configCorreo()) || {};
+            await almacen.guardarConfigCorreo({
+              ...cfg, ultimaRecogida: new Date().toISOString(),
+              ultimoResultado: {
+                fecha: new Date().toISOString(), recibidos: 0, entregados: 0, descartados: 0,
+                duplicados: 0, sinEspacio: 0, errores: 1, error: errorLegible(e),
+                errorDetalle: String((e && e.message) || e), destinatarios: [],
+              },
+            });
+          }
           return redirigir(res, ruta('/admin/correo?aviso=recogido'));
         }
 
@@ -2886,7 +2923,7 @@ if (camino === '/panel/app') {
             restaurada: 'Copia restaurada. Si tenía otra clave de cifrado, el servidor se reinicia ahora.',
             error: 'No se pudo restaurar esa copia.',
           };
-          return respuesta(res, 200, copiasAdmin({ raiz: raizPeticion, copias: listarCopias(), aviso: textos[aviso] || '', usuario: cuenta.usuario }));
+          return respuesta(res, 200, copiasAdmin({ raiz: raizPeticion, copias: listarCopias(), aviso: textos[aviso] || '', usuario: cuenta.usuario, rol: cuenta.rol || 'admin' }));
         }
         if (camino === '/admin/copias/crear' && req.method === 'POST') {
           await crearCopiaCompleta(almacen);
@@ -3016,7 +3053,7 @@ if (camino === '/panel/app') {
             cuotaPropia: u.cuota != null,
           });
         }
-        return respuesta(res, 200, panelAdmin({ raiz: raizPeticion, usuario: cuenta.usuario,
+        return respuesta(res, 200, panelAdmin({ raiz: raizPeticion, usuario: cuenta.usuario, rol: cuenta.rol || 'admin',
           error: url.searchParams.get('error') === 'cuota'
             ? 'Esa cuota no vale: pon un número de MB mayor que cero.'
             : url.searchParams.get('error') === 'grupo' ? 'Ese almacén de grupo ya no existe.' : '',

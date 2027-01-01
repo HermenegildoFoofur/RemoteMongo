@@ -228,13 +228,18 @@ cada una, y puedes **desconectar un dispositivo suelto** o todos los de esa app 
 ## Paneles
 
 Todas las pantallas con sesión llevan un **menú lateral** (en el móvil, un cajón que se abre con
-☰): Perfil (`/panel`), Grupos, Apps conectadas, Datos, Buzón, Mis Apps y Ajustes. La cuenta de
-administración ve además **Administrador del servidor**, y al entrar en `/admin` el menú cambia a
-las opciones del servidor (Cuentas y cuotas, Copias de seguridad, Registro de operaciones). Las
-pantallas de entrar, el instalador, el permiso OAuth y el visor público no lo llevan.
+☰): Almacenes (`/panel/almacenes`: el de por defecto, los extra y crear uno nuevo), Grupos, Apps
+conectadas, Datos, Buzón, Mis Apps y Ajustes. Si la cuenta es de administración, en el mismo menú
+aparece el bloque **Administración** con todas sus secciones: Cuentas y cuotas (`/admin`), Copias
+de seguridad (`/admin/copias`), Registro de operaciones (`/panel/registro`) y Correo entrante
+(`/admin/correo`), sin cambiar a otro menú. Al entrar en una app (`/panel/misapps/<app>`) el menú
+pasa a ser el de esa app. Las pantallas de entrar, el instalador, el permiso OAuth y el visor
+público no llevan menú. Las páginas no repiten en su cuerpo los enlaces de sección que ya están en
+el menú; las migas que quedan (volver a la carpeta padre, al buzón) dicen a dónde llevan.
 
-**`/panel` (cada usuario).** Su dirección para las apps, las **apps conectadas** con su permiso,
-botón de desconectar y enlace a **sus datos**, y lo que ocupa por categoría.
+**`/panel` (inicio de cada usuario, también con el logo).** Su dirección para las apps, las **apps
+conectadas** con su permiso, botón de desconectar y enlace a **sus datos**, y lo que ocupa por
+categoría. Los almacenes tienen su propia página (`/panel/almacenes`).
 
 Los datos se miran **app por app**: entras en una y ves solo sus documentos, con búsqueda por
 ruta, tamaño y fecha. Al abrir uno hay dos pestañas:
@@ -282,7 +287,11 @@ que hay y lo reparte entre las cuentas del servidor. Se configura en **Administr
   `iframe` con `sandbox` (sin scripts) y siempre se puede ver como texto.
 - Los correos se guardan **cifrados en reposo** (como los documentos), en la colección `correos`,
   y entran en las copias de seguridad completas. La recogida automática se hace cada minuto si
-  toca según el intervalo configurado; también hay un botón **Recoger ahora**.
+  toca según el intervalo configurado; también hay un botón **Recoger ahora**. La conexión tiene
+  un tope de tiempo (unos 8 s de saludo IMAP/POP3 y 15 s de apertura en total): si el servidor no
+  contesta o la contraseña no vale, la pantalla de administración muestra el motivo traducido
+  («no responde (tiempo agotado)», «no se encuentra el servidor», «rechaza la conexión»…) y el
+  detalle técnico, en vez de quedarse cargando o en blanco.
 
 ## Varios almacenes por cuenta
 

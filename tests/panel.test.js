@@ -29,10 +29,16 @@ async function arrancar() {
 
 test('panel: solo la dirección de la app, sin endpoints', async () => {
   const { base, cookie, cerrar } = await arrancar();
-  const html = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
+  const panel = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
+  assert.doesNotMatch(panel, /endpoint/i, 'ni oculto ni citado');
+  assert.doesNotMatch(panel, /Dirección técnica/);
+  assert.ok(!panel.includes('Almacenes de tu cuenta'), 'los almacenes ya tienen su propia sección');
 
+  const html = await (await fetch(`${base}/panel/almacenes`, { headers: { cookie } })).text();
   assert.match(html, /Almacenes de tu cuenta/);
-  assert.match(html, /al\.direccion/);
+  assert.match(html, /herme@datos\.test/);
+  assert.match(html, /herme\+trabajo@datos\.test/, 'también el almacén extra creado');
+  assert.match(html, /Crear almacén/);
   assert.doesNotMatch(html, /endpoint/i, 'ni oculto ni citado');
   assert.doesNotMatch(html, /Dirección técnica/);
   assert.match(html, /Ver datos/);

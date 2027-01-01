@@ -368,3 +368,51 @@ test('buzón: el HTML del correo se pinta dentro de un iframe aislado, sin scrip
   assert.ok(!detalle.includes('<script>alert(1)</script>'), 'no se cuela un script suelto en la página');
   await cerrar();
 });
+
+test('buzón: si la recogida no llega, la página lo dice claro en vez de quedarse en blanco', async () => {
+  const transporteRoto = {
+    async abrir() { throw Object.assign(new Error('connect ETIMEDOUT 1.2.3.4:993'), { code: 'ETIMEDOUT' }); },
+  };
+  const { base, almacen, cookieAdmin, cerrar } = await arrancar({ transporte: transporteRoto });
+  await almacen.guardarConfigCorreo({
+    activo: true, modo: 'imap', servidor: 'imap.que-no-existe.test', usuario: 'buzon@datos.test',
+    puerto: 993, tls: true, intervalo: 5,
+    claveCifrada: almacen.cifrador.cifrar(Buffer.from('x')).toString('base64'),
+  });
+  const r = await fetch(`${base}/admin/correo/recoger`, {
+    ...formulario({}), headers: { cookie: cookieAdmin }, redirect: 'manual',
+  });
+  assert.equal(r.status, 302);
+  assert.match(r.headers.get('location') || '', /aviso=recogido/);
+
+  const html = await (await fetch(`${base}/admin/correo?aviso=recogido`, { headers: { cookie: cookieAdmin } })).text();
+  assert.equal(html.length > 500, true, 'la página no viene vacía');
+  assert.match(html, /No se pudo recoger el correo/);
+  assert.match(html, /no responde \(tiempo agotado\)/);
+  assert.match(html, /connect ETIMEDOUT/, 'se guarda también el detalle técnico');
+  const cfg = await almacen.configCorreo();
+  assert.match(cfg.ultimoResultado.error, /no responde \(tiempo agotado\)/);
+  assert.match(cfg.ultimoResultado.errorDetalle, /ETIMEDOUT/);
+  await cerrar();
+});
+
+test('buzón: la apertura tiene tope de tiempo y los errores se traducen a mensajes claros', async () => {
+  const almacen = await AlmacenMemoria.preparar();
+  await almacen.guardarConfigCorreo({
+    activo: true, modo: 'imap', servidor: 'lento.test', usuario: 'buzon@datos.test',
+    puerto: 993, tls: true, intervalo: 5,
+    claveCifrada: almacen.cifrador.cifrar(Buffer.from('x')).toString('base64'),
+  });
+  const colgado = { abrir() { return new Promise(() => {}); } };
+  const t0 = Date.now();
+  const r = await recogerCorreo(almacen, { transporte: colgado, dominio: 'datos.test', limiteApertura: 40 });
+  assert.ok(Date.now() - t0 < 2000, 'no se queda esperando al servidor');
+  assert.match(r.error, /no responde \(tiempo agotado\)/);
+  assert.equal((await almacen.configCorreo()).ultimoResultado.error, r.error);
+
+  const { errorLegible } = await import('../src/correo.js');
+  assert.match(errorLegible(new Error('getaddrinfo ENOTFOUND imap.x')), /No se encuentra el servidor/);
+  assert.match(errorLegible(new Error('connect ECONNREFUSED 127.0.0.1:993')), /rechaza la conexión/);
+  assert.match(errorLegible(new Error('POP3: usuario o contraseña rechazados')), /usuario o la contraseña/);
+  assert.match(errorLegible(new Error('self-signed certificate')), /certificado TLS/);
+});

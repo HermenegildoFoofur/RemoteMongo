@@ -49,13 +49,13 @@ test('explorador: carpeta de grupo con migas, subcarpetas primero y volver arrib
   const h0 = await raiz.text();
   assert.match(h0, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra"/, 'carpeta cuadra');
   assert.match(h0, /href="datos\/grupo\/dracspadel\/carpeta\/notas"/, 'carpeta notas');
-  assert.doesNotMatch(h0, /Volver a la carpeta superior/, 'en la raíz no hay superior');
+  assert.doesNotMatch(h0, /Subir a la carpeta/, 'en la raíz no hay superior');
 
   const cuadra = await fetch(`${a.base}/datos/grupo/dracspadel/carpeta/cuadra`, { headers: { cookie } });
   assert.equal(cuadra.status, 200);
   const h1 = await cuadra.text();
-  assert.match(h1, /Volver a la carpeta superior/, 'primera entrada: volver arriba');
-  assert.match(h1, /href="datos\/grupo\/dracspadel"[^>]*>[\s\S]{0,240}Volver a la carpeta superior/,
+  assert.match(h1, /Subir a la carpeta/, 'primera entrada: volver arriba');
+  assert.match(h1, /href="datos\/grupo\/dracspadel"[^>]*>[\s\S]{0,240}Subir a la carpeta/,
     'la vuelta lleva a la raíz del almacén');
   assert.match(h1, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra\/jugadores"/, 'subcarpeta jugadores');
   assert.match(h1, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra\/vacia"/, 'subcarpeta vacía');
@@ -64,7 +64,7 @@ test('explorador: carpeta de grupo con migas, subcarpetas primero y volver arrib
 
   const juga = await fetch(`${a.base}/datos/grupo/dracspadel/carpeta/cuadra/jugadores`, { headers: { cookie } });
   const h2 = await juga.text();
-  assert.match(h2, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra"[^>]*>[\s\S]{0,240}Volver a la carpeta superior/,
+  assert.match(h2, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra"[^>]*>[\s\S]{0,240}Subir a la carpeta/,
     'la vuelta lleva a la carpeta padre');
   assert.match(h2, />j1\.json</);
   assert.match(h2, />j2\.json</);
@@ -79,7 +79,7 @@ test('explorador: almacén con nombre (espacio) y URLs viejas que redirigen', as
   assert.equal(casa.status, 200);
   const h = await casa.text();
   assert.match(h, />c\.json</, 'sale el fichero del almacén casa');
-  assert.match(h, /Volver a la carpeta superior/);
+  assert.match(h, /Subir a la carpeta/);
 
   const vieja = await fetch(`${a.base}/panel/datos?folder=cuadra%2Fjugadores&espacio=&grupo=dracspadel`, { headers: { cookie }, redirect: 'manual' });
   assert.equal(vieja.status, 302);
@@ -146,12 +146,12 @@ test('visor: «volver» lleva a la carpeta que contiene el documento (también a
   const grupo = await fetch(`${a.base}/panel/datos/ver?espacio=&ruta=cuadra%2Fjugadores%2Fj1.json&grupo=dracspadel`, { headers: { cookie } });
   assert.equal(grupo.status, 200);
   const hg = await grupo.text();
-  assert.match(hg, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra\/jugadores"[^>]*>← Volver a cuadra\/jugadores</,
+  assert.match(hg, /href="datos\/grupo\/dracspadel\/carpeta\/cuadra\/jugadores"[^>]*>← Volver a la carpeta cuadra\/jugadores</,
     'vuelve a cuadra/jugadores, no a la raíz del almacén');
   assert.doesNotMatch(hg, /href="datos\/grupo\/dracspadel"[^>]*>←/);
 
   const propio = await (await fetch(`${a.base}/panel/datos/ver?espacio=&ruta=quemo%2Fq.json`, { headers: { cookie } })).text();
-  assert.match(propio, /href="datos\/usuario\/herme\/carpeta\/quemo"[^>]*>← Volver a quemo</);
+  assert.match(propio, /href="datos\/usuario\/herme\/carpeta\/quemo"[^>]*>← Volver a la carpeta quemo</);
 
   // al borrar, vuelve a la carpeta del documento, no a la raíz
   const borrar = await fetch(`${a.base}/panel/datos/borrar`, {
