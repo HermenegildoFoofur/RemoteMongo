@@ -1025,7 +1025,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           extra: guardado.extra || [],
           scopePedido: guardado.scopePedido || guardado.scope || '',
         });
-        return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scope,
+        return json(res, 200, { access_token: token, token_type: 'bearer', scope: guardado.scopePedido || guardado.scope,
           ...(guardado.aprobadoPor ? { rs_user: guardado.aprobadoPor } : {}) });
       }
 
