@@ -107,8 +107,85 @@ const SCRIPT_BOTON_TEMA = `<script>
   })();
 </script>`;
 
-function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null } = {}) {
-  const html = `<!doctype html><html lang="es" data-theme="light" class="h-full"><head>
+/** Menú lateral de la zona privada. `modo` cambia entre el menú de la cuenta y el de
+ *  administración del servidor; `activo` marca la entrada de la página actual. */
+function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuario' } = {}) {
+  const enlace = (id, href, icono, texto, extra = '') => `
+    <a href="${href}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${activo === id
+      ? 'boton-activo' : 'text-texto hover:bg-superficie-2'}"
+       ${activo === id ? 'aria-current="page"' : ''}>${icono ? `<span aria-hidden="true">${icono}</span>` : ''}
+      <span class="min-w-0 flex-1 truncate">${texto}</span>${extra}</a>`;
+  const pronto = (icono, texto) => `
+    <span class="flex cursor-default items-center gap-3 rounded-lg px-3 py-2 text-sm text-tenue" title="Próximamente">
+      <span aria-hidden="true">${icono}</span><span class="min-w-0 flex-1 truncate">${texto}</span>
+      <span class="pastilla">pronto</span></span>`;
+
+  const bloqueUsuario = `
+    <nav aria-label="Menú principal" class="space-y-1">
+      ${enlace('perfil', '/panel', '👤', 'Perfil')}
+      ${enlace('grupos', '/panel/grupos', '👥', 'Grupos')}
+      ${enlace('apps', '/panel?vista=app', '📱', 'Apps conectadas')}
+      ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, '🗂️', 'Datos')}
+      ${pronto('✉️', 'Buzón')}
+      ${pronto('🧩', 'Mis Apps')}
+      ${enlace('ajustes', '/panel/passkeys', '⚙️', 'Ajustes')}
+      ${rol === 'admin' ? `<div class="mt-5 border-t border-borde pt-4">
+        ${enlace('admin', '/admin', '🛠️', 'Administrador del servidor')}</div>` : ''}
+    </nav>`;
+
+  const bloqueAdmin = `
+    <a href="/panel" class="mb-4 inline-flex items-center gap-1 px-3 text-xs text-acento hover:underline">← Mi panel</a>
+    <p class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-tenue">Administrador del servidor</p>
+    <nav aria-label="Menú de administración" class="space-y-1">
+      ${enlace('cuentas', '/admin', '🛠️', 'Cuentas y cuotas')}
+      ${enlace('copias', '/admin/copias', '💾', 'Copias de seguridad')}
+      ${enlace('registro', '/panel/registro', '📋', 'Registro de operaciones')}
+    </nav>`;
+
+  return `
+  <aside id="menu-lateral" aria-label="Menú lateral"
+         class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-borde bg-superficie transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:shrink-0 lg:translate-x-0">
+    <div class="flex items-center justify-between gap-2 border-b border-borde px-4 py-4">
+      <a href="${modo === 'admin' ? '/admin' : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
+        <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
+        <span>RemoteMongo</span>
+      </a>
+      <button id="cerrar-menu" type="button" aria-label="Cerrar menú"
+              class="rounded-lg border border-borde px-2 py-1 text-sm leading-none lg:hidden">✕</button>
+    </div>
+    <div class="flex-1 overflow-y-auto px-3 py-4">
+      ${modo === 'admin' ? bloqueAdmin : bloqueUsuario}
+    </div>
+    <div class="border-t border-borde px-4 py-3">
+      <div class="mono truncate text-xs text-tenue" title="${esc(usuario)}">${esc(usuario)}</div>
+      <div class="mt-2 flex items-center justify-between gap-2">
+        <a class="text-sm text-acento hover:underline" href="/salir">Salir</a>
+        <button id="tema" type="button" aria-label="Cambiar de tema"
+                class="rounded-lg border border-borde px-2 py-1 text-base leading-none hover:border-acento">🌙</button>
+      </div>
+    </div>
+  </aside>
+  <div id="velo-menu" class="fixed inset-0 z-30 hidden bg-black/40 lg:hidden"></div>`;
+}
+
+const SCRIPT_MENU = `<script>
+  (function () {
+    var aside = document.getElementById('menu-lateral');
+    var velo = document.getElementById('velo-menu');
+    if (!aside || !velo) return;
+    function abrir() { aside.classList.remove('-translate-x-full'); velo.classList.remove('hidden'); }
+    function cerrar() { aside.classList.add('-translate-x-full'); velo.classList.add('hidden'); }
+    var botonAbrir = document.getElementById('abrir-menu');
+    var botonCerrar = document.getElementById('cerrar-menu');
+    if (botonAbrir) botonAbrir.addEventListener('click', abrir);
+    if (botonCerrar) botonCerrar.addEventListener('click', cerrar);
+    velo.addEventListener('click', cerrar);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') cerrar(); });
+  })();
+</script>`;
+
+function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null, lateral = null } = {}) {
+  const cabeza = `<!doctype html><html lang="es" data-theme="light" class="h-full"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>${esc(titulo)} · RemoteMongo</title>
@@ -120,7 +197,36 @@ function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null } = {}) {
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#007aff">
 ${SCRIPT_TEMA}
-</head>
+</head>`;
+  const pie = `  RemoteMongo${versionDeLaApp() ? ` <span class="mono">v${versionDeLaApp()}</span>` : ''}
+  · remoteStorage sobre MongoDB
+  · <a class="text-acento hover:underline" href="https://github.com/HermenegildoFoofur/RemoteMongo" target="_blank" rel="noopener">GitHub</a>`;
+
+  const html = lateral ? `${cabeza}
+<body class="min-h-full bg-fondo text-texto">
+<div class="flex min-h-screen flex-col lg:flex-row">
+  ${menuLateral(lateral)}
+  <div class="flex min-w-0 flex-1 flex-col">
+    <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-borde bg-superficie/85 px-4 py-3 backdrop-blur lg:hidden">
+      <button id="abrir-menu" type="button" aria-label="Abrir menú"
+              class="rounded-lg border border-borde px-2.5 py-1.5 text-base leading-none">☰</button>
+      <a href="${lateral.modo === 'admin' ? '/admin' : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
+        <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
+        <span>RemoteMongo</span>
+      </a>
+    </header>
+    <main class="mx-auto w-full max-w-4xl flex-1 px-4 py-6 sm:py-10">
+${cuerpo}
+    </main>
+    <footer class="mx-auto w-full max-w-4xl px-4 pb-8 text-center text-xs text-tenue">
+${pie}
+    </footer>
+  </div>
+</div>
+${SCRIPT_BOTON_TEMA}
+${SCRIPT_CONFIRMAR}
+${SCRIPT_MENU}
+</body></html>` : `${cabeza}
 <body class="flex min-h-full flex-col bg-fondo text-texto">
 <header class="sticky top-0 z-10 border-b border-borde bg-superficie/85 backdrop-blur">
   <div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-3">
@@ -140,9 +246,7 @@ ${SCRIPT_TEMA}
 ${cuerpo}
 </main>
 <footer class="mx-auto w-full max-w-3xl px-4 pb-8 text-center text-xs text-tenue">
-  RemoteMongo${versionDeLaApp() ? ` <span class="mono">v${versionDeLaApp()}</span>` : ''}
-  · remoteStorage sobre MongoDB
-  · <a class="text-acento hover:underline" href="https://github.com/HermenegildoFoofur/RemoteMongo" target="_blank" rel="noopener">GitHub</a>
+${pie}
 </footer>
 ${SCRIPT_BOTON_TEMA}
 ${SCRIPT_CONFIRMAR}
@@ -504,10 +608,7 @@ const fecha = (s) => String(s || '').slice(0, 10);
 `;
 
 /** Panel: las carpetas primero; dentro, sus almacenes y (secundario) las apps que las usan. */
-export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
-  const nav = `${rol === 'admin' ? '<a class="text-acento" href="/admin">Administración</a>' : ''}
-    <a class="text-acento" href="/panel/passkeys">Seguridad</a>
-    <a class="text-acento" href="/salir">Salir</a>`;
+export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) {
   return pagina('Mi panel', `
     ${VUE}
     <div id="app">
@@ -873,12 +974,12 @@ export function panelUsuario({ rol = 'usuario', raiz = '' } = {}) {
     }).mount('#app');
   </script>
   <script src="importar.js${sufijoCss()}" defer></script>`,
-  { nav, raiz });
+  { raiz, lateral: { activo: 'perfil', usuario, rol } });
 }
 
 /** Administración: solo metadatos. Datos de api/admin; acciones por formulario. */
 /* ------------------------------------------------------- copias de seguridad */
-export function copiasAdmin({ copias = [], aviso = '', raiz = '' } = {}) {
+export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '' } = {}) {
   const kb = (n) => `${(n / 1024).toFixed(1)} kB`;
   return pagina('Copias de seguridad', `
     <div class="mx-auto max-w-2xl">
@@ -948,10 +1049,10 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '' } = {}) {
           });
         })();
       </script>
-    </div>`, { raiz });
+    </div>`, { raiz, lateral: { modo: 'admin', activo: 'copias', usuario } });
 }
 
-export function panelAdmin({ error = '', raiz = '' } = {}) {
+export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
   return pagina('Administración', `
     ${VUE}
     <div id="app">
@@ -1325,7 +1426,7 @@ export function panelAdmin({ error = '', raiz = '' } = {}) {
     }).mount('#app');
     </script>
   <script src="importar.js${sufijoCss()}" defer></script>`,
-  { nav: '<a class="text-acento" href="/panel">Mi panel</a><a class="text-acento" href="/salir">Salir</a>', raiz });
+  { raiz, lateral: { modo: 'admin', activo: 'cuentas', usuario } });
 }
 
 /* ------------------------------------------------------------- permiso OAuth */
@@ -1523,7 +1624,7 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error 
 }
 
 /** Documentos de una sola app. */
-export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], raiz = '', error = '' } = {}) {
+export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], raiz = '', error = '', rol = 'usuario' } = {}) {
   const dir = espacio ? `${usuario}+${espacio}` : usuario;
   const total = docs.reduce((s, d) => s + (d.tamano || 0), 0);
   const enlace = (d) => conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(d.path)}`);
@@ -1583,7 +1684,7 @@ export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], r
       </form>
     </details>`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: { activo: 'datos', usuario, rol },
   });
 }
 
@@ -1664,7 +1765,7 @@ function bonito(valor, nivel = 0) {
 }
 
 /** Un documento: vista interpretada, JSON editable y borrar. */
-export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '', anonimo = false } = {}) {
+export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', tipo = '', texto = '', raiz = '', cifrado = false, binario = false, tamano = 0, dataUri = '', error = '', anonimo = false, rol = 'usuario' } = {}) {
   const conGrupo = (url) => (grupo ? `${url}&grupo=${encodeURIComponent(grupo)}` : url);
   const descargar = conGrupo(`panel/datos/ver?espacio=${encodeURIComponent(espacio)}&ruta=${encodeURIComponent(ruta)}&descargar=1`);
   const modulo = moduloDe(ruta);
@@ -1860,7 +1961,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
       ${acciones}
     </div>
     ${sustituir}
-    ${script}`, { raiz, nav: anonimo ? null : `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
+    ${script}`, { raiz, lateral: anonimo ? null : { activo: 'datos', usuario, rol } });
 }
 
 
@@ -1891,7 +1992,7 @@ const JS_PASSKEYS = `
 `;
 
 /** Página del panel con las passkeys de la cuenta. */
-export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '', tieneClave = false } = {}) {
+export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '', pista = '', tieneClave = false, usuario = '', rol = 'usuario' } = {}) {
   return pagina('Seguridad de la cuenta', `
     <div class="mx-auto max-w-2xl">
       <div class="mb-5 flex flex-wrap items-start justify-between gap-3">
@@ -2032,7 +2133,7 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           }
         });
       })();
-    </script>`, { raiz, nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>` });
+    </script>`, { raiz, lateral: { activo: 'ajustes', usuario, rol } });
 }
 
 /** Botón y script para entrar con passkey, que se insertan en la página de entrar. */
@@ -2186,7 +2287,7 @@ const SCRIPT_PERMISO_PASSKEY = `
 
 /* ------------------------------------------------------------ apps primero */
 /** Todas tus apps, con los almacenes en los que han escrito. */
-export function misApps({ usuario = '', apps = [], raiz = '', grupo = '' } = {}) {
+export function misApps({ usuario = '', apps = [], raiz = '', grupo = '', rol = 'usuario' } = {}) {
   const totalDocs = apps.reduce((s, a) => s + a.documentos, 0);
   const totalBytes = apps.reduce((s, a) => s + a.bytes, 0);
 
@@ -2224,12 +2325,12 @@ export function misApps({ usuario = '', apps = [], raiz = '', grupo = '' } = {})
     <p class="mt-6 text-xs text-tenue">Cada app escribe en su carpeta (su módulo). Dentro de cada una ves en qué
       almacenes está y puedes pasar o fusionar sus datos de uno a otro.</p>`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: { activo: 'apps', usuario, rol },
   });
 }
 
 /** Una app: sus almacenes, sus documentos y la herramienta para pasar datos entre almacenes. */
-export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', resultado = null, error = '' } = {}) {
+export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', resultado = null, error = '', rol = 'usuario' } = {}) {
   const etiquetaDe = (e) => (e ? `«${e}»` : 'por defecto');
   const r = resultado;
 
@@ -2305,7 +2406,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
       </form>
     </section>` : ''}`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: { activo: 'apps', usuario, rol },
   });
 }
 
@@ -2344,7 +2445,7 @@ export function carpetasDeAlmacen({ usuario = '', espacio = '', grupo = '', carp
   `);
 }
 
-export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true, anonimo = false } = {}) {
+export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [], raiz = '', grupo = '', almacenes = [], subcarpetas = [], aviso = '', baseDatos = '', baseAlmacen = '', direccion = '', borrar = null, puedeBorrar = true, anonimo = false, rol = 'usuario' } = {}) {
   const carpeta = String(app.modulo || '');
   const base = String(baseDatos || '');
   const segmentos = carpeta.split('/').filter(Boolean);
@@ -2514,7 +2615,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
     })();
     </script>`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: anonimo ? null : { activo: 'datos', usuario, rol },
   });
 }
 
@@ -2523,7 +2624,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
  * Grupos: todos los miembros leen todos los almacenes del grupo; escribir solo lo hace
  * quien el creador de ese almacén haya autorizado. Cualquier miembro crea almacenes.
  */
-export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', aviso = '', error = '' } = {}) {
+export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', aviso = '', error = '', rol = 'usuario' } = {}) {
   const tarjeta = (g) => {
     const soyCreador = g.creador === usuario;
     const almacenes = Object.entries(g.almacenes || {});
@@ -2821,7 +2922,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
     ${grupos.length ? grupos.map(tarjeta).join('') : '<div class="caja mt-4 text-center text-sm text-tenue">Todavía no estás en ningún grupo.</div>'}
     ${scriptCopiar}`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: { activo: 'grupos', usuario, rol },
   });
 }
 
@@ -2832,7 +2933,7 @@ export { kb, esc };
  * Últimas operaciones de escritura de un almacén: quién, con qué app y sobre qué ruta.
  * Se guardan las 300 últimas; las de borrar van marcadas para verlas de un vistazo.
  */
-export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false, filtros = {}, opciones = {}, base = {} } = {}) {
+export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false, filtros = {}, opciones = {}, base = {}, rol = 'usuario' } = {}) {
   const extra = conAlmacen ? '<th class="pr-2">Almacén</th>' : '';
   const celdaAlmacen = (o) => (conAlmacen ? `<td class="py-1 pr-2 text-xs mono">${esc(o.direccion || '')}</td>` : '');
   const colores = {
@@ -2939,6 +3040,8 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     ${ops.length ? `<ul class="mt-3 space-y-2 sm:hidden">${tarjetas}</ul>` : `<p class="mt-4 text-center text-sm text-tenue">${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</p>`}
   </section>`, {
     raiz,
-    nav: `<a class="text-acento" href="panel">Mi panel</a><a class="text-acento" href="salir">Salir</a>`,
+    lateral: rol === 'admin' && !direccion
+      ? { modo: 'admin', activo: 'registro', usuario, rol }
+      : { activo: 'datos', usuario, rol },
   });
 }

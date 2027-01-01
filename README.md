@@ -227,6 +227,12 @@ cada una, y puedes **desconectar un dispositivo suelto** o todos los de esa app 
 
 ## Paneles
 
+Todas las pantallas con sesión llevan un **menú lateral** (en el móvil, un cajón que se abre con
+☰): Perfil (`/panel`), Grupos, Apps conectadas, Datos, Buzón, Mis Apps y Ajustes. La cuenta de
+administración ve además **Administrador del servidor**, y al entrar en `/admin` el menú cambia a
+las opciones del servidor (Cuentas y cuotas, Copias de seguridad, Registro de operaciones). Las
+pantallas de entrar, el instalador, el permiso OAuth y el visor público no lo llevan.
+
 **`/panel` (cada usuario).** Su dirección para las apps, las **apps conectadas** con su permiso,
 botón de desconectar y enlace a **sus datos**, y lo que ocupa por categoría.
 

@@ -1423,7 +1423,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         const codigo = url.searchParams.get('aviso');
         const suya = await almacen.usuario(cuenta.usuario);
         return respuesta(res, 200, paginaPasskeys({
-          raiz: raizPeticion,
+          raiz: raizPeticion, usuario: cuenta.usuario, rol: cuenta.rol || 'usuario',
           credenciales: await almacen.credencialesDe(cuenta.usuario),
           pista: (suya && suya.pista) || '',
           tieneClave: Boolean(suya && suya.hash),
@@ -1567,7 +1567,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
       if (camino === '/panel') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
-        return respuesta(res, 200, panelUsuario({ raiz: raizPeticion, rol: cuenta.rol || 'usuario' }));
+        return respuesta(res, 200, panelUsuario({ raiz: raizPeticion, rol: cuenta.rol || 'usuario', usuario: cuenta.usuario }));
       }
 
       if (camino === '/panel/renombrar' && req.method === 'POST') {
@@ -1710,7 +1710,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           conApps.push({ ...g, almacenes: conUsuarios, dominio: ajustes.dominio, apps: agruparApps(todas, modulos) });
         }
         return respuesta(res, 200, paginaGrupos({
-          usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos,
+          usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos, rol: cuenta.rol || 'usuario',
           grupos: conApps,
           aviso: codigo === 'crear' ? 'Quién puede crear almacenes: actualizado.'
             : codigo === 'abierto' ? 'Quién puede entrar en el almacén: actualizado.'
@@ -1868,7 +1868,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           && (!filtros.quien || o.quien === filtros.quien));
 
         return respuesta(res, 200, registro({
-          usuario: cuenta.usuario, raiz: raizPeticion, direccion: direccion || pedidoGrupo || '',
+          usuario: cuenta.usuario, raiz: raizPeticion, direccion: direccion || pedidoGrupo || '', rol: cuenta.rol || 'usuario',
           nombre: nombreMostrar, ops: ops.slice(0, 100), conAlmacen, limite: 100,
           filtros, opciones, base,
         }));
@@ -2048,6 +2048,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           grupo, almacenes, subcarpetas, aviso, anonimo, direccion: anonimo ? '' : dir, borrar, puedeBorrar,
           baseDatos: urlDatos(cuenta.usuario, { grupo, esp, carpeta }).replace(/^\//, ''),
           baseAlmacen: urlDatos(cuenta.usuario, { grupo, esp, carpeta: '' }).replace(/^\//, ''),
+          rol: (cuenta && cuenta.rol) || 'usuario',
         }));
       }
 
@@ -2202,7 +2203,7 @@ if (camino === '/panel/app') {
         }
         const codigo = url.searchParams.get('error');
         return respuesta(res, 200, appDatos({
-          usuario: cuenta.usuario, espacio: esp, modulo, docs: suyos, raiz: raizPeticion,
+          usuario: cuenta.usuario, espacio: esp, modulo, docs: suyos, raiz: raizPeticion, rol: cuenta.rol || 'usuario',
           error: codigo === 'cuota' ? 'No cabe: pasarías de la cuota de la cuenta.'
             : codigo === 'json' ? 'El texto no es JSON válido y no se ha guardado.'
               : codigo === 'ruta' ? 'Esa ruta no vale: no puede acabar en barra ni llevar «..».' : '',
@@ -2307,7 +2308,7 @@ if (camino === '/panel/app') {
         const esTexto = /^(text\/|application\/(json|javascript|xml|ld\+json)|image\/svg)/.test(tipo);
         return respuesta(res, 200, documento({
           ruta: rutaDoc, espacio: esp, grupo, usuario: usuarioDueno || cuenta.usuario, tipo, raiz: raizPeticion,
-          cifrado, dataUri, anonimo,
+          cifrado, dataUri, anonimo, rol: (cuenta && cuenta.rol) || 'usuario',
           binario: !esTexto && !cifrado && !dataUri, tamano: cuerpo.length, error: fallo,
           texto: (esTexto || cifrado) ? texto : `(documento binario, ${cuerpo.length} bytes: descárgalo para verlo)`,
         }));
@@ -2576,7 +2577,7 @@ if (camino === '/panel/app') {
             restaurada: 'Copia restaurada. Si tenía otra clave de cifrado, el servidor se reinicia ahora.',
             error: 'No se pudo restaurar esa copia.',
           };
-          return respuesta(res, 200, copiasAdmin({ raiz: raizPeticion, copias: listarCopias(), aviso: textos[aviso] || '' }));
+          return respuesta(res, 200, copiasAdmin({ raiz: raizPeticion, copias: listarCopias(), aviso: textos[aviso] || '', usuario: cuenta.usuario }));
         }
         if (camino === '/admin/copias/crear' && req.method === 'POST') {
           await crearCopiaCompleta(almacen);
@@ -2706,7 +2707,7 @@ if (camino === '/panel/app') {
             cuotaPropia: u.cuota != null,
           });
         }
-        return respuesta(res, 200, panelAdmin({ raiz: raizPeticion,
+        return respuesta(res, 200, panelAdmin({ raiz: raizPeticion, usuario: cuenta.usuario,
           error: url.searchParams.get('error') === 'cuota'
             ? 'Esa cuota no vale: pon un número de MB mayor que cero.'
             : url.searchParams.get('error') === 'grupo' ? 'Ese almacén de grupo ya no existe.' : '',
