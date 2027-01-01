@@ -94,7 +94,7 @@ const SCRIPT_BOTON_TEMA = `<script>
     if (!boton) return;
     var pinta = function () {
       var oscuro = document.documentElement.dataset.theme === 'dark';
-      boton.textContent = oscuro ? '☀️' : '🌙';
+      boton.innerHTML = oscuro ? '<i class="fa-solid fa-sun" aria-hidden="true"></i>' : '<i class="fa-solid fa-moon" aria-hidden="true"></i>';
       boton.setAttribute('title', oscuro ? 'Tema claro' : 'Tema oscuro');
     };
     pinta();
@@ -113,34 +113,34 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
   const enlace = (id, href, icono, texto, extra = '') => `
     <a href="${href}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${activo === id
       ? 'boton-activo' : 'text-texto hover:bg-superficie-2'}"
-       ${activo === id ? 'aria-current="page"' : ''}>${icono ? `<span aria-hidden="true">${icono}</span>` : ''}
+       ${activo === id ? 'aria-current="page"' : ''}>${icono ? `<i class="${icono} w-4 shrink-0 text-center" aria-hidden="true"></i>` : ''}
       <span class="min-w-0 flex-1 truncate">${texto}</span>${extra}</a>`;
   const pronto = (icono, texto) => `
     <span class="flex cursor-default items-center gap-3 rounded-lg px-3 py-2 text-sm text-tenue" title="Próximamente">
-      <span aria-hidden="true">${icono}</span><span class="min-w-0 flex-1 truncate">${texto}</span>
+      <i class="${icono} w-4 shrink-0 text-center" aria-hidden="true"></i><span class="min-w-0 flex-1 truncate">${texto}</span>
       <span class="pastilla">pronto</span></span>`;
 
   const bloqueUsuario = `
     <nav aria-label="Menú principal" class="space-y-1">
-      ${enlace('perfil', '/panel', '👤', 'Perfil')}
-      ${enlace('grupos', '/panel/grupos', '👥', 'Grupos')}
-      ${enlace('apps', '/panel?vista=app', '📱', 'Apps conectadas')}
-      ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, '🗂️', 'Datos')}
-      ${enlace('buzon', '/panel/buzon', '✉️', 'Buzón')}
-      ${enlace('misapps', '/panel/misapps', '🧩', 'Mis Apps')}
-      ${enlace('ajustes', '/panel/passkeys', '⚙️', 'Ajustes')}
+      ${enlace('perfil', '/panel', 'fa-solid fa-user', 'Perfil')}
+      ${enlace('grupos', '/panel/grupos', 'fa-solid fa-users', 'Grupos')}
+      ${enlace('apps', '/panel?vista=app', 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
+      ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, 'fa-solid fa-folder-open', 'Datos')}
+      ${enlace('buzon', '/panel/buzon', 'fa-solid fa-envelope', 'Buzón')}
+      ${enlace('misapps', '/panel/misapps', 'fa-solid fa-puzzle-piece', 'Mis Apps')}
+      ${enlace('ajustes', '/panel/passkeys', 'fa-solid fa-gear', 'Ajustes')}
       ${rol === 'admin' ? `<div class="mt-5 border-t border-borde pt-4">
-        ${enlace('admin', '/admin', '🛠️', 'Administrador del servidor')}</div>` : ''}
+        ${enlace('admin', '/admin', 'fa-solid fa-screwdriver-wrench', 'Administrador del servidor')}</div>` : ''}
     </nav>`;
 
   const bloqueAdmin = `
     <a href="/panel" class="mb-4 inline-flex items-center gap-1 px-3 text-xs text-acento hover:underline">← Mi panel</a>
     <p class="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-tenue">Administrador del servidor</p>
     <nav aria-label="Menú de administración" class="space-y-1">
-      ${enlace('cuentas', '/admin', '🛠️', 'Cuentas y cuotas')}
-      ${enlace('copias', '/admin/copias', '💾', 'Copias de seguridad')}
-      ${enlace('registro', '/panel/registro', '📋', 'Registro de operaciones')}
-      ${enlace('correo', '/admin/correo', '✉️', 'Correo entrante')}
+      ${enlace('cuentas', '/admin', 'fa-solid fa-users-gear', 'Cuentas y cuotas')}
+      ${enlace('copias', '/admin/copias', 'fa-solid fa-floppy-disk', 'Copias de seguridad')}
+      ${enlace('registro', '/panel/registro', 'fa-solid fa-clipboard-list', 'Registro de operaciones')}
+      ${enlace('correo', '/admin/correo', 'fa-solid fa-envelope-open-text', 'Correo entrante')}
     </nav>`;
 
   const appCod = encodeURIComponent(app);
@@ -151,12 +151,12 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       <div class="mono break-all text-sm font-semibold">${esc(app)}</div>
     </div>
     <nav aria-label="Menú de la app" class="space-y-1">
-      ${enlace('resumen', `/panel/misapps/${appCod}`, '📋', 'Resumen')}
-      ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, '🗄️', 'Almacenes')}
-      ${enlace('miembros', `/panel/misapps/${appCod}/miembros`, '👥', 'Miembros')}
-      ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, '📱', 'Apps conectadas')}
-      ${enlace('datos', `/datos/grupo/${appCod}`, '🗂️', 'Datos')}
-      ${enlace('registro', `/panel/registro?grupo=${appCod}`, '📋', 'Registro')}
+      ${enlace('resumen', `/panel/misapps/${appCod}`, 'fa-solid fa-circle-info', 'Resumen')}
+      ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, 'fa-solid fa-box-archive', 'Almacenes')}
+      ${enlace('miembros', `/panel/misapps/${appCod}/miembros`, 'fa-solid fa-users', 'Miembros')}
+      ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
+      ${enlace('datos', `/datos/grupo/${appCod}`, 'fa-solid fa-folder-open', 'Datos')}
+      ${enlace('registro', `/panel/registro?grupo=${appCod}`, 'fa-solid fa-clipboard-list', 'Registro')}
     </nav>`;
   const inicio = modo === 'admin' ? '/admin' : modo === 'app' ? `/panel/misapps/${appCod}` : '/panel';
 
@@ -169,7 +169,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
         <span>RemoteMongo</span>
       </a>
       <button id="cerrar-menu" type="button" aria-label="Cerrar menú"
-              class="rounded-lg border border-borde px-2 py-1 text-sm leading-none lg:hidden">✕</button>
+              class="rounded-lg border border-borde px-2 py-1 text-sm leading-none lg:hidden"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="flex-1 overflow-y-auto px-3 py-4">
       ${modo === 'admin' ? bloqueAdmin : modo === 'app' ? bloqueApp : bloqueUsuario}
@@ -179,7 +179,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       <div class="mt-2 flex items-center justify-between gap-2">
         <a class="text-sm text-acento hover:underline" href="/salir">Salir</a>
         <button id="tema" type="button" aria-label="Cambiar de tema"
-                class="rounded-lg border border-borde px-2 py-1 text-base leading-none hover:border-acento">🌙</button>
+                class="rounded-lg border border-borde px-2 py-1 text-base leading-none hover:border-acento"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
       </div>
     </div>
   </aside>
@@ -209,6 +209,7 @@ function pagina(titulo, cuerpo, { nav = null, raiz = '', base = null, lateral = 
 <title>${esc(titulo)} · RemoteMongo</title>
 <base href="__BASE__">
 <link rel="stylesheet" href="tailwind.css${sufijoCss()}">
+<link rel="stylesheet" href="fontawesome/css/all.min.css">
 <link rel="icon" href="favicon.ico" sizes="any">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -227,7 +228,7 @@ ${SCRIPT_TEMA}
   <div class="flex min-w-0 flex-1 flex-col">
     <header class="sticky top-0 z-20 flex items-center gap-3 border-b border-borde bg-superficie/85 px-4 py-3 backdrop-blur lg:hidden">
       <button id="abrir-menu" type="button" aria-label="Abrir menú"
-              class="rounded-lg border border-borde px-2.5 py-1.5 text-base leading-none">☰</button>
+              class="rounded-lg border border-borde px-2.5 py-1.5 text-base leading-none"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>
       <a href="${lateral.modo === 'admin' ? '/admin' : lateral.modo === 'app' ? `/panel/misapps/${encodeURIComponent(lateral.app || '')}` : '/panel'}" class="flex items-center gap-2 font-semibold tracking-tight">
         <img src="icono-192.png" alt="" width="28" height="28" class="size-7 rounded-lg shadow-sm" aria-hidden="true">
         <span>RemoteMongo</span>
@@ -256,7 +257,7 @@ ${SCRIPT_MENU}
     <div class="flex items-center gap-3 text-sm">
       ${nav ? `<nav class="flex flex-wrap items-center gap-3">${nav}</nav>` : ''}
       <button id="tema" type="button" aria-label="Cambiar de tema"
-              class="rounded-lg border border-borde px-2 py-1 text-base leading-none hover:border-acento">🌙</button>
+              class="rounded-lg border border-borde px-2 py-1 text-base leading-none hover:border-acento"><i class="fa-solid fa-moon" aria-hidden="true"></i></button>
     </div>
   </div>
 </header>
@@ -288,7 +289,7 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
   if (paso === 'hecho') {
     return pagina('Instalado', `
       <div class="mx-auto max-w-md text-center">
-        <div class="text-5xl">🎉</div>
+        <div class="text-5xl text-acento"><i class="fa-solid fa-champagne-glasses" aria-hidden="true"></i></div>
         <h1 class="mt-3 text-2xl font-semibold">Ya está instalado</h1>
         <p class="mt-1 text-tenue">Entra con la cuenta de administración que acabas de crear.</p>
         <div class="caja mt-6 text-left">
@@ -300,13 +301,13 @@ export function instalar({ valores = {}, error = '', paso = 'formulario', raiz =
 
   return pagina('Instalar', `
     <div class="mb-6 text-center sm:mb-8">
-      <div class="text-4xl">⚙️</div>
+      <div class="text-4xl"><i class="fa-solid fa-gear" aria-hidden="true"></i></div>
       <h1 class="mt-2 text-2xl font-semibold sm:text-3xl">Primera configuración</h1>
       <p class="mt-1 text-sm text-tenue">Se rellena una vez y queda guardado en el servidor.</p>
     </div>
 
     ${error ? `<div role="alert" class="mb-4 flex gap-2 rounded-caja border border-peligro/40 bg-peligro/10 px-4 py-3 text-sm text-peligro">
-      <span aria-hidden="true">⚠️</span><span>${esc(error)}</span></div>` : ''}
+      <i class="fa-solid fa-triangle-exclamation pt-0.5" aria-hidden="true"></i><span>${esc(error)}</span></div>` : ''}
 
     <form method="post" action="/instalar" class="space-y-4" novalidate>
       <section class="caja">
@@ -432,7 +433,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
     return pagina('Cuenta creada', `
       <div class="mx-auto max-w-lg">
         <div class="mb-4 text-center">
-          <div class="text-4xl">✅</div>
+          <div class="text-4xl text-exito"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></div>
           <h1 class="mt-2 text-2xl font-semibold">Cuenta creada</h1>
           <p class="mt-1 text-sm text-tenue">Estos son tus datos. La dirección es lo que se pone en las apps.</p>
         </div>
@@ -472,7 +473,7 @@ export function alta({ abierto = true, error = '', creada = null, raiz = '', vol
                    pattern="[a-z0-9][a-z0-9._-]{1,31}" placeholder="herme" autocomplete="username">
             <p class="ayuda">El mismo nombre de siempre; no hace falta contraseña.</p>
           </div>
-          <button class="boton-principal w-full" id="boton-passkey">🔑 Crear cuenta con passkey</button>
+          <button class="boton-principal w-full" id="boton-passkey"><i class="fa-solid fa-key" aria-hidden="true"></i> Crear cuenta con passkey</button>
           <p id="aviso-alta-passkey" class="text-sm text-peligro"></p>
         </form>
         <script src="alta-passkey.js" defer></script>
@@ -509,7 +510,7 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', domin
   return pagina('Cuenta creada', `
     <div class="mx-auto max-w-lg">
       <div class="mb-4 text-center">
-        <div class="text-4xl">🔑</div>
+        <div class="text-4xl"><i class="fa-solid fa-key" aria-hidden="true"></i></div>
         <h1 class="mt-2 text-2xl font-semibold">Cuenta creada con passkey</h1>
         <p class="mt-1 text-sm text-tenue">Entras con tu huella o tu cara, sin contraseña.</p>
       </div>
@@ -527,8 +528,8 @@ export function altaConPasskey({ usuario = '', enlace = '', mostrado = '', domin
         <p class="etiqueta mt-4">Enlace de recuperación</p>
         <div class="dato mb-2 break-all text-xs" id="enlace-recuperacion">${esc(urlCompleta)}</div>
         <div class="mb-4 flex flex-wrap items-center gap-2">
-          <button type="button" id="copiar-recuperacion" class="boton-suave px-3 py-1 text-xs">📋 Copiar enlace</button>
-          <button type="button" id="compartir-recuperacion" class="boton-suave px-3 py-1 text-xs">📤 Compartir</button>
+          <button type="button" id="copiar-recuperacion" class="boton-suave px-3 py-1 text-xs"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar enlace</button>
+          <button type="button" id="compartir-recuperacion" class="boton-suave px-3 py-1 text-xs"><i class="fa-solid fa-share-nodes" aria-hidden="true"></i> Compartir</button>
           <span id="aviso-recuperacion" class="text-xs text-exito" role="status"></span>
         </div>
         ${volver ? `<a class="boton-principal mb-3 block w-full px-3 py-2 text-center text-sm" href="${esc(volver)}">
@@ -643,8 +644,8 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
             </p>
             <div class="barra mt-2 max-w-sm"><div class="barra-llena" :class="clase" :style="{ width: pct + '%' }"></div></div>
             <div class="mt-4 flex flex-wrap gap-3">
-              <a class="boton-suave text-xs" href="panel/grupos">👥 Compartidos</a>
-              <a class="boton-suave text-xs" href="panel/exportar">⬇️ Exportar toda la cuenta (JSON)</a>
+              <a class="boton-suave text-xs" href="panel/grupos"><i class="fa-solid fa-users" aria-hidden="true"></i> Compartidos</a>
+              <a class="boton-suave text-xs" href="panel/exportar"><i class="fa-solid fa-download" aria-hidden="true"></i> Exportar toda la cuenta (JSON)</a>
             </div>
 
             <details class="mt-3">
@@ -686,10 +687,10 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
                 <a class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/carpetas?espacio=' + encodeURIComponent(al.espacio)">Ver carpetas</a>
                 <a class="boton-suave px-3 py-1 text-xs"
-                   :href="'panel/exportar?espacio=' + encodeURIComponent(al.espacio)">⬇️ Exportar</a>
+                   :href="'panel/exportar?espacio=' + encodeURIComponent(al.espacio)"><i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
                 <button type="button" class="boton-suave px-3 py-1 text-xs"
                         @click="copiar(al.direccion, 'dir-' + al.espacio)">
-                  {{ copiado['dir-' + al.espacio] ? '✅ Copiada' : '📋 Copiar' }}</button>
+                  <i :class="copiado['dir-' + al.espacio] ? 'fa-solid fa-check' : 'fa-solid fa-copy'" aria-hidden="true"></i> {{ copiado['dir-' + al.espacio] ? 'Copiada' : 'Copiar' }}</button>
                 <form v-if="al.espacio" method="post" action="panel/espacio" class="m-0"
                       data-confirmar="Se borrará este almacén y todo lo que tenga dentro.">
                   <input type="hidden" name="accion" value="borrar">
@@ -712,10 +713,10 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
         <div class="mt-6 flex flex-wrap gap-2" role="tablist">
           <button type="button" role="tab"
                   :class="vista === 'carpeta' ? 'boton-principal text-xs' : 'boton-suave text-xs'"
-                  @click="vista = 'carpeta'">📁 Por carpeta</button>
+                  @click="vista = 'carpeta'"><i class="fa-solid fa-folder" aria-hidden="true"></i> Por carpeta</button>
           <button type="button" role="tab"
                   :class="vista === 'app' ? 'boton-principal text-xs' : 'boton-suave text-xs'"
-                  @click="vista = 'app'">📱 Por app</button>
+                  @click="vista = 'app'"><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Por app</button>
         </div>
 
         <p v-if="vista === 'carpeta'" class="mb-4 mt-4 text-sm text-tenue">Cada tarjeta es una <strong>carpeta</strong>:
@@ -740,7 +741,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
               </div>
               <a v-if="a.documentos" class="boton-suave text-xs"
                  :href="'panel/app/exportar?app=' + encodeURIComponent(a.carpetas[0].carpeta) + '&modulos=' + encodeURIComponent(a.carpetas.map((c) => c.carpeta).join(','))">
-                ⬇️ Descargar esta app</a>
+                <i class="fa-solid fa-download" aria-hidden="true"></i> Descargar esta app</a>
             </div>
 
             <h3 class="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-tenue">Carpetas a las que accede</h3>
@@ -759,7 +760,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
                 </div>
                 <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/app/exportar?app=' + encodeURIComponent(a.carpetas[0].carpeta) + '&modulos=' + encodeURIComponent(a.carpetas.map((c) => c.carpeta).join(',')) + '&espacio=' + encodeURIComponent(al.espacio)">
-                  ⬇️ Descargar</a>
+                  <i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</a>
               </li>
             </ul>
 
@@ -795,7 +796,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
               <h2 class="flex flex-wrap items-center gap-3 text-base font-semibold">
                 <span class="mono text-lg">{{ c.carpeta }}</span>
                 <span v-for="p in c.permisos" :key="p" class="pastilla mono">:{{ p }}</span>
-                <span v-if="c.apps.length > 1" class="pastilla pastilla-mal">⚠ compartida</span>
+                <span v-if="c.apps.length > 1" class="pastilla pastilla-mal"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> compartida</span>
               </h2>
               <p v-if="c.apps.length > 1" class="mt-2 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-xs text-peligro">
                 Esta carpeta la piden <strong>{{ c.apps.length }} apps</strong>
@@ -812,7 +813,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
             <div class="flex flex-wrap items-center gap-3">
               <a v-if="c.documentos" class="boton-suave px-3 py-1 text-xs"
                  :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta)">
-                ⬇️ Descargar carpeta</a>
+                <i class="fa-solid fa-download" aria-hidden="true"></i> Descargar carpeta</a>
               <form method="post" action="panel/carpeta/borrar" class="m-0"
                     :data-confirmar="'Se borrará la carpeta ' + c.carpeta + ', sus documentos y los permisos de las apps que la usan.'">
                 <input type="hidden" name="carpeta" :value="c.carpeta">
@@ -835,7 +836,7 @@ export function panelUsuario({ rol = 'usuario', raiz = '', usuario = '' } = {}) 
                   Ver datos / editar</a>
                 <a v-if="al.documentos" class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/app/exportar?app=' + encodeURIComponent(c.carpeta) + '&modulos=' + encodeURIComponent(c.carpeta) + '&espacio=' + encodeURIComponent(al.espacio)">
-                  ⬇️ Descargar este almacén</a>
+                  <i class="fa-solid fa-download" aria-hidden="true"></i> Descargar este almacén</a>
                 <form v-if="al.documentos" method="post" action="panel/carpeta/borrar" class="m-0"
                       :data-confirmar="'Se borrará la carpeta ' + c.carpeta + ' solo en el almacén ' + al.etiqueta + '. El resto de almacenes no se toca.'">
                   <input type="hidden" name="carpeta" :value="c.carpeta">
@@ -1009,7 +1010,7 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '' }
         no hay copia, no se puede descifrar nada.</p>
       ${aviso ? `<div class="mt-3 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(aviso)}</div>` : ''}
       <form method="post" action="admin/copias/crear" class="mt-4">
-        <button class="boton-principal">💾 Hacer copia ahora</button>
+        <button class="boton-principal"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Hacer copia ahora</button>
       </form>
       <h2 class="mt-6 text-lg font-semibold">Copias en el servidor</h2>
       ${copias.length ? `<ul class="mt-2 space-y-2">${copias.map((c) => `<li class="caja flex flex-wrap items-center justify-between gap-2">
@@ -1018,14 +1019,14 @@ export function copiasAdmin({ copias = [], aviso = '', raiz = '', usuario = '' }
           <div class="text-xs text-tenue">${esc(String(c.fecha).slice(0, 16).replace('T', ' '))} · ${kb(c.tamano)}</div>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <a class="boton-suave px-3 py-1 text-xs" href="admin/copias/descargar?f=${encodeURIComponent(c.nombre)}">⬇️ Descargar</a>
-          <button type="button" class="boton-suave px-3 py-1 text-xs text-peligro" data-restaurar="${esc(c.nombre)}">↩️ Restaurar</button>
+          <a class="boton-suave px-3 py-1 text-xs" href="admin/copias/descargar?f=${encodeURIComponent(c.nombre)}"><i class="fa-solid fa-download" aria-hidden="true"></i> Descargar</a>
+          <button type="button" class="boton-suave px-3 py-1 text-xs text-peligro" data-restaurar="${esc(c.nombre)}"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Restaurar</button>
         </div>
       </li>`).join('')}</ul>` : '<p class="caja mt-2 text-sm text-tenue">Todavía no hay copias.</p>'}
       <h2 class="mt-6 text-lg font-semibold">Restaurar desde un fichero</h2>
       <div class="caja mt-2 space-y-3">
         <input type="file" id="fichero-copia" accept=".json,application/json" class="block w-full text-sm">
-        <button type="button" id="restaurar-fichero" class="boton-suave">↩️ Subir y restaurar</button>
+        <button type="button" id="restaurar-fichero" class="boton-suave"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Subir y restaurar</button>
         <p class="text-xs text-tenue">Restaurar sustituye <strong>todo</strong> lo que hay ahora (cuentas, documentos,
           grupos, conexiones). Si la copia trae otra clave de cifrado, el servidor se reinicia solo.</p>
       </div>
@@ -1083,7 +1084,7 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
           <a class="boton-suave mt-2 inline-block px-3 py-1 text-xs" href="panel/registro">
             Registro de operaciones (todas las cuentas)</a>
           <a class="boton-suave ml-1 mt-2 inline-block px-3 py-1 text-xs" href="admin/copias">
-            💾 Copias de seguridad</a>
+            <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Copias de seguridad</a>
         </div>
 
         <div v-if="error" class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">
@@ -1109,7 +1110,7 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <a class="boton-suave px-3 py-1 text-xs"
-                   :href="'admin/exportar?usuario=' + encodeURIComponent(u.usuario)">⬇️ Exportar</a>
+                   :href="'admin/exportar?usuario=' + encodeURIComponent(u.usuario)"><i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
                 <a class="boton-suave px-3 py-1 text-xs"
                    :href="'panel/registro?direccion=' + encodeURIComponent(u.usuario)">Registro</a>
               <form method="post" action="admin/estado" class="m-0">
@@ -1209,8 +1210,8 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
               <div class="mt-1 flex flex-wrap items-center gap-2">
                 <span class="mono break-all text-xs text-tenue">{{ g.direccion }}</span>
                 <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                        @click="copiar(g.direccion)">📋 Copiar</button>
-                <span v-if="copiado === g.direccion" class="text-xs text-bien">✅ copiada</span>
+                        @click="copiar(g.direccion)"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
+                <span v-if="copiado === g.direccion" class="text-xs text-bien"><i class="fa-solid fa-check" aria-hidden="true"></i> copiada</span>
               </div>
               <p class="mt-1 text-xs text-tenue">creado por
                 <span class="mono">{{ g.creador }}</span> · {{ g.miembros.length }} miembros ·
@@ -1288,7 +1289,7 @@ export function panelAdmin({ error = '', raiz = '', usuario = '' } = {}) {
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <span class="mono break-all text-xs">{{ a.direccion }}</span>
                     <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                            @click="copiar(a.direccion)">📋 Copiar</button>
+                            @click="copiar(a.direccion)"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
                   </div>
                   <p class="mt-1 text-xs text-tenue">
                     {{ a.espacio || '(por defecto)' }} · {{ kb(a.usado) }} · {{ a.apps }} app(s)</p>
@@ -1529,7 +1530,7 @@ ${conSesion ? `<div class="rounded-lg border border-exito/40 bg-exito/10 px-3 py
         </form>
         ${SCRIPT_DISPOSITIVO}
         ${conSesion ? '' : `<div class="mt-4 border-t border-borde pt-4">
-          <button type="button" id="permiso-passkey" class="boton-suave w-full">🔑 Aprobar con passkey</button>
+          <button type="button" id="permiso-passkey" class="boton-suave w-full"><i class="fa-solid fa-key" aria-hidden="true"></i> Aprobar con passkey</button>
           <p id="aviso-permiso" class="mt-2 text-sm text-peligro"></p>
         </div>
         ${SCRIPT_PERMISO_PASSKEY}`}
@@ -1624,7 +1625,7 @@ export function datos({ usuario = '', espacio = '', docs = [], raiz = '', error 
       <a class="caja flex items-start justify-between gap-3 hover:border-acento" href="${enlace(a.app)}">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span aria-hidden="true">📦</span>
+            <i class="fa-solid fa-box" aria-hidden="true"></i>
             <strong class="mono truncate">${esc(a.app)}</strong>
           </div>
           <div class="mt-1 text-xs text-tenue">${a.n} documento${a.n === 1 ? '' : 's'} · ${kb(a.bytes)}
@@ -1652,7 +1653,7 @@ export function appDatos({ usuario = '', espacio = '', modulo = '', docs = [], r
     <div class="mb-4">
       <a class="text-sm text-acento hover:underline" href="${volver}">← Apps del almacén</a>
       <h1 class="mt-2 flex items-center gap-2 text-2xl font-semibold">
-        <span aria-hidden="true">📦</span><span class="mono">${esc(modulo)}</span></h1>
+        <i class="fa-solid fa-box" aria-hidden="true"></i><span class="mono">${esc(modulo)}</span></h1>
       <p class="mt-1 text-sm text-tenue">${esc(dir)} · ${docs.length} documento${docs.length === 1 ? '' : 's'} · ${kb(total)}</p>
     </div>
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
@@ -2051,7 +2052,7 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
           <label class="etiqueta" for="nombre-passkey">Nombre (para reconocerla)</label>
           <div class="flex flex-col gap-2 sm:flex-row sm:items-end">
             <input class="campo" id="nombre-passkey" placeholder="Mi móvil" maxlength="40">
-            <button type="button" id="anadir-passkey" class="boton-principal whitespace-nowrap">➕ Añadir passkey</button>
+            <button type="button" id="anadir-passkey" class="boton-principal whitespace-nowrap"><i class="fa-solid fa-plus" aria-hidden="true"></i> Añadir passkey</button>
           </div>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
         </div>
@@ -2159,7 +2160,7 @@ export function passkeys({ credenciales = [], raiz = '', aviso = '', error = '',
 /** Botón y script para entrar con passkey, que se insertan en la página de entrar. */
 export const BOTON_PASSKEY = `
         <div>
-          <button type="button" id="entrar-passkey" class="boton-principal w-full">🔑 Entrar con passkey</button>
+          <button type="button" id="entrar-passkey" class="boton-principal w-full"><i class="fa-solid fa-key" aria-hidden="true"></i> Entrar con passkey</button>
           <p id="aviso-passkey" class="mt-2 text-sm text-peligro"></p>
         </div>`;
 
@@ -2327,7 +2328,7 @@ export function misApps({ usuario = '', apps = [], raiz = '', grupo = '', rol = 
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
-              <span aria-hidden="true">📦</span>
+              <i class="fa-solid fa-box" aria-hidden="true"></i>
               <strong class="truncate">${esc(a.nombre)}</strong>
             </div>
             <div class="mono mt-0.5 truncate text-xs text-tenue">${esc(a.modulo)}/</div>
@@ -2358,7 +2359,7 @@ export function appDetalle({ usuario = '', app = {}, almacenes = [], raiz = '', 
     <div class="mb-4">
       <a class="text-sm text-acento hover:underline" href="panel/apps">← Tus apps</a>
       <h1 class="mt-2 flex items-center gap-2 text-2xl font-semibold">
-        <span aria-hidden="true">📦</span><span class="truncate">${esc(app.nombre || app.modulo)}</span></h1>
+        <i class="fa-solid fa-box" aria-hidden="true"></i><span class="truncate">${esc(app.nombre || app.modulo)}</span></h1>
       <p class="mt-1 text-sm text-tenue">${esc(usuario)} ·
         <span class="mono">${esc(app.modulo)}/</span> · ${app.documentos} documento${app.documentos === 1 ? '' : 's'} ·
         ${kb(app.bytes)}</p>
@@ -2558,13 +2559,13 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
       <ul class="divide-y divide-borde">
         ${segmentos.length ? `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline" href="${esc(padre)}">
-            <span aria-hidden="true">⬆️</span><span>Volver a la carpeta superior</span>
+            <i class="fa-solid fa-arrow-up" aria-hidden="true"></i><span>Volver a la carpeta superior</span>
             <span class="mono text-xs text-tenue">${esc(nombrePadre)}</span></a>
         </li>` : ''}
         ${subcarpetas.map((sub) => `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline"
              href="${esc(baseHijos)}/${encodeURIComponent(sub)}">
-            <span aria-hidden="true">📁</span><span class="mono break-all">${esc(sub)}</span>
+            <i class="fa-solid fa-folder" aria-hidden="true"></i><span class="mono break-all">${esc(sub)}</span>
           </a>
           <div class="flex flex-wrap items-center gap-2">
             ${direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
@@ -2672,7 +2673,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
           <div>
             <span class="mono text-sm">${esc(direccion)}</span>
             <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                    data-copiar="${esc(direccion)}">📋 Copiar</button>
+                    data-copiar="${esc(direccion)}"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
             ${espacio ? '' : '<span class="pastilla ml-1">de por defecto</span>'}
             ${mio ? '<span class="pastilla ml-1">lo creaste tú</span>' : ''}
             <div class="text-xs text-tenue">creado por ${esc(datos.creador)} ·
@@ -2735,11 +2736,11 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       <div class="mb-2 flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 class="flex items-center gap-2 font-semibold">
-            <span aria-hidden="true">👥</span><span class="mono">${esc(g.nombre)}</span></h2>
+            <i class="fa-solid fa-users" aria-hidden="true"></i><span class="mono">${esc(g.nombre)}</span></h2>
           <div class="mt-1 flex flex-wrap items-center gap-2">
             <span class="mono text-sm">${esc(g.nombre)}@${esc(g.dominio)}</span>
             <button type="button" class="boton-suave px-2 py-0.5 text-xs"
-                    data-copiar="${esc(g.nombre)}@${esc(g.dominio)}">📋 Copiar</button>
+                    data-copiar="${esc(g.nombre)}@${esc(g.dominio)}"><i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
           </div>
           <div class="text-xs text-tenue">creado por ${esc(g.creador)} · ${g.miembros.length} miembros ·
             todos leen todos sus almacenes</div>
@@ -2900,10 +2901,10 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
           var texto = boton.dataset.copiar || '';
           var antes = boton.textContent;
           copia(texto).then(function () {
-            boton.textContent = '✅ Copiada';
+            boton.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Copiada';
             setTimeout(function () { boton.textContent = antes; }, 1600);
           }).catch(function () {
-            boton.textContent = '⚠ Copia a mano';
+            boton.innerHTML = '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Copia a mano';
             prompt('Copia la dirección', texto);
             setTimeout(function () { boton.textContent = antes; }, 1600);
           });
@@ -3182,7 +3183,7 @@ export function correoAdmin({ config = null, usuario = '', raiz = '', dominio = 
           </p>
         </div>
         <form method="post" action="/admin/correo/recoger" class="m-0">
-          <button class="boton-suave">✉️ Recoger ahora</button>
+          <button class="boton-suave"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Recoger ahora</button>
         </form>
       </div>
       ${r ? `<div class="mt-4 rounded-lg border border-borde bg-superficie-2 px-3 py-2 text-sm">
@@ -3243,7 +3244,7 @@ export function buzon({ usuario = '', dominio = '', correos = [], cuota = 0, usa
             <div class="${c.leido ? 'mt-0.5 text-sm' : 'mt-0.5 text-sm font-semibold'}">${esc(c.asunto || '(sin asunto)')}</div>
           </a>
           <div class="shrink-0 text-right text-xs text-tenue">
-            ${esc(fechaDeCorreo(c.fecha))}<br>${kb(c.tamano)}${c.adjuntos ? ` · 📎 ${c.adjuntos}` : ''}
+            ${esc(fechaDeCorreo(c.fecha))}<br>${kb(c.tamano)}${c.adjuntos ? ` · <i class="fa-solid fa-paperclip" aria-hidden="true"></i> ${c.adjuntos}` : ''}
           </div>
         </div>
         <div class="flex justify-end border-t border-borde px-4 py-2">
@@ -3286,7 +3287,7 @@ export function buzonCorreo({ usuario = '', correo = {}, raiz = '', rol = 'usuar
       <ul class="space-y-2">
         ${adjuntos.map((a, i) => `<li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-borde px-3 py-2">
           <div class="min-w-0">
-            <div class="break-all text-sm">📎 ${esc(a.nombre)}</div>
+            <div class="break-all text-sm"><i class="fa-solid fa-paperclip" aria-hidden="true"></i> ${esc(a.nombre)}</div>
             <div class="mt-0.5 text-xs text-tenue">${esc(a.tipo)} · ${kb(a.tamano)}</div>
           </div>
           <a class="boton-suave px-3 py-1 text-xs" href="panel/buzon/adjunto/${encodeURIComponent(c.id)}/${i}">Descargar</a>
@@ -3430,7 +3431,7 @@ export function fichaApp({
               <input type="hidden" name="miembro" value="${esc(m)}">
               <input type="hidden" name="si" value="${tiene ? '0' : '1'}">
               <button class="pastilla ${tiene ? 'pastilla-bien' : ''} mono"
-                      title="${tiene ? 'Quitar escritura' : 'Dar escritura'}">${esc(m)} ${tiene ? '✓ quitar' : '+ dar escribir'}</button>
+                      title="${tiene ? 'Quitar escritura' : 'Dar escritura'}">${esc(m)} ${tiene ? '<i class="fa-solid fa-check" aria-hidden="true"></i> quitar' : '<i class="fa-solid fa-plus" aria-hidden="true"></i> dar escribir'}</button>
             </form>`;
           }).join('')}
         </div>` : ''}
@@ -3526,13 +3527,13 @@ export function fichaApp({
     <section class="caja">
       <h2 class="text-base font-semibold">Secciones</h2>
       <div class="mt-3 grid gap-3 sm:grid-cols-2">
-        <a class="caja p-3! hover:border-acento" href="${base}/almacenes"><strong>🗄️ Almacenes</strong>
+        <a class="caja p-3! hover:border-acento" href="${base}/almacenes"><strong><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Almacenes</strong>
           <p class="mt-1 text-xs text-tenue">Crear almacenes app+nombre@ y repartir la escritura.</p></a>
-        <a class="caja p-3! hover:border-acento" href="${base}/miembros"><strong>👥 Miembros</strong>
+        <a class="caja p-3! hover:border-acento" href="${base}/miembros"><strong><i class="fa-solid fa-users" aria-hidden="true"></i> Miembros</strong>
           <p class="mt-1 text-xs text-tenue">Cuentas que pueden leer y usar la app.</p></a>
-        <a class="caja p-3! hover:border-acento" href="${base}/conectadas"><strong>📱 Apps conectadas</strong>
+        <a class="caja p-3! hover:border-acento" href="${base}/conectadas"><strong><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Apps conectadas</strong>
           <p class="mt-1 text-xs text-tenue">Conexiones autorizadas y desconectar.</p></a>
-        <a class="caja p-3! hover:border-acento" href="datos/grupo/${cod}"><strong>🗂️ Datos</strong>
+        <a class="caja p-3! hover:border-acento" href="datos/grupo/${cod}"><strong><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Datos</strong>
           <p class="mt-1 text-xs text-tenue">Explorar y editar los documentos de sus almacenes.</p></a>
       </div>
     </section>

@@ -85,8 +85,8 @@ test('alta passkey: el enlace de recuperación permite poner contraseña', async
   /* Pero el enlace que se enseña para copiar/guardar es el completo, con dominio */
   assert.match(html, /id="enlace-recuperacion">http:\/\/127\.0\.0\.1:\d+\/recuperar\?t=enlace-de-prueba</,
     'el enlace mostrado es la URL entera');
-  assert.match(html, /id="copiar-recuperacion"[^>]*>📋 Copiar enlace</);
-  assert.match(html, /id="compartir-recuperacion"[^>]*>📤 Compartir</);
+  assert.match(html, /id="copiar-recuperacion"[^>]*><i class="fa-solid fa-copy"[^>]*><\/i> Copiar enlace</);
+  assert.match(html, /id="compartir-recuperacion"[^>]*><i class="fa-solid fa-share-nodes"[^>]*><\/i> Compartir</);
   assert.match(html, /navigator\.share/, 'comparte con la hoja del sistema si la hay');
   assert.match(html, /sinclave@datos\.test/, 'el dominio de la dirección es el del servidor');
   assert.doesNotMatch(html, /remotemongo\.eines\.net/, 'nada de dominios fijos');
@@ -120,7 +120,7 @@ test('alta y entrar: la passkey va primero y destacada', async () => {
   assert.ok(alta.indexOf('Crear cuenta con passkey') < alta.indexOf('Crear cuenta con contraseña'),
     'la tarjeta de passkey va arriba');
   assert.ok(alta.indexOf('id="form-passkey"') < alta.indexOf('action="alta"'));
-  assert.match(alta, /id="boton-passkey">🔑 Crear cuenta con passkey</);
+  assert.match(alta, /id="boton-passkey"><i class="fa-solid fa-key"[^>]*><\/i> Crear cuenta con passkey</);
 
   const entrar = await (await fetch(`${base}/entrar`)).text();
   assert.ok(entrar.indexOf('Entrar con passkey') < entrar.indexOf('name="usuario"'),

@@ -35,7 +35,7 @@ test('sidebar: el panel privado lo lleva con todas las entradas y Perfil activo'
     'Administrador del servidor']) {
     assert.ok(html.includes(texto), `falta «${texto}» en el menú`);
   }
-  assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,120}Perfil/);
+  assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,320}Perfil/);
   assert.match(html, /href="datos\/usuario\/herme"/);
   assert.match(html, /href="panel\/buzon"/, 'Buzón ya es un enlace');
   assert.match(html, /href="panel\/misapps"/, 'Mis Apps ya es un enlace');
@@ -47,10 +47,10 @@ test('sidebar: cada sección marca su entrada y los grupos y ajustes lo comparte
   const { base, cookie, cerrar } = await arrancar();
   const grupos = await (await fetch(`${base}/panel/grupos`, { headers: { cookie } })).text();
   assert.match(grupos, /id="menu-lateral"/);
-  assert.match(grupos, /aria-current="page"[^>]*>[\s\S]{0,120}Grupos/);
+  assert.match(grupos, /aria-current="page"[^>]*>[\s\S]{0,320}Grupos/);
   const ajustes = await (await fetch(`${base}/panel/passkeys`, { headers: { cookie } })).text();
   assert.match(ajustes, /id="menu-lateral"/);
-  assert.match(ajustes, /aria-current="page"[^>]*>[\s\S]{0,120}Ajustes/);
+  assert.match(ajustes, /aria-current="page"[^>]*>[\s\S]{0,320}Ajustes/);
   await cerrar();
 });
 
@@ -61,9 +61,9 @@ test('sidebar: la administración cambia el menú a las opciones del servidor', 
   for (const texto of ['Cuentas y cuotas', 'Copias de seguridad', 'Registro de operaciones', 'Correo entrante']) {
     assert.ok(html.includes(texto), `falta «${texto}» en el menú de administración`);
   }
-  assert.doesNotMatch(html, /aria-current="page"[^>]*>[\s\S]{0,120}Mis Apps/);
+  assert.doesNotMatch(html, /aria-current="page"[^>]*>[\s\S]{0,320}Mis Apps/);
   const copias = await (await fetch(`${base}/admin/copias`, { headers: { cookie } })).text();
-  assert.match(copias, /aria-current="page"[^>]*>[\s\S]{0,120}Copias de seguridad/);
+  assert.match(copias, /aria-current="page"[^>]*>[\s\S]{0,320}Copias de seguridad/);
   await cerrar();
 });
 
@@ -81,5 +81,23 @@ test('sidebar: entrar y las vistas públicas se quedan sin menú lateral', async
   const { base, cerrar } = await arrancar();
   const entrar = await (await fetch(`${base}/entrar`)).text();
   assert.ok(!entrar.includes('menu-lateral'));
+  await cerrar();
+});
+
+test('iconos: Font Awesome se sirve desde el propio servidor, sin emojis en la interfaz', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const css = await fetch(`${base}/fontawesome/css/all.min.css`);
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('content-type') || '', /text\/css/);
+  const fuente = await fetch(`${base}/fontawesome/webfonts/fa-solid-900.woff2`);
+  assert.equal(fuente.status, 200);
+  assert.match(fuente.headers.get('content-type') || '', /font\/woff2/);
+  assert.equal((await fetch(`${base}/fontawesome/webfonts/fa-v4compatibility.woff2`)).status, 404);
+
+  const html = await (await fetch(`${base}/panel`, { headers: { cookie } })).text();
+  assert.match(html, /<link rel="stylesheet" href="fontawesome\/css\/all\.min\.css">/);
+  assert.match(html, /<i class="fa-solid fa-user[^"]*" aria-hidden="true"><\/i>/);
+  assert.match(html, /<i class="fa-solid fa-envelope[^"]*" aria-hidden="true"><\/i>/);
+  assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/u.test(html), 'no quedan emojis en el panel');
   await cerrar();
 });

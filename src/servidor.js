@@ -679,7 +679,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
     try {
       /* ------------------------------------------------------------- estático */
       // Solo lo que la web necesita: hoja de Tailwind, Vue de reserva y tipografías.
-      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js)$/.test(camino)) {
+      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js|fontawesome\/css\/all\.min\.css|fontawesome\/webfonts\/fa-(solid-900|regular-400|brands-400)\.woff2)$/.test(camino)) {
         const { readFileSync } = await import('node:fs');
         const tipo = camino.endsWith('.css') ? 'text/css'
           : camino.endsWith('.woff2') ? 'font/woff2'

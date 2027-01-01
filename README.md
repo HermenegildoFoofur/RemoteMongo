@@ -517,7 +517,8 @@ acciones (desconectar app, activar cuenta, cuota) siguen siendo formularios POST
 funcionan aunque el navegador no ejecute JavaScript.
 
 El estilo es **Tailwind CSS 4** con una paleta de variables CSS y tema **claro/oscuro** que se
-recuerda en el navegador. El CSS se entrega **ya compilado** (`web/tailwind.css`): el servidor no
+recuerda en el navegador. Los iconos son **Font Awesome Free 6.7.2** servido desde el propio
+servidor (`web/fontawesome/`, con su licencia; nada de CDN) y no se usan emojis en la interfaz. El CSS se entrega **ya compilado** (`web/tailwind.css`): el servidor no
 compila nada. Para regenerarlo tras cambiar las plantillas:
 
 ```bash

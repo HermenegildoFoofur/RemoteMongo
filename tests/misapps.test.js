@@ -42,7 +42,7 @@ test('mis apps: crear una app, verla en el listado y en el menú lateral', async
   const lista0 = await (await fetch(`${base}/panel/misapps`, { headers: { cookie: cookieHerm } })).text();
   assert.match(lista0, /id="menu-lateral"/);
   assert.match(lista0, /href="panel\/misapps"/);
-  assert.match(lista0, /aria-current="page"[^>]*>[\s\S]{0,120}Mis Apps/);
+  assert.match(lista0, /aria-current="page"[^>]*>[\s\S]{0,320}Mis Apps/);
   assert.match(lista0, /Todavía no tienes ninguna app/);
 
   const r = await post('/panel/misapps/crear', cookieHerm, { nombre: 'recetas' });
@@ -94,10 +94,10 @@ test('mis apps: la configuración de la app tiene su propio menú lateral y secc
   for (const texto of ['Resumen', 'Almacenes', 'Miembros', 'Apps conectadas', 'Datos', 'Registro', '← Mis Apps']) {
     assert.ok(resumen.includes(texto), `falta «${texto}» en el menú de la app`);
   }
-  assert.match(resumen, /aria-current="page"[^>]*>[\s\S]{0,120}Resumen/);
+  assert.match(resumen, /aria-current="page"[^>]*>[\s\S]{0,320}Resumen/);
   for (const [ruta, activo] of [['/almacenes', 'Almacenes'], ['/miembros', 'Miembros'], ['/conectadas', 'Apps conectadas']]) {
     const html = await (await fetch(`${base}/panel/misapps/recetas${ruta}`, { headers: { cookie: cookieHerm } })).text();
-    assert.match(html, new RegExp(`aria-current="page"[^>]*>[\\s\\S]{0,120}${activo}`));
+    assert.match(html, new RegExp(`aria-current="page"[^>]*>[\\s\\S]{0,320}${activo}`));
   }
   await cerrar();
 });
@@ -177,7 +177,7 @@ test('mis apps: una app se usa como dirección remoteStorage (token sobre app@do
   /* el explorador de la app lleva su menú lateral */
   const datos = await (await fetch(`${base}/datos/grupo/recetas`, { headers: { cookie: cookieHerm } })).text();
   assert.match(datos, /aria-label="Menú de la app"/);
-  assert.match(datos, /aria-current="page"[^>]*>[\s\S]{0,120}Datos/);
+  assert.match(datos, /aria-current="page"[^>]*>[\s\S]{0,320}Datos/);
   await cerrar();
 });
 

@@ -149,7 +149,7 @@ test('buzón: recoger entrega al destinatario que existe, descarta desconocidos 
 
   const html = await (await fetch(`${base}/panel/buzon`, { headers: { cookie: cookieAna } })).text();
   assert.match(html, /id="menu-lateral"/);
-  assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,120}Buzón/);
+  assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,320}Buzón/);
   assert.match(html, /Tu código de recuperación/);
   assert.match(html, /ana@datos\.test/);
   assert.ok(!html.includes('Para nadie'));
