@@ -53,6 +53,10 @@ test('borrar carpeta: botón en cada subcarpeta, borra su contenido y vuelve al 
   assert.equal(await almacen.leer('herme', 'playgamic/claves/a.json'), null);
   assert.equal(await almacen.leer('herme', 'playgamic/claves/sub/b.json'), null, 'también lo anidado');
   assert.ok(await almacen.leer('herme', 'playgamic/nota.txt'), 'lo de fuera sigue');
+  // la carpeta ya no aparece en la vista ni en el listado
+  const despues = await (await fetch(`${base}/datos/usuario/herme/carpeta/playgamic`, { headers: { cookie: herme } })).text();
+  assert.doesNotMatch(despues, />claves</, 'la carpeta borrada no se ve');
+  assert.equal(Object.hasOwn((await almacen.listar('herme', 'playgamic')).carpetas, 'claves'), false);
   const ops = await almacen.operacionesDe('herme');
   assert.ok(ops.some((o) => o.accion === 'borrar carpeta' && o.ruta === 'playgamic/claves/'), 'queda en el registro');
 
@@ -75,5 +79,7 @@ test('borrar carpeta: botón en cada subcarpeta, borra su contenido y vuelve al 
   assert.equal(r2.headers.get('location'), '/datos/grupo/familia?aviso=borrada');
   assert.equal(await almacen.leer('familia', 'cuadra/jugadores/j1.json'), null);
   assert.equal(await almacen.leer('familia', 'cuadra/a.txt'), null);
+  const raizGrupo = await (await fetch(`${base}/datos/grupo/familia`, { headers: { cookie: herme } })).text();
+  assert.doesNotMatch(raizGrupo, />cuadra</, 'la carpeta del grupo tampoco se ve');
   await new Promise((x) => srv.close(x));
 });

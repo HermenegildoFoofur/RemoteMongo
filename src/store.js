@@ -343,6 +343,14 @@ export class AlmacenMongo {
     return docs.map((d) => ({ path: d.path, tipo: d.tipo, tamano: d.tamano || 0, fecha: d.fecha, etag: d.etag }));
   }
 
+  /** Borra una carpeta entera: sus documentos y sus marcadores (incluida ella misma). */
+  async borrarCarpeta(direccion, carpeta) {
+    const prefijo = `${String(carpeta || '').replace(/^\/+|\/+$/g, '')}/`;
+    if (prefijo === '/') return 0;
+    const r = await this.docs.deleteMany({ ...this.filtro(direccion), path: { $regex: `^${escaparRegex(prefijo)}` } });
+    return r.deletedCount || 0;
+  }
+
   async resumenMetadatos(direccion) {
     const dir = String(direccion).toLowerCase();
     const [tokens, uso] = await Promise.all([
@@ -961,6 +969,18 @@ export class AlmacenMemoria {
     return [...this.docs.values()]
       .filter((d) => d.usuario === cuenta && d.espacio === espacio && !d.carpeta)
       .map((d) => ({ path: d.path, tipo: d.tipo, tamano: d.tamano || 0, fecha: d.fecha, etag: d.etag }));
+  }
+
+  async borrarCarpeta(direccion, carpeta) {
+    const { cuenta, espacio } = trocear(direccion);
+    const prefijo = `${String(carpeta || '').replace(/^\/+|\/+$/g, '')}/`;
+    if (prefijo === '/') return 0;
+    let n = 0;
+    for (const [k, d] of [...this.docs.entries()]) {
+      if (d.usuario !== cuenta || d.espacio !== espacio) continue;
+      if (String(d.path).startsWith(prefijo)) { this.docs.delete(k); n += 1; }
+    }
+    return n;
   }
 
   async resumenMetadatos(direccion) {

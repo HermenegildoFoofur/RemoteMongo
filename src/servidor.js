@@ -2432,8 +2432,8 @@ if (camino === '/panel/app') {
         if (d.error === 'espacio') return json(res, 404, { error: 'no existe ese almacén' });
         const carpeta = String(datos.carpeta || '').trim().replace(/^\/+|\/+$/g, '');
         if (!carpeta || /(^|\/)\.\.(\/|$)/.test(carpeta)) return json(res, 400, { error: 'ruta no válida' });
-        const dentro = (await almacen.listadoDe(d.dir)).filter((x) => String(x.path).startsWith(`${carpeta}/`));
-        for (const x of dentro) await almacen.borrar(d.dir, x.path);
+        /* Documentos y marcadores de carpeta (incluida la propia carpeta): si no, queda vacía y visible */
+        await almacen.borrarCarpeta(d.dir, carpeta);
         await almacen.anotar({
           direccion: d.dir, quien: d.cuenta.usuario, app: 'panel', accion: 'borrar carpeta', ruta: `${carpeta}/`,
         });
