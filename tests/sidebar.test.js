@@ -184,3 +184,10 @@ test('css: tailwind.css trae las clases responsive del menú (si no, el sidebar 
     assert.ok(css.includes(clase), `falta ${clase} en web/tailwind.css: hay que recompilarlo`);
   }
 });
+
+test('css: en una rejilla las cajas no llevan margen extra (tarjetas de Secciones alineadas)', () => {
+  const estilos = readFileSync(new URL('../web/estilos.css', import.meta.url), 'utf8');
+  assert.match(estilos, /\.grid\s*>\s*\.caja\s*\+\s*\.caja\s*\{\s*margin-top:\s*0;/);
+  const css = readFileSync(new URL('../web/tailwind.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('.grid>.caja+.caja{margin-top:0}'), 'tailwind.css tiene que llevar la regla');
+});

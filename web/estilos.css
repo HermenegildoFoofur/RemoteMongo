@@ -158,5 +158,9 @@ section.caja + section.caja,
 article.caja + article.caja,
 details.caja + details.caja { margin-top: 1.15rem; }
 
+/* Dentro de una rejilla las tarjetas se separan con el gap, no con margen:
+   si no, las de la derecha se caen hacia abajo respecto a las de la izquierda. */
+.grid > .caja + .caja { margin-top: 0; }
+
 .pila > * + * { margin-top: 0.6rem; }
 .pila-ancha > * + * { margin-top: 1rem; }
