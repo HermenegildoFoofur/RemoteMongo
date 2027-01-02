@@ -365,18 +365,21 @@ separar sus datos de la cuenta.
 
 - **Crear una app**: nombre en minúsculas, números, punto, guion o guion bajo; **único** entre
   cuentas, grupos y apps. La cuenta que la crea es su **dueña**.
-- **Almacenes**: raíz `app@dominio` y extra `app+nombre@dominio` (como en un grupo). Cualquier
-  miembro crea almacenes salvo que el dueño lo restrinja; la escritura se da almacén por almacén
-  por quien lo creó (o el dueño).
-- **Miembros**: el dueño añade o quita cuentas; ser miembro da lectura de todos los almacenes de
-  la app.
+- **Almacenes**: raíz `app@dominio` y extra `app+nombre@dominio`. Solo la cuenta dueña de la app
+  crea almacenes. **Las apps no tienen miembros**: los permisos van por almacén, como en los
+  almacenes de un grupo: un permiso por defecto para cualquier cuenta de este servidor
+  (`Solo cuentas con permiso` / `Cualquier cuenta: solo leer` / `Cualquier cuenta: leer y
+  escribir`) y permisos por cuenta (`lectura` o `escritura`) que reparten el creador del almacén
+  o el dueño de la app; ambos siempre pueden escribir. Al añadir un permiso por cuenta la cuenta
+  ya puede entrar y usar ese almacén aunque no haya autorizado antes la app.
 - **Usarla desde una aplicación**: se conecta al servidor con la dirección `app@dominio` (o
   `app+nombre@dominio`) igual que un grupo; las conexiones autorizadas se ven y desconectan en
-  la pestaña **Apps conectadas** de la app (cualquier miembro puede desconectar).
+  la pestaña **Apps conectadas** de la app (cualquier cuenta con permiso en algún almacén puede
+  desconectar).
 - **Configuración con su propio menú lateral**: al entrar en una app (`/panel/misapps/<app>`) el
-  sidebar cambia a **Resumen, Almacenes, Miembros, Apps conectadas, Datos y Registro**, con un
-  enlace de vuelta a Mis Apps. Los datos se exploran en `/datos/grupo/<app>/…` y el registro en
-  `/panel/registro?grupo=<app>`.
+  sidebar cambia a **Resumen, Almacenes, Apps conectadas, Datos y Registro**, con un enlace de
+  vuelta a Mis Apps; el registro (`/panel/registro?grupo=<app>`) mantiene ese menú de la app.
+  Los datos se exploran en `/datos/grupo/<app>/…`.
 - **Exportar e importar**: cada almacén de la app tiene sus botones Exportar e Importar en la
   pestaña **Almacenes**; quien solo lee puede exportar, pero importar exige escritura en ese
   almacén (el creador del almacén o quien esté en su lista de escritura).

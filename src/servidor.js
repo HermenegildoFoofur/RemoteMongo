@@ -248,10 +248,16 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
   /** Almacén de un grupo al que pertenezco: devuelve su dirección y mi permiso. */
   async function almacenDeGrupo(cuenta, grupo, espacio) {
     if (!grupo) return null;
-    if (!(await almacen.esMiembro(grupo, cuenta.usuario))) return null;
     const esp = String(espacio || '').toLowerCase();
     const grupoDoc = await almacen.grupo(grupo);
     if (!grupoDoc || !(grupoDoc.almacenes || {})[esp]) return null;
+    if (grupoDoc.tipo === 'app') {
+      /* En las apps no hay miembros: manda el permiso del almacén. */
+      const permisoApp = await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario);
+      if (!permisoApp) return null;
+      return { dir: esp ? `${grupo}+${esp}` : grupo, permiso: permisoApp, nombre: grupo };
+    }
+    if (!(await almacen.esMiembro(grupo, cuenta.usuario))) return null;
     const dir = esp ? `${grupo}+${esp}` : grupo;
     const permiso = await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario);
     return { dir, permiso, nombre: grupo };
@@ -1765,7 +1771,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           return json(res, 400, { error: 'app o almacén no válido' });
         }
         const app = await almacen.app(nombreA);
-        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+        if (!app || !(await accesoApp(almacen, app, cuenta.usuario))) {
           return json(res, 403, { error: 'no tienes acceso a esa app' });
         }
         if (!Object.prototype.hasOwnProperty.call(app.almacenes || {}, espacio)) {
@@ -1895,10 +1901,10 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           partes = camino.slice('/panel/misapps/'.length).split('/').filter(Boolean).map(decodeURIComponent);
         } catch { partes = []; }
         const nombre = String(partes[0] || '').toLowerCase();
-        const seccion = ['almacenes', 'miembros', 'conectadas'].includes(partes[1]) ? partes[1] : 'resumen';
+        const seccion = ['almacenes', 'conectadas'].includes(partes[1]) ? partes[1] : 'resumen';
         if (!nombre) return redirigir(res, ruta('/panel/misapps'));
         const app = await almacen.app(nombre);
-        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+        if (!app || !(await accesoApp(almacen, app, cuenta.usuario))) {
           return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
         }
         if (partes.length > 2) {
@@ -1911,6 +1917,8 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           almacenes.push({
             espacio, direccion: `${dir}@${ajustes.dominio}`, creador: app.almacenes[espacio].creador,
             escritura: app.almacenes[espacio].escritura || [],
+            lectura: app.almacenes[espacio].lectura || [],
+            abierto: app.almacenes[espacio].abierto || 'nadie',
             documentos: docs.length, bytes: docs.reduce((t, d) => t + (Number(d.tamano) || 0), 0),
           });
         }
@@ -2003,22 +2011,6 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return redirigir(res, ruta(`${base}?aviso=borrado_almacen`));
       }
 
-      if (camino === '/panel/misapps/miembro' && req.method === 'POST') {
-        const cuenta = await sesionDe(req);
-        if (!cuenta) return redirigir(res, ruta('/entrar'));
-        const datos = form(await leerCuerpo(req));
-        const app = await almacen.app(datos.app);
-        if (!app) return redirigir(res, ruta('/panel/misapps'));
-        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/miembros`;
-        if (app.creador !== cuenta.usuario) return redirigir(res, ruta(`${base}?aviso=permiso`));
-        const miembro = String(datos.miembro || '').trim().toLowerCase();
-        if (!miembro || miembro === app.creador || !(await almacen.usuario(miembro))) {
-          return redirigir(res, ruta(`${base}?aviso=miembro_malo`));
-        }
-        await almacen.ponerMiembro(app.nombre, miembro, String(datos.accion || '') !== 'quitar');
-        return redirigir(res, ruta(`${base}?aviso=miembro`));
-      }
-
       if (camino === '/panel/misapps/escritura' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -2032,11 +2024,51 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           return redirigir(res, ruta(`${base}?aviso=permiso`));
         }
         const miembro = String(datos.miembro || '').trim().toLowerCase();
-        if (!miembro || !(app.miembros || []).includes(miembro) || miembro === almacenDatos.creador) {
+        if (!miembro || miembro === app.creador || miembro === almacenDatos.creador || !(await almacen.usuario(miembro))) {
           return redirigir(res, ruta(`${base}?aviso=miembro_malo`));
         }
         await almacen.darEscritura(app.nombre, espacio, miembro, String(datos.si || '') === '1');
         return redirigir(res, ruta(`${base}?aviso=escritura`));
+      }
+
+      if (camino === '/panel/misapps/abierto' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        const espacio = String(datos.espacio || '').toLowerCase();
+        const almacenDatos = (app.almacenes || {})[espacio];
+        if (!almacenDatos) return redirigir(res, ruta(`${base}?aviso=permiso`));
+        if (almacenDatos.creador !== cuenta.usuario && app.creador !== cuenta.usuario) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        const ok = await almacen.setApertura(app.nombre, espacio, String(datos.abierto || 'nadie'));
+        return redirigir(res, ruta(`${base}?aviso=${ok ? 'abierto' : 'permiso'}`));
+      }
+
+      if (camino === '/panel/misapps/permiso' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        const espacio = String(datos.espacio || '').toLowerCase();
+        const almacenDatos = (app.almacenes || {})[espacio];
+        if (!almacenDatos || (almacenDatos.creador !== cuenta.usuario && app.creador !== cuenta.usuario)) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        const usuario = String(datos.usuario || '').trim().toLowerCase();
+        if (!usuario || usuario === app.creador || usuario === almacenDatos.creador || !(await almacen.usuario(usuario))) {
+          return redirigir(res, ruta(`${base}?aviso=miembro_malo`));
+        }
+        const nivel = String(datos.nivel || '');
+        if (!['r', 'rw', ''].includes(nivel)) return redirigir(res, ruta(`${base}?aviso=permiso`));
+        await almacen.darEscritura(app.nombre, espacio, usuario, nivel === 'rw');
+        await almacen.darLectura(app.nombre, espacio, usuario, nivel === 'r');
+        return redirigir(res, ruta(`${base}?aviso=permisos`));
       }
 
       if (camino === '/panel/misapps/revocar' && req.method === 'POST') {
@@ -2044,7 +2076,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const datos = form(await leerCuerpo(req));
         const app = await almacen.app(datos.app);
-        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+        if (!app || !(await accesoApp(almacen, app, cuenta.usuario))) {
           return respuesta(res, 403, avisoPagina({ raiz: raizPeticion, titulo: 'No tienes acceso',
             texto: 'Esa app no es tuya.', enlace: '/panel/misapps', boton: 'Mis Apps' }));
         }
@@ -2170,6 +2202,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         let base = {};
         let conAlmacen = false;
         let todas = [];
+        let appPropia = '';
 
         if (pedidoGrupo) {
           /* Por grupo o app: lo de todos sus almacenes, para el creador, un miembro de la app o administración. */
@@ -2178,8 +2211,11 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           const volverReg = esApp ? `/panel/misapps/${encodeURIComponent(g.nombre)}` : '/panel/grupos';
           if (!g) return redirigir(res, ruta('/panel/grupos'));
           const permitidoReg = g.creador === cuenta.usuario || cuenta.rol === 'admin'
-            || (esApp && (g.miembros || []).includes(cuenta.usuario));
+            || (esApp && (await accesoApp(almacen, g, cuenta.usuario)));
           if (!permitidoReg) return redirigir(res, ruta(volverReg));
+          if (esApp && (g.creador === cuenta.usuario || (await accesoApp(almacen, g, cuenta.usuario)))) {
+            appPropia = g.nombre;
+          }
           for (const espacio of Object.keys(g.almacenes || {})) {
             const dir = espacio ? `${g.nombre}+${espacio}` : g.nombre;
             const suyas = await almacen.operacionesDe(dir, 300);
@@ -2200,7 +2236,12 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
               const g = await almacen.grupo(nombre);
               const alm = g && (g.almacenes || {})[espacio];
               permitido = Boolean(g && (g.creador === cuenta.usuario || (alm && alm.creador === cuenta.usuario)
-                || cuenta.rol === 'admin'));
+                || cuenta.rol === 'admin'
+                || (g.tipo === 'app' && (await accesoApp(almacen, g, cuenta.usuario)))));
+              if (permitido && g && g.tipo === 'app'
+                && (g.creador === cuenta.usuario || (await accesoApp(almacen, g, cuenta.usuario)))) {
+                appPropia = g.nombre;
+              }
             }
           }
           if (!permitido) return redirigir(res, ruta('/panel/grupos'));
@@ -2243,7 +2284,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return respuesta(res, 200, registro({
           usuario: cuenta.usuario, raiz: raizPeticion, direccion: direccion || pedidoGrupo || '', rol: cuenta.rol || 'usuario',
           nombre: nombreMostrar, ops: ops.slice(0, 100), conAlmacen, limite: 100,
-          filtros, opciones, base,
+          filtros, opciones, base, appPropia,
         }));
       }
 
@@ -3304,13 +3345,31 @@ async function documentosParaCopia(almacen, dir) {
 }
 
 /** La copia completa de una cuenta: sus almacenes y los de grupo a los que tiene acceso. */
-/** Permiso de una cuenta en un almacén de una app propia: la app es como un grupo. */
+/** Permiso de una cuenta en un almacén de una app propia: sin miembros de app, el permiso
+ *  va por almacén (dueño de la app y creador del almacén siempre escriben; luego escritura,
+ *  lectura y la apertura por defecto para cualquier cuenta del servidor). */
 function permisoEnAlmacenApp(app, espacio, usuario) {
-  if (!app || !(app.miembros || []).includes(usuario)) return null;
+  if (!app) return null;
   const al = (app.almacenes || {})[String(espacio || '').toLowerCase()];
   if (!al) return null;
-  if (al.creador === usuario || (al.escritura || []).includes(usuario)) return 'rw';
-  return 'r';
+  const usu = String(usuario || '').toLowerCase();
+  if (!usu) return null;
+  if (app.creador === usu || al.creador === usu) return 'rw';
+  if ((al.escritura || []).includes(usu)) return 'rw';
+  if ((al.lectura || []).includes(usu)) return 'r';
+  if (al.abierto === 'escritura') return 'rw';
+  if (al.abierto === 'lectura') return 'r';
+  return null;
+}
+
+/** ¿Puede esta cuenta ver o usar una app? Su dueño o quien tenga permiso en algún almacén. */
+async function accesoApp(almacen, app, usuario) {
+  if (!app) return false;
+  if (app.creador === usuario) return true;
+  for (const e of Object.keys(app.almacenes || {})) {
+    if (await almacen.permisoEnAlmacen(app.nombre, e, usuario)) return true;
+  }
+  return false;
 }
 
 /** Exporta un solo almacén (de grupo o de app propia) como copia de RemoteMongo. */

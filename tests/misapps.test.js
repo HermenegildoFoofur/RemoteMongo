@@ -91,18 +91,19 @@ test('mis apps: la configuración de la app tiene su propio menú lateral y secc
 
   const resumen = await (await fetch(`${base}/panel/misapps/recetas`, { headers: { cookie: cookieHerm } })).text();
   assert.match(resumen, /aria-label="Menú de la app"/);
-  for (const texto of ['Resumen', 'Almacenes', 'Miembros', 'Apps conectadas', 'Datos', 'Registro', '← Mis Apps']) {
+  for (const texto of ['Resumen', 'Almacenes', 'Apps conectadas', 'Datos', 'Registro', '← Mis Apps']) {
     assert.ok(resumen.includes(texto), `falta «${texto}» en el menú de la app`);
   }
+  assert.ok(!resumen.includes('>Miembros<'), 'las apps no tienen miembros');
   assert.match(resumen, /aria-current="page"[^>]*>[\s\S]{0,320}Resumen/);
-  for (const [ruta, activo] of [['/almacenes', 'Almacenes'], ['/miembros', 'Miembros'], ['/conectadas', 'Apps conectadas']]) {
+  for (const [ruta, activo] of [['/almacenes', 'Almacenes'], ['/conectadas', 'Apps conectadas']]) {
     const html = await (await fetch(`${base}/panel/misapps/recetas${ruta}`, { headers: { cookie: cookieHerm } })).text();
     assert.match(html, new RegExp(`aria-current="page"[^>]*>[\\s\\S]{0,320}${activo}`));
   }
   await cerrar();
 });
 
-test('mis apps: crear almacén app+nombre@, compartirlo como miembro y repartir escritura', async () => {
+test('mis apps: crear almacén app+nombre@ y repartir permisos por almacén y por cuenta', async () => {
   const { base, post, almacen, cookieHerm, cookieAna, cerrar } = await arrancar();
   await post('/panel/misapps/crear', cookieHerm, { nombre: 'recetas' });
   const r = await post('/panel/misapps/almacen', cookieHerm, { app: 'recetas', espacio: 'fotos' });
@@ -110,38 +111,41 @@ test('mis apps: crear almacén app+nombre@, compartirlo como miembro y repartir 
   let app = await almacen.app('recetas');
   assert.ok(app.almacenes.fotos, 'el almacén extra existe');
 
-  /* un extraño no ve la app */
+  /* un extraño no ve la app ni puede entrar en sus almacenes */
   const fuera = await fetch(`${base}/panel/misapps/recetas`, { headers: { cookie: cookieAna }, redirect: 'manual' });
   assert.equal(fuera.status, 302);
   assert.match(fuera.headers.get('location') || '', /aviso=permiso/);
+  assert.equal(await almacen.permisoEnAlmacen('recetas', '', 'ana'), null);
+  assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), null);
 
-  /* miembro */
-  const m = await post('/panel/misapps/miembro', cookieHerm, { app: 'recetas', miembro: 'ana', accion: 'poner' });
-  assert.match(m.headers.get('location') || '', /aviso=miembro/);
-  app = await almacen.app('recetas');
-  assert.ok(app.miembros.includes('ana'));
-  assert.equal(await almacen.permisoEnAlmacen('recetas', '', 'ana'), 'r');
+  /* permiso de solo lectura en fotos: ana ya entra, lee fotos y no ve el almacén por defecto */
+  const lectura = await post('/panel/misapps/permiso', cookieHerm, { app: 'recetas', espacio: 'fotos', usuario: 'ana', nivel: 'r' });
+  assert.match(lectura.headers.get('location') || '', /aviso=permisos/);
   assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), 'r');
-
-  /* ana ya entra y ve el menú de la app */
+  assert.equal(await almacen.permisoEnAlmacen('recetas', '', 'ana'), null);
   const ver = await (await fetch(`${base}/panel/misapps/recetas`, { headers: { cookie: cookieAna } })).text();
   assert.match(ver, /aria-label="Menú de la app"/);
-  /* pero no puede cambiar miembros */
-  const noPerm = await post('/panel/misapps/miembro', cookieAna, { app: 'recetas', miembro: 'herme', accion: 'quitar' });
-  assert.match(noPerm.headers.get('location') || '', /aviso=permiso/);
-  assert.ok((await almacen.app('recetas')).miembros.includes('herme'));
+  assert.ok(!ver.includes('action="panel/misapps/permiso"'), 'quien solo lee no reparte permisos');
 
-  /* escritura del almacén por defecto y del extra */
-  const w = await post('/panel/misapps/escritura', cookieHerm, { app: 'recetas', espacio: 'fotos', miembro: 'ana', si: '1' });
-  assert.match(w.headers.get('location') || '', /aviso=escritura/);
+  /* escritura en fotos */
+  const w = await post('/panel/misapps/permiso', cookieHerm, { app: 'recetas', espacio: 'fotos', usuario: 'ana', nivel: 'rw' });
+  assert.match(w.headers.get('location') || '', /aviso=permisos/);
   assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), 'rw');
-  assert.equal(await almacen.permisoEnAlmacen('recetas', '', 'ana'), 'r');
-  await post('/panel/misapps/escritura', cookieHerm, { app: 'recetas', espacio: 'fotos', miembro: 'ana', si: '0' });
-  assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), 'r');
 
-  /* quitar miembro */
-  await post('/panel/misapps/miembro', cookieHerm, { app: 'recetas', miembro: 'ana', accion: 'quitar' });
-  assert.equal(await almacen.permisoEnAlmacen('recetas', '', 'ana'), null);
+  /* ana no puede cambiar permisos ni crear almacenes */
+  const noPerm = await post('/panel/misapps/permiso', cookieAna, { app: 'recetas', espacio: 'fotos', usuario: 'ana', nivel: 'r' });
+  assert.match(noPerm.headers.get('location') || '', /aviso=permiso/);
+  assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), 'rw');
+  const noCrear = await post('/panel/misapps/almacen', cookieAna, { app: 'recetas', espacio: 'otro' });
+  assert.match(noCrear.headers.get('location') || '', /aviso=permiso/);
+  assert.equal((await almacen.app('recetas')).almacenes.otro, undefined);
+
+  /* quitar permiso */
+  const fueraOtra = await post('/panel/misapps/permiso', cookieHerm, { app: 'recetas', espacio: 'fotos', usuario: 'ana', nivel: '' });
+  assert.match(fueraOtra.headers.get('location') || '', /aviso=permisos/);
+  assert.equal(await almacen.permisoEnAlmacen('recetas', 'fotos', 'ana'), null);
+  app = await almacen.app('recetas');
+  assert.equal(app.almacenes.fotos.escritura.includes('ana'), false);
   await cerrar();
 });
 
@@ -186,7 +190,6 @@ test('mis apps: borrar la app se lleva almacenes y documentos, y solo la borra s
   await post('/panel/misapps/crear', cookieHerm, { nombre: 'recetas' });
   await almacen.escribir('recetas', 'recetas/a.json', '{"a":1}', 'application/json');
   await almacen.guardarToken({ token: 't-app', usuario: 'recetas', scope: 'recetas:rw', app: 'x.test' });
-  await post('/panel/misapps/miembro', cookieHerm, { app: 'recetas', miembro: 'ana', accion: 'poner' });
 
   /* ana no puede borrarla */
   const no = await post('/panel/misapps/borrar', cookieAna, { app: 'recetas' });
@@ -201,10 +204,9 @@ test('mis apps: borrar la app se lleva almacenes y documentos, y solo la borra s
   await cerrar();
 });
 
-test('mis apps: un miembro no puede borrar la app ni cambiar almacenes ajenos; el dueño sí', async () => {
+test('mis apps: quien no la creó no puede borrar la app ni cambiar almacenes ajenos; el dueño sí', async () => {
   const { post, almacen, cookieHerm, cookieAna, cerrar } = await arrancar();
   await post('/panel/misapps/crear', cookieHerm, { nombre: 'recetas' });
-  await post('/panel/misapps/miembro', cookieHerm, { app: 'recetas', miembro: 'ana', accion: 'poner' });
   await post('/panel/misapps/almacen', cookieHerm, { app: 'recetas', espacio: 'fotos' });
 
   const b = await post('/panel/misapps/almacen/borrar', cookieAna, { app: 'recetas', espacio: 'fotos' });
@@ -217,14 +219,18 @@ test('mis apps: un miembro no puede borrar la app ni cambiar almacenes ajenos; e
   await cerrar();
 });
 
-test('mis apps: el registro de la app lo ve el dueño y sus miembros', async () => {
+test('mis apps: el registro de la app lo ve el dueño y quien tiene permiso en algún almacén, con el menú de la app', async () => {
   const { base, post, almacen, cookieHerm, cookieAna, cerrar } = await arrancar();
   await post('/panel/misapps/crear', cookieHerm, { nombre: 'recetas' });
-  await post('/panel/misapps/miembro', cookieHerm, { app: 'recetas', miembro: 'ana', accion: 'poner' });
+  await post('/panel/misapps/permiso', cookieHerm, { app: 'recetas', espacio: '', usuario: 'ana', nivel: 'r' });
   await almacen.anotar({ direccion: 'recetas', quien: 'herme', app: 'notas.test', accion: 'guardar', ruta: 'recetas/a.json', bytes: 7 });
   for (const c of [cookieHerm, cookieAna]) {
     const html = await (await fetch(`${base}/panel/registro?grupo=recetas`, { headers: { cookie: c } })).text();
     assert.match(html, /recetas\/a\.json/);
+    assert.match(html, /aria-label="Menú de la app"/, 'el sidebar sigue siendo el de la app');
+    assert.match(html, /aria-current="page"[^>]*>[\s\S]{0,320}Registro/);
+    assert.match(html, /href="panel\/misapps\/recetas\/almacenes"/);
+    assert.ok(!html.includes('href="panel/buzon"'), 'no cambia al menú de la cuenta');
   }
   await cerrar();
 });

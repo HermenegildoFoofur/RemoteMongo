@@ -40,6 +40,16 @@ function permisoSegunAlmacen(g, espacio, usuario) {
   const usu = String(usuario || '').toLowerCase();
   const almacen = (g.almacenes || {})[String(espacio || '').toLowerCase()];
   if (!almacen) return null;
+  /* Las apps no tienen miembros: el permiso es de cada almacén (por defecto y por cuenta). */
+  if (g.tipo === 'app') {
+    if (!usu) return null;
+    if (g.creador === usu || almacen.creador === usu) return 'rw';
+    if ((almacen.escritura || []).includes(usu)) return 'rw';
+    if ((almacen.lectura || []).includes(usu)) return 'r';
+    if (almacen.abierto === 'escritura') return 'rw';
+    if (almacen.abierto === 'lectura') return 'r';
+    return null;
+  }
   if ((g.miembros || []).includes(usu)) return (almacen.escritura || []).includes(usu) ? 'rw' : 'r';
   if (almacen.abierto === 'escritura') return 'rw';
   if (almacen.abierto === 'lectura') return 'r';
@@ -53,6 +63,8 @@ function puedeCrearEnGrupo(g, usuario) {
   if (!g) return false;
   const usu = String(usuario || '').toLowerCase();
   if (g.creador === usu) return true;
+  /* En las apps no hay miembros: solo su dueño crea almacenes. */
+  if (g.tipo === 'app') return false;
   if (!(g.miembros || []).includes(usu)) return false;
   return g.crear === undefined ? true : (g.crear || []).includes(usu);
 }
@@ -610,6 +622,18 @@ export class AlmacenMongo {
     /* Se manda el mapa entero: con el almacén por defecto (clave '') las rutas
        «almacenes..escritura» son inválidas para MongoDB. */
     const almacenes = { ...g.almacenes, [e]: { ...almacen, escritura: lista } };
+    await this.grupos.updateOne({ nombre: g.nombre }, { $set: { almacenes } });
+    return true;
+  }
+  async darLectura(nombre, espacio, usuario, si = true) {
+    const g = await this.grupo(nombre);
+    const e = String(espacio || '').toLowerCase();
+    const almacen = g && g.almacenes && g.almacenes[e];
+    if (!almacen) return false;
+    const usu = String(usuario).toLowerCase();
+    const lista = si ? [...new Set([...(almacen.lectura || []), usu])]
+      : (almacen.lectura || []).filter((u) => u !== usu);
+    const almacenes = { ...g.almacenes, [e]: { ...almacen, lectura: lista } };
     await this.grupos.updateOne({ nombre: g.nombre }, { $set: { almacenes } });
     return true;
   }
@@ -1385,7 +1409,19 @@ export class AlmacenMemoria {
     const usu = String(usuario).toLowerCase();
     const lista = si ? [...new Set([...(normal.almacenes[e].escritura || []), usu])]
       : (normal.almacenes[e].escritura || []).filter((u) => u !== usu);
-    g.almacenes = { ...normal.almacenes, [e]: { creador: normal.almacenes[e].creador, escritura: lista } };
+    g.almacenes = { ...normal.almacenes, [e]: { ...normal.almacenes[e], escritura: lista } };
+    return true;
+  }
+  async darLectura(nombre, espacio, usuario, si = true) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g) return false;
+    const normal = normalizaGrupo(g);
+    const e = String(espacio || '').toLowerCase();
+    if (!normal.almacenes[e]) return false;
+    const usu = String(usuario).toLowerCase();
+    const lista = si ? [...new Set([...(normal.almacenes[e].lectura || []), usu])]
+      : (normal.almacenes[e].lectura || []).filter((u) => u !== usu);
+    g.almacenes = { ...normal.almacenes, [e]: { ...normal.almacenes[e], lectura: lista } };
     return true;
   }
     async puedeCrearAlmacen(nombre, usuario) {

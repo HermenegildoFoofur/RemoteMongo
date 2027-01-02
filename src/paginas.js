@@ -109,7 +109,7 @@ const SCRIPT_BOTON_TEMA = `<script>
 
 /** Menú lateral de la zona privada. `activo` marca la entrada de la página actual; la cuenta de
  *  administración ve además las opciones del servidor en el mismo menú. `modo: 'app'` cambia al
- *  menú de una app (resumen, almacenes, miembros…). */
+ *  menú de una app (resumen, almacenes, conexiones…). */
 function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuario', app = '' } = {}) {
   const enlace = (id, href, icono, texto, extra = '') => `
     <a href="${href}" class="flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${activo === id
@@ -151,7 +151,6 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
     <nav aria-label="Menú de la app" class="space-y-1">
       ${enlace('resumen', `/panel/misapps/${appCod}`, 'fa-solid fa-circle-info', 'Resumen')}
       ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, 'fa-solid fa-box-archive', 'Almacenes')}
-      ${enlace('miembros', `/panel/misapps/${appCod}/miembros`, 'fa-solid fa-users', 'Miembros')}
       ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
       ${enlace('datos', `/datos/grupo/${appCod}`, 'fa-solid fa-folder-open', 'Datos')}
       ${enlace('registro', `/panel/registro?grupo=${appCod}`, 'fa-solid fa-clipboard-list', 'Registro')}
@@ -2929,7 +2928,7 @@ export { kb, esc };
  * Últimas operaciones de escritura de un almacén: quién, con qué app y sobre qué ruta.
  * Se guardan las 300 últimas; las de borrar van marcadas para verlas de un vistazo.
  */
-export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false, filtros = {}, opciones = {}, base = {}, rol = 'usuario' } = {}) {
+export function registro({ usuario = '', direccion = '', nombre = '', ops = [], raiz = '', limite = 300, conAlmacen = false, filtros = {}, opciones = {}, base = {}, rol = 'usuario', appPropia = '' } = {}) {
   const extra = conAlmacen ? '<th class="pr-2">Almacén</th>' : '';
   const celdaAlmacen = (o) => (conAlmacen ? `<td class="py-1 pr-2 text-xs mono">${esc(o.direccion || '')}</td>` : '');
   const colores = {
@@ -3032,9 +3031,11 @@ export function registro({ usuario = '', direccion = '', nombre = '', ops = [], 
     ${ops.length ? `<ul class="mt-3 space-y-2 sm:hidden">${tarjetas}</ul>` : `<p class="mt-4 text-center text-sm text-tenue">${hayFiltro ? 'Ninguna operación con esos filtros.' : 'Todavía no hay operaciones anotadas en este almacén.'}</p>`}
   </section>`, {
     raiz,
-    lateral: rol === 'admin' && !direccion
-      ? { activo: 'admin-registro', usuario, rol }
-      : { activo: 'datos', usuario, rol },
+    lateral: appPropia
+      ? { modo: 'app', activo: 'registro', usuario, rol, app: appPropia }
+      : rol === 'admin' && !direccion
+        ? { activo: 'admin-registro', usuario, rol }
+        : { activo: 'datos', usuario, rol },
   });
 }
 
@@ -3294,8 +3295,8 @@ export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz =
     <div class="mb-5">
       <h1 class="text-2xl font-semibold">Mis Apps</h1>
       <p class="mt-1 text-sm text-tenue">Apps propias dentro de RemoteMongo: cada una tiene su dirección
-        <span class="mono">app@${esc(dominio)}</span> y sus propios almacenes, como un grupo con dueño.
-        Sirven para conectar aplicaciones y separar sus datos de tu cuenta.</p>
+        <span class="mono">app@${esc(dominio)}</span> y sus propios almacenes, con su dueño y permisos
+        por almacén. Sirven para conectar aplicaciones y separar sus datos de tu cuenta.</p>
     </div>
 
     ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
@@ -3311,8 +3312,7 @@ export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz =
             <h2 class="mono break-all text-base font-semibold">${esc(a.nombre)}@${esc(dominio)}</h2>
             <p class="mt-1 text-xs text-tenue">
               ${a.nAlmacenes} almacén${a.nAlmacenes === 1 ? '' : 'es'} ·
-              ${a.documentos} documento${a.documentos === 1 ? '' : 's'} · ${kb(a.bytes)} ·
-              ${a.miembros.length} miembro${a.miembros.length === 1 ? '' : 's'}
+              ${a.documentos} documento${a.documentos === 1 ? '' : 's'} · ${kb(a.bytes)}
               ${a.conectadas ? ` · ${a.conectadas} conexión${a.conectadas === 1 ? '' : 'es'}` : ''}
             </p>
             <p class="mt-1 text-xs text-tenue">Dueño: <span class="mono">${esc(a.creador)}</span></p>
@@ -3328,8 +3328,8 @@ export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz =
     <section class="caja mt-6">
       <h2 class="text-base font-semibold">Crear una app</h2>
       <p class="mt-1 text-sm text-tenue">El nombre es su dirección: no puede coincidir con una cuenta ni con
-        un grupo. Después podrás añadir almacenes <span class="mono">app+nombre@${esc(dominio)}</span>, miembros y
-        conectar tus aplicaciones a ella.</p>
+        un grupo. Después podrás añadir almacenes <span class="mono">app+nombre@${esc(dominio)}</span> con sus
+        permisos y conectar tus aplicaciones a ella.</p>
       <form method="post" action="panel/misapps/crear" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <div class="sm:max-w-xs">
           <label class="etiqueta" for="nombre">Nombre de la app</label>
@@ -3349,7 +3349,6 @@ export function fichaApp({
   const nombre = String(app.nombre || '');
   const cod = encodeURIComponent(nombre);
   const esDuenio = app.creador === usuario;
-  const miembros = app.miembros || [];
   const base = `panel/misapps/${cod}`;
   const direccion = (e) => `${nombre}${e ? `+${e}` : ''}@${dominio}`;
   const enlaceDatos = (e) => `datos/grupo/${cod}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`;
@@ -3357,8 +3356,10 @@ export function fichaApp({
   const textos = {
     creado: 'App creada.', borrado: 'App borrada.', espacio: 'Almacén creado.', ocupado: 'Ese nombre de almacén ya existe.',
     nombre: 'El nombre no vale: minúsculas, números, punto, guion o guion bajo.',
-    miembro: 'Miembros actualizados.', miembro_malo: 'Esa cuenta no existe o no puede ser miembro.',
+    miembro_malo: 'Esa cuenta no existe o no se puede tocar su permiso aquí.',
     permiso: 'No tienes permiso para eso.', escritura: 'Permiso de escritura actualizado.',
+    permisos: 'Permisos del almacén actualizados.',
+    abierto: 'Quién puede entrar en el almacén: actualizado.',
     revocado: 'Conexión desconectada.', borrado_almacen: 'Almacén borrado.',
   };
   const totalDocs = almacenes.reduce((s, a) => s + (a.documentos || 0), 0);
@@ -3369,9 +3370,28 @@ export function fichaApp({
     ${!almacenes.length ? '<div class="caja text-sm text-tenue">Todavía no hay almacenes.</div>' : ''}
     <ul class="space-y-3">
       ${almacenes.map((al) => {
+        const espacioClave = al.espacio || 'raiz';
         const espCod = encodeURIComponent(al.espacio || '');
         const escriben = al.escritura || [];
+        const leen = al.lectura || [];
         const soyCreadorAlmacen = al.creador === usuario;
+        const puedeConfigurar = soyCreadorAlmacen || esDuenio;
+        const abierto = al.abierto || 'nadie';
+        const etiquetaApertura = abierto === 'escritura' ? 'cualquiera puede leer y escribir'
+          : abierto === 'lectura' ? 'cualquiera puede leer' : 'solo cuentas con permiso';
+        const puedeEscribir = puedeConfigurar || escriben.includes(usuario) || abierto === 'escritura';
+        const conPermiso = [...new Set([...escriben, ...leen])]
+          .filter((u) => u && u !== al.creador && u !== app.creador);
+        const libres = cuentas.filter((c) => c !== al.creador && c !== app.creador && !escriben.includes(c) && !leen.includes(c));
+        const filaPermiso = (u, nivel) => `<span class="pastilla ${nivel === 'rw' ? 'pastilla-bien' : ''} mono">
+          ${esc(u)} · ${nivel === 'rw' ? 'escritura' : 'lectura'}
+          <form method="post" action="panel/misapps/permiso" class="m-0 inline">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="espacio" value="${esc(al.espacio || '')}">
+            <input type="hidden" name="usuario" value="${esc(u)}">
+            <input type="hidden" name="nivel" value="">
+            <button class="boton-peligro ml-1 px-1 py-0 text-[10px]" title="Quitar permiso">quitar</button>
+          </form></span>`;
         return `
       <li class="caja">
         <div class="flex flex-wrap items-start justify-between gap-3">
@@ -3389,7 +3409,7 @@ export function fichaApp({
             <a class="boton-suave px-3 py-1 text-xs" title="Descargar copia JSON de este almacén"
                href="panel/misapps/exportar?app=${cod}&amp;espacio=${encodeURIComponent(al.espacio || '')}">
               <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
-            ${soyCreadorAlmacen || escriben.includes(usuario) ? `<label class="boton-suave cursor-pointer px-3 py-1 text-xs"
+            ${puedeEscribir ? `<label class="boton-suave cursor-pointer px-3 py-1 text-xs"
                    title="Importar una copia: añade lo que falte sin pisar lo que ya existe">
               <i class="fa-solid fa-upload" aria-hidden="true"></i> Importar
               <input type="file" accept="application/json,.json" class="sr-only" data-importar
@@ -3403,20 +3423,48 @@ export function fichaApp({
             </form>` : ''}
           </div>
         </div>
-        ${soyCreadorAlmacen && miembros.length ? `<div class="mt-3 flex flex-wrap items-center gap-2 border-t border-borde pt-3 text-xs">
-          <span class="text-tenue">Escriben en este almacén:</span>
-          ${miembros.map((m) => {
-            if (m === al.creador) return `<span class="pastilla pastilla-bien mono">${esc(m)} · creador</span>`;
-            const tiene = escriben.includes(m);
-            return `<form method="post" action="panel/misapps/escritura" class="m-0">
-              <input type="hidden" name="app" value="${esc(nombre)}">
-              <input type="hidden" name="espacio" value="${esc(al.espacio || '')}">
-              <input type="hidden" name="miembro" value="${esc(m)}">
-              <input type="hidden" name="si" value="${tiene ? '0' : '1'}">
-              <button class="pastilla ${tiene ? 'pastilla-bien' : ''} mono"
-                      title="${tiene ? 'Quitar escritura' : 'Dar escritura'}">${esc(m)} ${tiene ? '<i class="fa-solid fa-check" aria-hidden="true"></i> quitar' : '<i class="fa-solid fa-plus" aria-hidden="true"></i> dar escribir'}</button>
-            </form>`;
-          }).join('')}
+        <div class="mt-3 rounded-lg border border-borde bg-superficie-2 px-3 py-2">
+          ${puedeConfigurar ? `<form method="post" action="panel/misapps/abierto" class="m-0 flex flex-wrap items-center gap-2">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="espacio" value="${esc(al.espacio || '')}">
+            <label class="text-xs text-tenue">Quién puede entrar:</label>
+            <select name="abierto" class="campo px-2 py-1 text-xs">
+              <option value="nadie"${abierto === 'nadie' ? ' selected' : ''}>Solo cuentas con permiso</option>
+              <option value="lectura"${abierto === 'lectura' ? ' selected' : ''}>Cualquier cuenta: solo leer</option>
+              <option value="escritura"${abierto === 'escritura' ? ' selected' : ''}>Cualquier cuenta: leer y escribir</option>
+            </select>
+            <button class="boton-suave px-2 py-0.5 text-xs">Guardar</button>
+          </form>
+          <p class="mt-1 text-xs text-tenue">Permiso por defecto para cualquier cuenta de este servidor (siempre que
+            entre con su contraseña o passkey para autorizar la app).</p>`
+          : `<p class="text-xs text-tenue">Quién puede entrar: <strong>${esc(etiquetaApertura)}</strong></p>`}
+        </div>
+        ${puedeConfigurar ? `<div class="mt-3 border-t border-borde pt-3 text-xs">
+          <div class="flex flex-wrap items-center gap-1">
+            <span class="text-tenue">Con permiso en este almacén:</span>
+            <span class="pastilla pastilla-bien mono">${esc(al.creador || '')} · creador</span>
+            ${esDuenio && al.creador !== app.creador ? `<span class="pastilla pastilla-bien mono">${esc(app.creador)} · dueño de la app</span>` : ''}
+            ${conPermiso.filter((u) => escriben.includes(u)).map((u) => filaPermiso(u, 'rw')).join('')}
+            ${conPermiso.filter((u) => !escriben.includes(u) && leen.includes(u)).map((u) => filaPermiso(u, 'r')).join('')}
+          </div>
+          ${libres.length ? `<form method="post" action="panel/misapps/permiso" class="mt-2 flex flex-wrap items-end gap-2">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="espacio" value="${esc(al.espacio || '')}">
+            <div>
+              <label class="etiqueta" for="usuario-${esc(espacioClave)}">Cuenta</label>
+              <select class="campo px-2 py-1 text-xs font-mono" id="usuario-${esc(espacioClave)}" name="usuario" required>
+                ${libres.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="etiqueta" for="nivel-${esc(espacioClave)}">Permiso</label>
+              <select class="campo px-2 py-1 text-xs" id="nivel-${esc(espacioClave)}" name="nivel">
+                <option value="r">Solo leer</option>
+                <option value="rw">Leer y escribir</option>
+              </select>
+            </div>
+            <button class="boton-suave px-2 py-0.5 text-xs">Dar permiso</button>
+          </form>` : '<p class="mt-2 text-tenue">No hay otras cuentas en el servidor.</p>'}
         </div>` : ''}
       </li>`;
       }).join('')}
@@ -3424,7 +3472,7 @@ export function fichaApp({
     ${puedeCrear ? `<section class="caja mt-6">
       <h2 class="text-base font-semibold">Crear un almacén</h2>
       <p class="mt-1 text-sm text-tenue">Un almacén extra se llama <span class="mono">${esc(nombre)}+nombre@${esc(dominio)}</span>
-        y tiene sus propios datos; la app lo elige conectándose a esa dirección.</p>
+        y tiene sus propios datos y permisos; la app lo elige conectándose a esa dirección.</p>
       <form method="post" action="panel/misapps/almacen" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
         <input type="hidden" name="app" value="${esc(nombre)}">
         <div class="sm:max-w-xs">
@@ -3434,37 +3482,7 @@ export function fichaApp({
         </div>
         <button class="boton-principal">Crear almacén</button>
       </form>
-    </section>` : `<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app o los miembros autorizados pueden crear almacenes.</p>`}`;
-
-  const bloqueMiembros = `
-    <section class="caja">
-      <h2 class="text-base font-semibold">Miembros</h2>
-      <p class="mt-1 text-sm text-tenue">Los miembros leen todos los almacenes de la app; para escribir en uno,
-        su creador tiene que dárselo (en <a class="text-acento hover:underline" href="${base}/almacenes">Almacenes</a>).</p>
-      <ul class="mt-4 divide-y divide-borde">
-        ${miembros.map((m) => `<li class="flex flex-wrap items-center justify-between gap-3 py-2">
-          <div class="text-sm"><span class="mono">${esc(m)}</span>
-            ${m === app.creador ? '<span class="pastilla ml-2">dueño</span>' : ''}</div>
-          ${esDuenio && m !== app.creador ? `<form method="post" action="panel/misapps/miembro" class="m-0">
-            <input type="hidden" name="app" value="${esc(nombre)}">
-            <input type="hidden" name="miembro" value="${esc(m)}">
-            <input type="hidden" name="accion" value="quitar">
-            <button class="boton-peligro px-3 py-1 text-xs">Quitar</button>
-          </form>` : ''}
-        </li>`).join('')}
-      </ul>
-      ${esDuenio ? `<form method="post" action="panel/misapps/miembro" class="mt-4 flex flex-col gap-3 border-t border-borde pt-4 sm:flex-row sm:items-end">
-        <input type="hidden" name="app" value="${esc(nombre)}">
-        <input type="hidden" name="accion" value="poner">
-        <div class="sm:max-w-xs">
-          <label class="etiqueta" for="miembro-nuevo">Añadir miembro</label>
-          <select class="campo font-mono" id="miembro-nuevo" name="miembro" required>
-            ${cuentas.filter((c) => !miembros.includes(c)).map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('') || '<option value="">(no hay otras cuentas)</option>'}
-          </select>
-        </div>
-        <button class="boton-principal">Añadir</button>
-      </form>` : '<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app puede cambiar los miembros.</p>'}
-    </section>`;
+    </section>` : `<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app puede crear almacenes.</p>`}`;
 
   const bloqueConectadas = `
     ${!conectadas.length ? `<div class="caja text-sm text-tenue">Ninguna aplicación conectada todavía. Conecta una app
@@ -3490,7 +3508,7 @@ export function fichaApp({
         </div>
       </li>`).join('')}
     </ul>
-    <p class="mt-4 text-xs text-tenue">Cualquier miembro de la app puede desconectar una conexión.</p>`;
+    <p class="mt-4 text-xs text-tenue">Cualquier cuenta con permiso en algún almacén de la app puede desconectar una conexión.</p>`;
 
   const bloqueResumen = `
     <section class="caja">
@@ -3501,9 +3519,9 @@ export function fichaApp({
       <dl class="mt-4 grid gap-2 text-sm sm:grid-cols-2">
         <div><dt class="text-xs uppercase tracking-wide text-tenue">Dirección</dt><dd class="mono break-all">${esc(nombre)}@${esc(dominio)}</dd></div>
         <div><dt class="text-xs uppercase tracking-wide text-tenue">Dueño</dt><dd class="mono">${esc(app.creador || '')}</dd></div>
-        <div><dt class="text-xs uppercase tracking-wide text-tenue">Miembros</dt><dd>${miembros.length} <span class="text-tenue">(<span class="mono">${esc(miembros.join(', '))}</span>)</span></dd></div>
         <div><dt class="text-xs uppercase tracking-wide text-tenue">Almacenes</dt><dd>${almacenes.length}</dd></div>
         <div><dt class="text-xs uppercase tracking-wide text-tenue">Documentos</dt><dd>${totalDocs} · ${kb(totalBytes)}</dd></div>
+        <div><dt class="text-xs uppercase tracking-wide text-tenue">Permisos</dt><dd>por almacén (por defecto y por cuenta)</dd></div>
         <div><dt class="text-xs uppercase tracking-wide text-tenue">Creada</dt><dd>${esc(String(app.creado || '').slice(0, 10))}</dd></div>
       </dl>
     </section>
@@ -3511,9 +3529,7 @@ export function fichaApp({
       <h2 class="text-base font-semibold">Secciones</h2>
       <div class="mt-3 grid gap-3 sm:grid-cols-2">
         <a class="caja p-3! hover:border-acento" href="${base}/almacenes"><strong><i class="fa-solid fa-box-archive" aria-hidden="true"></i> Almacenes</strong>
-          <p class="mt-1 text-xs text-tenue">Crear almacenes app+nombre@ y repartir la escritura.</p></a>
-        <a class="caja p-3! hover:border-acento" href="${base}/miembros"><strong><i class="fa-solid fa-users" aria-hidden="true"></i> Miembros</strong>
-          <p class="mt-1 text-xs text-tenue">Cuentas que pueden leer y usar la app.</p></a>
+          <p class="mt-1 text-xs text-tenue">Crear almacenes app+nombre@ y dar permisos por defecto y por cuenta.</p></a>
         <a class="caja p-3! hover:border-acento" href="${base}/conectadas"><strong><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Apps conectadas</strong>
           <p class="mt-1 text-xs text-tenue">Conexiones autorizadas y desconectar.</p></a>
         <a class="caja p-3! hover:border-acento" href="datos/grupo/${cod}"><strong><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Datos</strong>
@@ -3532,14 +3548,13 @@ export function fichaApp({
     </section>` : ''}`;
 
   const contenido = seccion === 'almacenes' ? bloqueAlmacenes
-    : seccion === 'miembros' ? bloqueMiembros
-      : seccion === 'conectadas' ? bloqueConectadas : bloqueResumen;
+    : seccion === 'conectadas' ? bloqueConectadas : bloqueResumen;
 
   return pagina(`App ${nombre}`, `
     <div class="mb-5">
       <h1 class="break-all text-2xl font-semibold"><span class="mono">${esc(nombre)}</span><span class="text-tenue">@${esc(dominio)}</span></h1>
       <p class="mt-1 text-sm text-tenue">App · dueño <span class="mono">${esc(app.creador || '')}</span> ·
-        ${miembros.length} miembro${miembros.length === 1 ? '' : 's'} · ${almacenes.length} almacén${almacenes.length === 1 ? '' : 'es'} ·
+        ${almacenes.length} almacén${almacenes.length === 1 ? '' : 'es'} ·
         ${totalDocs} documento${totalDocs === 1 ? '' : 's'} · ${kb(totalBytes)}</p>
     </div>
     ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
