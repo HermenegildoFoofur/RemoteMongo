@@ -3398,6 +3398,7 @@ export function fichaApp({
     renombrada: 'App renombrada.', renombrado: 'Almacén renombrado.',
     variable: 'Variable guardada.', variable_borrada: 'Variable borrada.',
     variable_nombre: 'El nombre de la variable no vale: letras, números y guion bajo, empezando por letra o guion bajo.',
+    variable_existe: 'Ya hay otra variable con ese nombre.',
     endpoint: 'Endpoint guardado.', endpoint_borrado: 'Endpoint borrado.',
     ruta: 'La ruta no vale: empieza por /, sin espacios ni «..», y no puede ser solo / .',
     metodo: 'Método no válido.', destino: 'Falta la URL destino.', cabecera: 'Cabecera no válida: escribe Nombre: valor.',
@@ -3566,13 +3567,18 @@ export function fichaApp({
         <span class="mono">{{NOMBRE}}</span> o <span class="mono">\${NOMBRE}</span>.</p>
       ${Object.keys(gwVars).length ? `<ul class="mt-3 divide-y divide-borde">
         ${Object.entries(gwVars).map(([k, v]) => `<li class="flex flex-wrap items-end gap-2 py-2">
-          <form method="post" action="panel/misapps/gateway/variable" class="flex flex-wrap items-end gap-2">
+          <form method="post" action="panel/misapps/gateway/variable" class="flex min-w-0 flex-1 flex-wrap items-end gap-2">
             <input type="hidden" name="app" value="${esc(nombre)}">
             <input type="hidden" name="accion" value="guardar">
-            <input type="hidden" name="nombre" value="${esc(k)}">
-            <div>
-              <label class="etiqueta" for="var-${esc(k)}">${esc(k)}</label>
-              <input class="campo px-2 py-1 text-xs font-mono" id="var-${esc(k)}" name="valor" value="${esc(v)}">
+            <input type="hidden" name="original" value="${esc(k)}">
+            <div class="w-full sm:w-48">
+              <label class="etiqueta" for="var-nombre-${esc(k)}">Nombre</label>
+              <input class="campo w-full px-2 py-1 text-xs font-mono" id="var-nombre-${esc(k)}" name="nombre"
+                     value="${esc(k)}" required pattern="[A-Za-z_][A-Za-z0-9_]*" autocomplete="off">
+            </div>
+            <div class="min-w-0 flex-1">
+              <label class="etiqueta" for="var-${esc(k)}">Valor</label>
+              <input class="campo w-full px-2 py-1 text-xs font-mono" id="var-${esc(k)}" name="valor" value="${esc(v)}">
             </div>
             <button class="boton-suave px-2 py-0.5 text-xs">Guardar</button>
           </form>
@@ -3587,14 +3593,14 @@ export function fichaApp({
       <form method="post" action="panel/misapps/gateway/variable" class="mt-3 flex flex-wrap items-end gap-2 border-t border-borde pt-3">
         <input type="hidden" name="app" value="${esc(nombre)}">
         <input type="hidden" name="accion" value="guardar">
-        <div>
+        <div class="w-full sm:w-48">
           <label class="etiqueta" for="var-nueva">Nueva variable</label>
-          <input class="campo px-2 py-1 text-xs font-mono" id="var-nueva" name="nombre"
+          <input class="campo w-full px-2 py-1 text-xs font-mono" id="var-nueva" name="nombre"
                  placeholder="API_KEY" required pattern="[A-Za-z_][A-Za-z0-9_]*">
         </div>
-        <div>
+        <div class="min-w-0 flex-1">
           <label class="etiqueta" for="var-valor">Valor</label>
-          <input class="campo px-2 py-1 text-xs font-mono" id="var-valor" name="valor" autocomplete="off">
+          <input class="campo w-full px-2 py-1 text-xs font-mono" id="var-valor" name="valor" autocomplete="off">
         </div>
         <button class="boton-suave px-2 py-0.5 text-xs">Añadir variable</button>
       </form>
@@ -3613,7 +3619,8 @@ export function fichaApp({
             ${op['x-headers'] ? `<div class="mt-1 text-xs text-tenue">Cabeceras: <span class="mono">${esc(Object.keys(op['x-headers']).join(', '))}</span></div>` : ''}
             <div class="mt-1 text-xs text-tenue">Acceso: <strong>${op['x-acceso'] === 'usuarios'
               ? `solo usuarios (${esc((op['x-usuarios'] || []).join(', ') || 'ninguno')})`
-              : 'abierto a cualquiera'}</strong></div>
+              : op['x-acceso'] === 'autenticados' ? 'solo usuarios autenticados (sesión o token)'
+                : 'abierto a cualquiera'}</strong></div>
           </div>
           <form method="post" action="panel/misapps/gateway/endpoint" class="m-0"
                 data-confirmar="Se borrará ese endpoint del gateway.">
@@ -3654,9 +3661,11 @@ export function fichaApp({
             <label class="etiqueta" for="gw-acceso">Acceso al endpoint</label>
             <select class="campo" id="gw-acceso" name="acceso">
               <option value="todos">Abierto a cualquiera</option>
+              <option value="autenticados">Solo usuarios autenticados (sesión o token)</option>
               <option value="usuarios">Solo usuarios autorizados</option>
             </select>
-            <p class="ayuda">Los usuarios autorizados entran con su sesión iniciada en este servidor.</p>
+            <p class="ayuda">Los usuarios entran con su sesión iniciada en este servidor o con un token
+              Bearer de remoteStorage válido. Si eliges «solo usuarios autorizados», marca abajo las cuentas.</p>
           </div>
           <div>
             <span class="etiqueta">Usuarios autorizados (si es solo para usuarios)</span>
@@ -3678,8 +3687,9 @@ export function fichaApp({
         <summary class="cursor-pointer text-sm text-acento">Archivo OpenAPI (avanzado)</summary>
         <p class="mt-2 text-xs text-tenue">Puedes editar el OpenAPI completo a mano. Cada endpoint usa
           <span class="mono">x-upstream-url</span> y opcionalmente <span class="mono">x-headers</span>;
-          el acceso se define con <span class="mono">x-acceso</span> (<span class="mono">todos</span> o
-          <span class="mono">usuarios</span>) y <span class="mono">x-usuarios</span> (lista de cuentas);
+          el acceso se define con <span class="mono">x-acceso</span> (<span class="mono">todos</span>,
+          <span class="mono">autenticados</span> o <span class="mono">usuarios</span>) y
+          <span class="mono">x-usuarios</span> (lista de cuentas);
           las variables viven en <span class="mono">x-env</span>.</p>
         <form method="post" action="panel/misapps/gateway/openapi" class="mt-2 space-y-2">
           <input type="hidden" name="app" value="${esc(nombre)}">

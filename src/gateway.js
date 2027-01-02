@@ -73,7 +73,7 @@ export function normalizarGateway(doc, { titulo = '' } = {}) {
         if (copia['x-headers'] != null && (typeof copia['x-headers'] !== 'object' || Array.isArray(copia['x-headers']))) {
           throw new ErrorGateway(`x-headers no válido en ${r} ${metodo}.`, 400);
         }
-        copia['x-acceso'] = copia['x-acceso'] === 'usuarios' ? 'usuarios' : 'todos';
+        copia['x-acceso'] = ['usuarios', 'autenticados'].includes(copia['x-acceso']) ? copia['x-acceso'] : 'todos';
         if (copia['x-usuarios'] != null) {
           if (!Array.isArray(copia['x-usuarios'])) {
             throw new ErrorGateway(`x-usuarios tiene que ser una lista en ${r} ${metodo}.`, 400);
@@ -186,7 +186,7 @@ export function cabecerasDestino(op, vars) {
 
 /** ACL de un endpoint del gateway: abierto a todos o solo a las cuentas listadas. */
 export function aclDe(op) {
-  const modo = op && op['x-acceso'] === 'usuarios' ? 'usuarios' : 'todos';
+  const modo = op && ['usuarios', 'autenticados'].includes(op['x-acceso']) ? op['x-acceso'] : 'todos';
   const usuarios = Array.isArray(op && op['x-usuarios'])
     ? op['x-usuarios'].map((u) => String(u).trim().toLowerCase()).filter(Boolean)
     : [];
@@ -195,6 +195,7 @@ export function aclDe(op) {
 
 export function permiteAcceso(op, usuario) {
   const { modo, usuarios } = aclDe(op);
-  if (modo !== 'usuarios') return true;
+  if (modo === 'todos') return true;
+  if (modo === 'autenticados') return Boolean(usuario);
   return Boolean(usuario) && usuarios.includes(String(usuario).toLowerCase());
 }

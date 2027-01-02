@@ -317,3 +317,86 @@ test('gateway: cada endpoint tiene ACL (abierto a cualquiera o solo usuarios aut
   await a.cerrar();
 });
 
+test('gateway: acceso solo para usuarios autenticados (sesión del sitio o token Bearer)', async () => {
+  const a = await arrancar();
+  const destino = `http://127.0.0.1:${a.puertoDestino}`;
+  const r = await postMulti(a.base, a.cookie, '/panel/misapps/gateway/endpoint', [
+    ['app', 'recetas'], ['accion', 'guardar'], ['ruta', '/auth'], ['metodo', 'get'],
+    ['destino', `${destino}/auth`], ['acceso', 'autenticados'],
+  ]);
+  assert.match(r.headers.get('location') || '', /aviso=endpoint/);
+  const gw = await a.almacen.gatewayDe('recetas');
+  assert.equal(gw.paths['/auth'].get['x-acceso'], 'autenticados');
+
+  /* sin sesión ni token: 401 */
+  const anon = await fetch(`${a.base}/app/recetas/auth`);
+  assert.equal(anon.status, 401);
+  assert.match((await anon.json()).error, /usuarios autenticados/);
+
+  /* con sesión de cualquier cuenta: 200 */
+  assert.equal((await fetch(`${a.base}/app/recetas/auth`, { headers: { cookie: a.cookieAna } })).status, 200);
+
+  /* con un token Bearer de remoteStorage de una cuenta: 200 */
+  await a.almacen.guardarToken({ token: 'tok-ana', usuario: 'ana', scope: 'notas:r', app: 'prueba' });
+  const conToken = await fetch(`${a.base}/app/recetas/auth`, { headers: { Authorization: 'Bearer tok-ana' } });
+  assert.equal(conToken.status, 200);
+  assert.equal((await conToken.json()).method, 'GET');
+
+  /* token de un almacén de app/ grupo aprobado por una cuenta: vale como esa cuenta */
+  await a.almacen.crearApp({ nombre: 'otraapp', creador: 'ana' });
+  await a.almacen.guardarToken({ token: 'tok-app', usuario: 'otraapp', scope: 'x:r', app: 'prueba', aprobadoPor: 'ana' });
+  assert.equal((await fetch(`${a.base}/app/recetas/auth`, { headers: { Authorization: 'Bearer tok-app' } })).status, 200);
+
+  /* token inventado: 401 */
+  const malo = await fetch(`${a.base}/app/recetas/auth`, { headers: { Authorization: 'Bearer no-existe' } });
+  assert.equal(malo.status, 401);
+
+  /* índice: oculta el endpoint a anónimos y lo enseña con token o sesión */
+  assert.deepEqual((await (await fetch(`${a.base}/app/recetas`)).json()).endpoints, []);
+  assert.deepEqual((await (await fetch(`${a.base}/app/recetas`, { headers: { Authorization: 'Bearer tok-ana' } })).json())
+    .endpoints.map((e) => e.ruta), ['/auth']);
+
+  /* cerrado a solo usuarios: con token de ana no entra, con token de herme sí */
+  await postMulti(a.base, a.cookie, '/panel/misapps/gateway/endpoint', [
+    ['app', 'recetas'], ['accion', 'guardar'], ['ruta', '/solo-herme'], ['metodo', 'get'],
+    ['destino', `${destino}/privado`], ['acceso', 'usuarios'], ['usuarios', 'herme'],
+  ]);
+  await a.almacen.guardarToken({ token: 'tok-herme', usuario: 'herme', scope: 'notas:r', app: 'prueba' });
+  assert.equal((await fetch(`${a.base}/app/recetas/solo-herme`, { headers: { Authorization: 'Bearer tok-ana' } })).status, 403);
+  assert.equal((await fetch(`${a.base}/app/recetas/solo-herme`, { headers: { Authorization: 'Bearer tok-herme' } })).status, 200);
+  assert.equal((await fetch(`${a.base}/app/recetas/solo-herme`)).status, 401);
+
+  /* la UI ofrece la opción de autenticados y el preflight permite POST/PATCH */
+  const html = await (await fetch(`${a.base}/panel/misapps/recetas/gateway`, { headers: { cookie: a.cookie } })).text();
+  assert.match(html, /value="autenticados"/);
+  assert.match(html, /Solo usuarios autenticados \(sesión o token\)/);
+  assert.match(html, /solo usuarios autenticados \(sesión o token\)/);
+  const pre = await fetch(`${a.base}/app/recetas/auth`, { method: 'OPTIONS' });
+  assert.match(pre.headers.get('access-control-allow-methods') || '', /POST/);
+  assert.match(pre.headers.get('access-control-allow-methods') || '', /PATCH/);
+  await a.cerrar();
+});
+
+test('gateway: las variables de entorno se pueden renombrar, no solo cambiar el valor', async () => {
+  const a = await arrancar();
+  await a.post('/panel/misapps/gateway/variable', a.cookie, { app: 'recetas', nombre: 'VIEJA', valor: 'uno' });
+  const html = await (await fetch(`${a.base}/panel/misapps/recetas/gateway`, { headers: { cookie: a.cookie } })).text();
+  assert.match(html, /name="original" value="VIEJA"/, 'el nombre de la variable es editable');
+  assert.match(html, /id="var-nombre-VIEJA" name="nombre"\s+value="VIEJA"/);
+
+  const r = await a.post('/panel/misapps/gateway/variable', a.cookie, {
+    app: 'recetas', accion: 'guardar', original: 'VIEJA', nombre: 'NUEVA', valor: 'dos',
+  });
+  assert.match(r.headers.get('location') || '', /aviso=variable/);
+  const gw = await a.almacen.gatewayDe('recetas');
+  assert.deepEqual(gw['x-env'], { NUEVA: 'dos' });
+
+  await a.post('/panel/misapps/gateway/variable', a.cookie, { app: 'recetas', nombre: 'OTRA', valor: 'tres' });
+  const choque = await a.post('/panel/misapps/gateway/variable', a.cookie, {
+    app: 'recetas', accion: 'guardar', original: 'NUEVA', nombre: 'OTRA', valor: 'cuatro',
+  });
+  assert.match(choque.headers.get('location') || '', /aviso=variable_existe/);
+  assert.deepEqual((await a.almacen.gatewayDe('recetas'))['x-env'], { NUEVA: 'dos', OTRA: 'tres' });
+  await a.cerrar();
+});
+

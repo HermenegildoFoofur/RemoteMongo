@@ -65,6 +65,12 @@ const CABECERAS_CORS = {
   'Access-Control-Allow-Private-Network': 'true',
 };
 
+const CABECERAS_GATEWAY = {
+  ...CABECERAS_CORS,
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, Origin, X-Requested-With',
+};
+
 function json(res, codigo, datos, extra = {}) {
   const cuerpo = JSON.stringify(datos);
   res.writeHead(codigo, {
@@ -633,6 +639,23 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
     if (!cuenta || cuenta.activo === false) return null;
     return cuenta;
   }
+  /** Cuenta autenticada en una petición al gateway: sesión del sitio o token Bearer de remoteStorage. */
+  async function usuarioDeGateway(req) {
+    const sesion = await sesionDe(req);
+    if (sesion && sesion.usuario) return sesion.usuario;
+    const token = /^Bearer\s+(.+)$/i.exec(req.headers.authorization || '')?.[1];
+    if (!token) return '';
+    const datos = await almacen.token(token);
+    if (!datos) return '';
+    const directa = await almacen.usuario(datos.usuario);
+    if (directa) return directa.usuario;
+    if (datos.aprobadoPor) {
+      const aprob = await almacen.usuario(datos.aprobadoPor);
+      if (aprob) return aprob.usuario;
+    }
+    return '';
+  }
+
 
   const soloAdmin = (u) => Boolean(u && u.rol === 'admin');
   /** Une la cookie principal con las que vengan en extra (antes se pisaban). */
@@ -683,7 +706,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
     else if (pre && camino === pre) camino = '/';
 
     if (req.method === 'OPTIONS') {
-      res.writeHead(204, CABECERAS_CORS);
+      res.writeHead(204, camino === '/app' || camino.startsWith('/app/') ? CABECERAS_GATEWAY : CABECERAS_CORS);
       return res.end();
     }
 
@@ -1046,7 +1069,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
       /* ------------------------------------------------ gateway público (/app/app/…) */
       if (camino === '/app' || camino.startsWith('/app/')) {
         if (req.method === 'OPTIONS') {
-          res.writeHead(204, CABECERAS_CORS);
+          res.writeHead(204, CABECERAS_GATEWAY);
           return res.end();
         }
         const cola = camino.slice('/app'.length).replace(/^\/+/, '');
@@ -1056,17 +1079,16 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           nombreGateway = decodeURIComponent(barra === -1 ? cola : cola.slice(0, barra)).toLowerCase();
         } catch { nombreGateway = ''; }
         const appGateway = nombreGateway ? await almacen.app(nombreGateway) : null;
-        if (!appGateway) return json(res, 404, { error: 'no existe esa app' }, CABECERAS_CORS);
+        if (!appGateway) return json(res, 404, { error: 'no existe esa app' }, CABECERAS_GATEWAY);
         const gateway = await almacen.gatewayDe(nombreGateway);
-        if (!gateway) return json(res, 404, { error: 'esa app no tiene gateway configurado' }, CABECERAS_CORS);
+        if (!gateway) return json(res, 404, { error: 'esa app no tiene gateway configurado' }, CABECERAS_GATEWAY);
         const subrutaBruta = barra === -1 ? '' : cola.slice(barra + 1);
         let subruta = '';
         try {
           subruta = subrutaBruta.split('/').map((x) => decodeURIComponent(x)).join('/');
-        } catch { return json(res, 400, { error: 'ruta no válida' }, CABECERAS_CORS); }
+        } catch { return json(res, 400, { error: 'ruta no válida' }, CABECERAS_GATEWAY); }
         if (!subruta) {
-          const sesionIndice = await sesionDe(req);
-          const usuarioIndice = sesionIndice ? sesionIndice.usuario : '';
+          const usuarioIndice = await usuarioDeGateway(req);
           const endpoints = [];
           for (const [ruta, item] of Object.entries(gateway.paths || {})) {
             const metodos = Object.keys(item || {})
@@ -1075,33 +1097,35 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           }
           return json(res, 200, {
             app: nombreGateway, gateway: `/app/${nombreGateway}`, endpoints,
-          }, CABECERAS_CORS);
+          }, CABECERAS_GATEWAY);
         }
         const rutaGateway = `/${subruta.replace(/^\/+|\/+$/g, '')}`;
         const metodoGateway = String(req.method || '').toLowerCase();
         const op = operacionDe(gateway, rutaGateway, metodoGateway);
-        if (op && aclDe(op).modo === 'usuarios') {
-          const sesionGateway = await sesionDe(req);
-          if (!sesionGateway) {
+        if (op && aclDe(op).modo !== 'todos') {
+          const usuarioGateway = await usuarioDeGateway(req);
+          if (!usuarioGateway) {
             return json(res, 401, {
-              error: 'este endpoint es solo para usuarios autorizados: entra en tu cuenta en /entrar',
+              error: aclDe(op).modo === 'autenticados'
+                ? 'este endpoint es para usuarios autenticados: inicia sesión o envía un token Bearer válido'
+                : 'este endpoint es solo para usuarios autorizados: inicia sesión o envía un token Bearer válido',
               codigo: 'acl',
-            }, CABECERAS_CORS);
+            }, CABECERAS_GATEWAY);
           }
-          if (!permiteAcceso(op, sesionGateway.usuario)) {
-            return json(res, 403, { error: 'tu cuenta no tiene acceso a este endpoint', codigo: 'acl' }, CABECERAS_CORS);
+          if (!permiteAcceso(op, usuarioGateway)) {
+            return json(res, 403, { error: 'tu cuenta no tiene acceso a este endpoint', codigo: 'acl' }, CABECERAS_GATEWAY);
           }
         }
         if (!op) {
           const permitidos = metodosDe(gateway, rutaGateway);
           if (permitidos.length) {
             res.writeHead(405, {
-              ...CABECERAS_CORS, Allow: permitidos.map((m) => m.toUpperCase()).join(', '),
+              ...CABECERAS_GATEWAY, Allow: permitidos.map((m) => m.toUpperCase()).join(', '),
               'Content-Type': 'application/json; charset=utf-8',
             });
             return res.end(JSON.stringify({ error: 'método no permitido en ese endpoint' }));
           }
-          return json(res, 404, { error: 'endpoint no configurado en el gateway' }, CABECERAS_CORS);
+          return json(res, 404, { error: 'endpoint no configurado en el gateway' }, CABECERAS_GATEWAY);
         }
         try {
           const vars = gateway['x-env'] || {};
@@ -1117,7 +1141,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
             try {
               cuerpo = await leerCuerpo(req, 4 * 1024 * 1024);
             } catch {
-              return json(res, 413, { error: 'el cuerpo es demasiado grande para el proxy' }, CABECERAS_CORS);
+              return json(res, 413, { error: 'el cuerpo es demasiado grande para el proxy' }, CABECERAS_GATEWAY);
             }
           }
           const ms = Math.min(Math.max(Number(op['x-timeout-ms']) || 15000, 100), 60000);
@@ -1136,13 +1160,13 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
             return json(res, 502, {
               error: e && e.name === 'AbortError'
                 ? 'el destino no respondió a tiempo' : 'no se pudo conectar con el destino',
-            }, CABECERAS_CORS);
+            }, CABECERAS_GATEWAY);
           } finally {
             clearTimeout(reloj);
           }
           const cuerpoArriba = Buffer.from(await arriba.arrayBuffer());
           const salida = {
-            ...CABECERAS_CORS,
+            ...CABECERAS_GATEWAY,
             'Content-Type': arriba.headers.get('content-type') || 'application/octet-stream',
             'Cache-Control': 'no-store',
           };
@@ -1152,7 +1176,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           return res.end(req.method === 'HEAD' ? undefined : cuerpoArriba);
         } catch (e) {
           const status = e instanceof ErrorGateway ? e.status : 500;
-          return json(res, status, { error: e && e.message ? e.message : 'error del gateway' }, CABECERAS_CORS);
+          return json(res, status, { error: e && e.message ? e.message : 'error del gateway' }, CABECERAS_GATEWAY);
         }
       }
 
@@ -2263,6 +2287,13 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           return redirigir(res, ruta(`${volver}?aviso=variable_borrada`));
         }
         if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(nombreVar)) return redirigir(res, ruta(`${volver}?aviso=variable_nombre`));
+        const original = String(datos.original || '').trim();
+        if (original && original !== nombreVar) {
+          if (Object.prototype.hasOwnProperty.call(vars, nombreVar)) {
+            return redirigir(res, ruta(`${volver}?aviso=variable_existe`));
+          }
+          if (Object.prototype.hasOwnProperty.call(vars, original)) delete vars[original];
+        }
         vars[nombreVar] = String(datos.valor ?? '');
         await almacen.guardarGateway(app.nombre, { ...actual, 'x-env': vars });
         return redirigir(res, ruta(`${volver}?aviso=variable`));
@@ -2305,8 +2336,8 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         const previa = paths[clave] && paths[clave][metodo] ? paths[clave][metodo] : {};
         const traeAcceso = params.has('acceso');
         const acceso = traeAcceso
-          ? (String(datos.acceso || '') === 'usuarios' ? 'usuarios' : 'todos')
-          : (previa['x-acceso'] === 'usuarios' ? 'usuarios' : 'todos');
+          ? (['usuarios', 'autenticados'].includes(String(datos.acceso || '')) ? String(datos.acceso) : 'todos')
+          : (['usuarios', 'autenticados'].includes(previa['x-acceso']) ? previa['x-acceso'] : 'todos');
         let usuarios = Array.isArray(previa['x-usuarios'])
           ? [...new Set(previa['x-usuarios'].map((u) => String(u).trim().toLowerCase()).filter(Boolean))] : [];
         if (acceso === 'usuarios') {

@@ -413,12 +413,15 @@ de la app como un documento **OpenAPI 3** con extensión propia:
   `servers[0].url + ruta`) y opcionalmente `x-headers` (cabeceras hacia el destino). `x-env` guarda
   las variables de entorno de la app; en cualquier texto se sustituyen `{{NOMBRE}}` y `${NOMBRE}`
   (si falta una variable, el proxy responde 500 diciendo cuál).
-- **ACL por endpoint**: `x-acceso` es `todos` (abierto a cualquiera, por defecto) o `usuarios`
-  (solo las cuentas de la lista `x-usuarios`, con su sesión iniciada en este servidor: 401 sin
-  sesión y 403 si la cuenta no está en la lista). El índice solo lista los endpoints accesibles para
-  quien pregunta.
-- La interfaz HTML permite gestionar variables, añadir/actualizar/borrar endpoints (ruta pública,
-  método, URL destino, cabeceras, acceso y cuentas autorizadas) y editar el OpenAPI completo a mano.
+- **ACL por endpoint** (`x-acceso`): `todos` (abierto a cualquiera, por defecto), `autenticados`
+  (cualquier cuenta autenticada) o `usuarios` (solo las cuentas de `x-usuarios`). Para los dos
+  últimos se acepta la **sesión** del sitio o un **token Bearer de remoteStorage** válido de una
+  cuenta (el de un almacén de app/grupo vale como la cuenta que lo aprobó): sin credenciales → 401
+  y cuenta no autorizada → 403, ambos con `codigo: "acl"`. El índice `/app/<app>` solo lista los
+  endpoints accesibles para quien pregunta. Las respuestas del gateway llevan CORS con POST y PATCH.
+- La interfaz HTML permite gestionar **variables de entorno** (crear, cambiar valor y **renombrar**;
+  el nombre no puede chocar con otra), añadir/actualizar/borrar endpoints (ruta pública, método,
+  URL destino, cabeceras, acceso y cuentas autorizadas) y editar el OpenAPI completo a mano.
 
 ## Almacenes compartidos
 
