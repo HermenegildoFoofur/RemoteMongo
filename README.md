@@ -384,7 +384,7 @@ separar sus datos de la cuenta.
   la pestaña **Apps conectadas** de la app (cualquier cuenta con permiso en algún almacén puede
   desconectar).
 - **Configuración con su propio menú lateral**: al entrar en una app (`/panel/misapps/<app>`) el
-  sidebar cambia a **Resumen, Almacenes, Apps conectadas, Datos y Registro**, con un enlace de
+  sidebar cambia a **Resumen, Almacenes, Apps conectadas, Gateway, Datos y Registro**, con un enlace de
   vuelta a Mis Apps; el registro (`/panel/registro?grupo=<app>`) mantiene ese menú de la app.
   Los datos se exploran en `/datos/grupo/<app>/…`.
 - **Exportar e importar**: cada almacén de la app tiene sus botones Exportar e Importar en la
@@ -396,6 +396,29 @@ separar sus datos de la cuenta.
 - **Borrar la app** (solo el dueño) borra sus almacenes, documentos y conexiones. Por dentro las
   apps se guardan en la colección `grupos` con `tipo: "app"`, así que entran en las copias
   completas y no aparecen mezcladas en `/panel/grupos` ni en los listados de grupos.
+
+## Gateway por app (`/app/<app>`, proxy con OpenAPI)
+
+Cada app puede publicar un **gateway/proxy** en `https://<dominio>/app/<app>`. Se configura desde
+`/panel/misapps/<app>/gateway` (solo la cuenta dueña de la app) y la configuración se guarda dentro
+de la app como un documento **OpenAPI 3** con extensión propia:
+
+- `GET /app/<app>` devuelve el índice JSON de endpoints accesibles para quien pregunta
+  (`{app, gateway, endpoints}`).
+- `GET|POST|PUT|PATCH|DELETE /app/<app>/<ruta>` hace de proxy al destino configurado para ese método:
+  reenvía la query y el cuerpo (máximo 4 MB) y las cabeceras `accept`, `content-type` y
+  `accept-language`; devuelve estado, `content-type`, `content-disposition` y cuerpo del destino
+  (timeout 15 s, configurable con `x-timeout-ms` hasta 60 s).
+- En el OpenAPI cada operación lleva `x-upstream-url` (URL destino; si falta se usa
+  `servers[0].url + ruta`) y opcionalmente `x-headers` (cabeceras hacia el destino). `x-env` guarda
+  las variables de entorno de la app; en cualquier texto se sustituyen `{{NOMBRE}}` y `${NOMBRE}`
+  (si falta una variable, el proxy responde 500 diciendo cuál).
+- **ACL por endpoint**: `x-acceso` es `todos` (abierto a cualquiera, por defecto) o `usuarios`
+  (solo las cuentas de la lista `x-usuarios`, con su sesión iniciada en este servidor: 401 sin
+  sesión y 403 si la cuenta no está en la lista). El índice solo lista los endpoints accesibles para
+  quien pregunta.
+- La interfaz HTML permite gestionar variables, añadir/actualizar/borrar endpoints (ruta pública,
+  método, URL destino, cabeceras, acceso y cuentas autorizadas) y editar el OpenAPI completo a mano.
 
 ## Almacenes compartidos
 

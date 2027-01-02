@@ -23,6 +23,10 @@ import {
   opcionesDeAlta,
 } from './passkeys.js';
 import { fusionarTexto } from './mezcla.js';
+import {
+  ErrorGateway, METODOS, gatewayVacio, normalizarGateway, operacionDe, metodosDe,
+  urlDestino, cabecerasDestino, listaDeEndpoints, aclDe, permiteAcceso,
+} from './gateway.js';
 import { recogerCorreo, transporteCorreo, errorLegible } from './correo.js';
 import {
   guardarAjustes, guardarInstalacion, leerInstalacion, claveDeCifrado, normalizarRutaBase, CUOTA_BASE, dirCopias,
@@ -1039,6 +1043,119 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           ...(guardado.aprobadoPor ? { rs_user: guardado.aprobadoPor } : {}) });
       }
 
+      /* ------------------------------------------------ gateway público (/app/app/…) */
+      if (camino === '/app' || camino.startsWith('/app/')) {
+        if (req.method === 'OPTIONS') {
+          res.writeHead(204, CABECERAS_CORS);
+          return res.end();
+        }
+        const cola = camino.slice('/app'.length).replace(/^\/+/, '');
+        const barra = cola.indexOf('/');
+        let nombreGateway = '';
+        try {
+          nombreGateway = decodeURIComponent(barra === -1 ? cola : cola.slice(0, barra)).toLowerCase();
+        } catch { nombreGateway = ''; }
+        const appGateway = nombreGateway ? await almacen.app(nombreGateway) : null;
+        if (!appGateway) return json(res, 404, { error: 'no existe esa app' }, CABECERAS_CORS);
+        const gateway = await almacen.gatewayDe(nombreGateway);
+        if (!gateway) return json(res, 404, { error: 'esa app no tiene gateway configurado' }, CABECERAS_CORS);
+        const subrutaBruta = barra === -1 ? '' : cola.slice(barra + 1);
+        let subruta = '';
+        try {
+          subruta = subrutaBruta.split('/').map((x) => decodeURIComponent(x)).join('/');
+        } catch { return json(res, 400, { error: 'ruta no válida' }, CABECERAS_CORS); }
+        if (!subruta) {
+          const sesionIndice = await sesionDe(req);
+          const usuarioIndice = sesionIndice ? sesionIndice.usuario : '';
+          const endpoints = [];
+          for (const [ruta, item] of Object.entries(gateway.paths || {})) {
+            const metodos = Object.keys(item || {})
+              .filter((m) => METODOS.includes(m) && permiteAcceso(item[m], usuarioIndice));
+            if (metodos.length) endpoints.push({ ruta, metodos });
+          }
+          return json(res, 200, {
+            app: nombreGateway, gateway: `/app/${nombreGateway}`, endpoints,
+          }, CABECERAS_CORS);
+        }
+        const rutaGateway = `/${subruta.replace(/^\/+|\/+$/g, '')}`;
+        const metodoGateway = String(req.method || '').toLowerCase();
+        const op = operacionDe(gateway, rutaGateway, metodoGateway);
+        if (op && aclDe(op).modo === 'usuarios') {
+          const sesionGateway = await sesionDe(req);
+          if (!sesionGateway) {
+            return json(res, 401, {
+              error: 'este endpoint es solo para usuarios autorizados: entra en tu cuenta en /entrar',
+              codigo: 'acl',
+            }, CABECERAS_CORS);
+          }
+          if (!permiteAcceso(op, sesionGateway.usuario)) {
+            return json(res, 403, { error: 'tu cuenta no tiene acceso a este endpoint', codigo: 'acl' }, CABECERAS_CORS);
+          }
+        }
+        if (!op) {
+          const permitidos = metodosDe(gateway, rutaGateway);
+          if (permitidos.length) {
+            res.writeHead(405, {
+              ...CABECERAS_CORS, Allow: permitidos.map((m) => m.toUpperCase()).join(', '),
+              'Content-Type': 'application/json; charset=utf-8',
+            });
+            return res.end(JSON.stringify({ error: 'método no permitido en ese endpoint' }));
+          }
+          return json(res, 404, { error: 'endpoint no configurado en el gateway' }, CABECERAS_CORS);
+        }
+        try {
+          const vars = gateway['x-env'] || {};
+          const urlDest = urlDestino(gateway, rutaGateway, op, url.search ? url.search.slice(1) : '', vars);
+          const cabeceras = {};
+          for (const h of ['accept', 'content-type', 'accept-language']) {
+            if (req.headers[h]) cabeceras[h] = req.headers[h];
+          }
+          Object.assign(cabeceras, cabecerasDestino(op, vars));
+          const metodoArriba = String(op['x-upstream-method'] || req.method).toUpperCase();
+          let cuerpo = null;
+          if (!['GET', 'HEAD'].includes(metodoArriba)) {
+            try {
+              cuerpo = await leerCuerpo(req, 4 * 1024 * 1024);
+            } catch {
+              return json(res, 413, { error: 'el cuerpo es demasiado grande para el proxy' }, CABECERAS_CORS);
+            }
+          }
+          const ms = Math.min(Math.max(Number(op['x-timeout-ms']) || 15000, 100), 60000);
+          const ctrl = new AbortController();
+          const reloj = setTimeout(() => ctrl.abort(), ms);
+          let arriba;
+          try {
+            arriba = await fetch(urlDest, {
+              method: metodoArriba,
+              headers: cabeceras,
+              body: !['GET', 'HEAD'].includes(metodoArriba) && cuerpo && cuerpo.length ? cuerpo : undefined,
+              signal: ctrl.signal,
+              redirect: 'follow',
+            });
+          } catch (e) {
+            return json(res, 502, {
+              error: e && e.name === 'AbortError'
+                ? 'el destino no respondió a tiempo' : 'no se pudo conectar con el destino',
+            }, CABECERAS_CORS);
+          } finally {
+            clearTimeout(reloj);
+          }
+          const cuerpoArriba = Buffer.from(await arriba.arrayBuffer());
+          const salida = {
+            ...CABECERAS_CORS,
+            'Content-Type': arriba.headers.get('content-type') || 'application/octet-stream',
+            'Cache-Control': 'no-store',
+          };
+          const disposicion = arriba.headers.get('content-disposition');
+          if (disposicion) salida['Content-Disposition'] = disposicion;
+          res.writeHead(arriba.status, salida);
+          return res.end(req.method === 'HEAD' ? undefined : cuerpoArriba);
+        } catch (e) {
+          const status = e instanceof ErrorGateway ? e.status : 500;
+          return json(res, status, { error: e && e.message ? e.message : 'error del gateway' }, CABECERAS_CORS);
+        }
+      }
+
       /* --------------------------------------------------------------- almacén */
       if (camino.startsWith('/storage/')) {
         /* Barra doble: `/storage/herme//quemo/…` es lo mismo que `/storage/herme/quemo/…`.
@@ -1922,11 +2039,14 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
           partes = camino.slice('/panel/misapps/'.length).split('/').filter(Boolean).map(decodeURIComponent);
         } catch { partes = []; }
         const nombre = String(partes[0] || '').toLowerCase();
-        const seccion = ['almacenes', 'conectadas'].includes(partes[1]) ? partes[1] : 'resumen';
+        const seccion = ['almacenes', 'conectadas', 'gateway'].includes(partes[1]) ? partes[1] : 'resumen';
         if (!nombre) return redirigir(res, ruta('/panel/misapps'));
         const app = await almacen.app(nombre);
         if (!app || !(await accesoApp(almacen, app, cuenta.usuario))) {
           return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        }
+        if (seccion === 'gateway' && app.creador !== cuenta.usuario) {
+          return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(nombre)}?aviso=permiso`));
         }
         if (partes.length > 2) {
           return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(nombre)}/${seccion}`));
@@ -1962,10 +2082,13 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
         const cuentas = (await almacen.listarUsuarios()).map((u) => u.usuario);
         const conPermiso = { ...app, puedeCrear: await almacen.puedeCrearAlmacen(app.nombre, cuenta.usuario) };
+        const gateway = seccion === 'gateway'
+          ? normalizarGateway((await almacen.gatewayDe(app.nombre)) || gatewayVacio(app.nombre), { titulo: app.nombre })
+          : null;
         return respuesta(res, 200, fichaApp({
           usuario: cuenta.usuario, rol: cuenta.rol || 'usuario', app: conPermiso, seccion,
           almacenes, conectadas, cuentas, dominio: ajustes.dominio, raiz: raizPeticion,
-          aviso: String(url.searchParams.get('aviso') || ''),
+          gateway, aviso: String(url.searchParams.get('aviso') || ''),
         }));
       }
 
@@ -2121,6 +2244,111 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         await almacen.darEscritura(app.nombre, espacio, usuario, nivel === 'rw');
         await almacen.darLectura(app.nombre, espacio, usuario, nivel === 'r');
         return redirigir(res, ruta(`${base}?aviso=permisos`));
+      }
+
+      /* Configuración del gateway (OpenAPI + variables de entorno): solo el dueño de la app. */
+      if (camino === '/panel/misapps/gateway/variable' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app || app.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        const volver = `/panel/misapps/${encodeURIComponent(app.nombre)}/gateway`;
+        const actual = normalizarGateway((await almacen.gatewayDe(app.nombre)) || gatewayVacio(app.nombre), { titulo: app.nombre });
+        const vars = { ...(actual['x-env'] || {}) };
+        const nombreVar = String(datos.nombre || '').trim();
+        if (String(datos.accion || '') === 'borrar') {
+          delete vars[nombreVar];
+          await almacen.guardarGateway(app.nombre, { ...actual, 'x-env': vars });
+          return redirigir(res, ruta(`${volver}?aviso=variable_borrada`));
+        }
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(nombreVar)) return redirigir(res, ruta(`${volver}?aviso=variable_nombre`));
+        vars[nombreVar] = String(datos.valor ?? '');
+        await almacen.guardarGateway(app.nombre, { ...actual, 'x-env': vars });
+        return redirigir(res, ruta(`${volver}?aviso=variable`));
+      }
+
+      if (camino === '/panel/misapps/gateway/endpoint' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const crudo = (await leerCuerpo(req)).toString('utf8');
+        const params = new URLSearchParams(crudo);
+        const datos = Object.fromEntries(params);
+        const app = await almacen.app(datos.app);
+        if (!app || app.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        const volver = `/panel/misapps/${encodeURIComponent(app.nombre)}/gateway`;
+        const actual = normalizarGateway((await almacen.gatewayDe(app.nombre)) || gatewayVacio(app.nombre), { titulo: app.nombre });
+        const rutaEnd = String(datos.ruta || '').trim();
+        const clave = `/${rutaEnd.replace(/^\/+|\/+$/g, '')}`;
+        if (clave === '/' || /\s|\.\./.test(clave)) return redirigir(res, ruta(`${volver}?aviso=ruta`));
+        const metodo = String(datos.metodo || '').toLowerCase();
+        if (!METODOS.includes(metodo)) return redirigir(res, ruta(`${volver}?aviso=metodo`));
+        const paths = { ...(actual.paths || {}) };
+        if (String(datos.accion || '') === 'borrar') {
+          if (paths[clave]) {
+            const copia = { ...paths[clave] };
+            delete copia[metodo];
+            if (Object.keys(copia).length) paths[clave] = copia; else delete paths[clave];
+          }
+          await almacen.guardarGateway(app.nombre, { ...actual, paths });
+          return redirigir(res, ruta(`${volver}?aviso=endpoint_borrado`));
+        }
+        const destino = String(datos.destino || '').trim();
+        if (!destino) return redirigir(res, ruta(`${volver}?aviso=destino`));
+        const cabeceras = {};
+        for (const linea of String(datos.cabeceras || '').split(/\r?\n/)) {
+          if (!linea.trim()) continue;
+          const pos = linea.indexOf(':');
+          if (pos < 1) return redirigir(res, ruta(`${volver}?aviso=cabecera`));
+          cabeceras[linea.slice(0, pos).trim()] = linea.slice(pos + 1).trim();
+        }
+        const previa = paths[clave] && paths[clave][metodo] ? paths[clave][metodo] : {};
+        const traeAcceso = params.has('acceso');
+        const acceso = traeAcceso
+          ? (String(datos.acceso || '') === 'usuarios' ? 'usuarios' : 'todos')
+          : (previa['x-acceso'] === 'usuarios' ? 'usuarios' : 'todos');
+        let usuarios = Array.isArray(previa['x-usuarios'])
+          ? [...new Set(previa['x-usuarios'].map((u) => String(u).trim().toLowerCase()).filter(Boolean))] : [];
+        if (acceso === 'usuarios') {
+          if (traeAcceso || params.has('usuarios') || !previa['x-acceso']) {
+            const marcados = [...new Set(params.getAll('usuarios').map((u) => String(u).trim().toLowerCase()).filter(Boolean))];
+            for (const u of marcados) {
+              if (!(await almacen.usuario(u))) return redirigir(res, ruta(`${volver}?aviso=usuario`));
+            }
+            if (!marcados.length) return redirigir(res, ruta(`${volver}?aviso=usuarios`));
+            usuarios = marcados;
+          } else if (!usuarios.length) {
+            return redirigir(res, ruta(`${volver}?aviso=usuarios`));
+          }
+        } else {
+          usuarios = [];
+        }
+        const nuevaOp = { ...previa, 'x-upstream-url': destino, 'x-acceso': acceso, 'x-usuarios': usuarios };
+        if (Object.keys(cabeceras).length) nuevaOp['x-headers'] = cabeceras; else delete nuevaOp['x-headers'];
+        paths[clave] = { ...(paths[clave] || {}), [metodo]: nuevaOp };
+        await almacen.guardarGateway(app.nombre, { ...actual, paths });
+        return redirigir(res, ruta(`${volver}?aviso=endpoint`));
+      }
+
+      if (camino === '/panel/misapps/gateway/openapi' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app || app.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        const volver = `/panel/misapps/${encodeURIComponent(app.nombre)}/gateway`;
+        let doc;
+        try { doc = JSON.parse(String(datos.texto || '')); } catch {
+          return redirigir(res, ruta(`${volver}?aviso=json`));
+        }
+        let limpio;
+        try {
+          limpio = normalizarGateway(doc, { titulo: app.nombre });
+        } catch (e) {
+          return redirigir(res, ruta(`${volver}?aviso=openapi`));
+        }
+        await almacen.guardarGateway(app.nombre, limpio);
+        return redirigir(res, ruta(`${volver}?aviso=openapi_guardado`));
       }
 
       if (camino === '/panel/misapps/revocar' && req.method === 'POST') {

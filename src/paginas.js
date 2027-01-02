@@ -154,6 +154,7 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('resumen', `/panel/misapps/${appCod}`, 'fa-solid fa-circle-info', 'Resumen')}
       ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, 'fa-solid fa-box-archive', 'Almacenes')}
       ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
+      ${enlace('gateway', `/panel/misapps/${appCod}/gateway`, 'fa-solid fa-plug', 'Gateway')}
       ${enlace('datos', `/datos/grupo/${appCod}`, 'fa-solid fa-folder-open', 'Datos')}
       <div id="datos-subarbol" data-modo="app" data-app="${esc(app)}"
            class="ml-6 hidden space-y-0.5 border-l border-borde pl-3" aria-label="Almacenes de la app"></div>
@@ -3373,9 +3374,11 @@ export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz =
 }
 
 /** Configuración de una app: secciones con su propio menú lateral. */
+const METODOS_GATEWAY = ['get', 'post', 'put', 'patch', 'delete'];
+
 export function fichaApp({
   usuario = '', rol = 'usuario', app = {}, seccion = 'resumen', almacenes = [], conectadas = [],
-  cuentas = [], raiz = '', dominio = '', aviso = '', error = '',
+  cuentas = [], raiz = '', dominio = '', aviso = '', error = '', gateway = null,
 } = {}) {
   const nombre = String(app.nombre || '');
   const cod = encodeURIComponent(nombre);
@@ -3392,6 +3395,15 @@ export function fichaApp({
     permisos: 'Permisos del almacén actualizados.',
     abierto: 'Quién puede entrar en el almacén: actualizado.',
     renombrada: 'App renombrada.', renombrado: 'Almacén renombrado.',
+    variable: 'Variable guardada.', variable_borrada: 'Variable borrada.',
+    variable_nombre: 'El nombre de la variable no vale: letras, números y guion bajo, empezando por letra o guion bajo.',
+    endpoint: 'Endpoint guardado.', endpoint_borrado: 'Endpoint borrado.',
+    ruta: 'La ruta no vale: empieza por /, sin espacios ni «..», y no puede ser solo / .',
+    metodo: 'Método no válido.', destino: 'Falta la URL destino.', cabecera: 'Cabecera no válida: escribe Nombre: valor.',
+    usuarios: 'Si el endpoint es solo para usuarios, marca al menos una cuenta.',
+    usuario: 'Alguna de las cuentas marcadas no existe.',
+    json: 'El texto no es JSON válido.', openapi: 'El OpenAPI no vale: revisa paths, métodos y x-env.',
+    openapi_guardado: 'OpenAPI guardado.',
     revocado: 'Conexión desconectada.', borrado_almacen: 'Almacén borrado.',
   };
   const totalDocs = almacenes.reduce((s, a) => s + (a.documentos || 0), 0);
@@ -3526,6 +3538,156 @@ export function fichaApp({
       </form>
     </section>` : `<p class="mt-4 text-xs text-tenue">Solo la cuenta dueña de la app puede crear almacenes.</p>`}`;
 
+  const gw = gateway && typeof gateway === 'object' ? gateway : { 'x-env': {}, paths: {} };
+  const gwVars = gw['x-env'] || {};
+  const gwEndpoints = [];
+  for (const [ruta, item] of Object.entries(gw.paths || {})) {
+    for (const metodo of METODOS_GATEWAY) {
+      if (item && item[metodo] && typeof item[metodo] === 'object') {
+        gwEndpoints.push({ ruta, metodo, op: item[metodo] });
+      }
+    }
+  }
+  const bloqueGateway = `
+    <section class="caja">
+      <h2 class="text-base font-semibold">Gateway de la app</h2>
+      <p class="mt-1 text-sm text-tenue">Publica <span class="mono">${esc(dominio)}/app/${esc(nombre)}</span>
+        como proxy hacia los destinos que configures. La configuración se guarda como un OpenAPI 3
+        (con las variables en <span class="mono">x-env</span>).</p>
+      <p class="mt-2 text-xs text-tenue">Cada endpoint se llama en
+        <span class="mono">https://${esc(dominio)}/app/${esc(nombre)}/&lt;ruta&gt;</span>;
+        <span class="mono">/app/${esc(nombre)}</span> devuelve el índice de endpoints.</p>
+    </section>
+
+    <section class="caja mt-4">
+      <h2 class="text-base font-semibold">Variables de entorno</h2>
+      <p class="mt-1 text-sm text-tenue">Se usan en las URLs destino y en las cabeceras como
+        <span class="mono">{{NOMBRE}}</span> o <span class="mono">\${NOMBRE}</span>.</p>
+      ${Object.keys(gwVars).length ? `<ul class="mt-3 divide-y divide-borde">
+        ${Object.entries(gwVars).map(([k, v]) => `<li class="flex flex-wrap items-end gap-2 py-2">
+          <form method="post" action="panel/misapps/gateway/variable" class="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="accion" value="guardar">
+            <input type="hidden" name="nombre" value="${esc(k)}">
+            <div>
+              <label class="etiqueta" for="var-${esc(k)}">${esc(k)}</label>
+              <input class="campo px-2 py-1 text-xs font-mono" id="var-${esc(k)}" name="valor" value="${esc(v)}">
+            </div>
+            <button class="boton-suave px-2 py-0.5 text-xs">Guardar</button>
+          </form>
+          <form method="post" action="panel/misapps/gateway/variable" class="m-0">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="accion" value="borrar">
+            <input type="hidden" name="nombre" value="${esc(k)}">
+            <button class="boton-peligro px-2 py-0.5 text-xs">Borrar</button>
+          </form>
+        </li>`).join('')}
+      </ul>` : '<p class="mt-2 text-xs text-tenue">Todavía no hay variables.</p>'}
+      <form method="post" action="panel/misapps/gateway/variable" class="mt-3 flex flex-wrap items-end gap-2 border-t border-borde pt-3">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <input type="hidden" name="accion" value="guardar">
+        <div>
+          <label class="etiqueta" for="var-nueva">Nueva variable</label>
+          <input class="campo px-2 py-1 text-xs font-mono" id="var-nueva" name="nombre"
+                 placeholder="API_KEY" required pattern="[A-Za-z_][A-Za-z0-9_]*">
+        </div>
+        <div>
+          <label class="etiqueta" for="var-valor">Valor</label>
+          <input class="campo px-2 py-1 text-xs font-mono" id="var-valor" name="valor" autocomplete="off">
+        </div>
+        <button class="boton-suave px-2 py-0.5 text-xs">Añadir variable</button>
+      </form>
+    </section>
+
+    <section class="caja mt-4">
+      <h2 class="text-base font-semibold">Endpoints del proxy</h2>
+      ${gwEndpoints.length ? `<ul class="mt-3 divide-y divide-borde">
+        ${gwEndpoints.map(({ ruta, metodo, op }) => `<li class="flex flex-wrap items-start justify-between gap-2 py-2">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="pastilla mono uppercase">${esc(metodo)}</span>
+              <span class="mono break-all text-sm">/app/${esc(nombre)}${esc(ruta)}</span>
+            </div>
+            <div class="mt-1 break-all text-xs text-tenue">→ <span class="mono">${esc(op['x-upstream-url'] || '(servers[0] + ruta)')}</span></div>
+            ${op['x-headers'] ? `<div class="mt-1 text-xs text-tenue">Cabeceras: <span class="mono">${esc(Object.keys(op['x-headers']).join(', '))}</span></div>` : ''}
+            <div class="mt-1 text-xs text-tenue">Acceso: <strong>${op['x-acceso'] === 'usuarios'
+              ? `solo usuarios (${esc((op['x-usuarios'] || []).join(', ') || 'ninguno')})`
+              : 'abierto a cualquiera'}</strong></div>
+          </div>
+          <form method="post" action="panel/misapps/gateway/endpoint" class="m-0"
+                data-confirmar="Se borrará ese endpoint del gateway.">
+            <input type="hidden" name="app" value="${esc(nombre)}">
+            <input type="hidden" name="accion" value="borrar">
+            <input type="hidden" name="ruta" value="${esc(ruta)}">
+            <input type="hidden" name="metodo" value="${esc(metodo)}">
+            <button class="boton-peligro px-2 py-0.5 text-xs">Borrar</button>
+          </form>
+        </li>`).join('')}
+      </ul>` : '<p class="mt-2 text-xs text-tenue">Todavía no hay endpoints. Añade uno abajo.</p>'}
+      <form method="post" action="panel/misapps/gateway/endpoint" class="mt-4 space-y-3 border-t border-borde pt-4">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <input type="hidden" name="accion" value="guardar">
+        <div class="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label class="etiqueta" for="gw-ruta">Ruta pública</label>
+            <input class="campo font-mono" id="gw-ruta" name="ruta" placeholder="/api/buscar" required>
+          </div>
+          <div>
+            <label class="etiqueta" for="gw-metodo">Método</label>
+            <select class="campo" id="gw-metodo" name="metodo">
+              ${METODOS_GATEWAY.map((m) => `<option value="${m}">${m.toUpperCase()}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label class="etiqueta" for="gw-destino">URL destino</label>
+            <input class="campo font-mono" id="gw-destino" name="destino" placeholder="https://destino.example/api?clave={{TOKEN}}" required>
+          </div>
+        </div>
+        <div>
+          <label class="etiqueta" for="gw-cabeceras">Cabeceras al destino (una por línea, Nombre: valor)</label>
+          <textarea class="campo font-mono text-xs" id="gw-cabeceras" name="cabeceras" rows="3"
+                    placeholder="Authorization: Bearer {{TOKEN}}" spellcheck="false"></textarea>
+        </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label class="etiqueta" for="gw-acceso">Acceso al endpoint</label>
+            <select class="campo" id="gw-acceso" name="acceso">
+              <option value="todos">Abierto a cualquiera</option>
+              <option value="usuarios">Solo usuarios autorizados</option>
+            </select>
+            <p class="ayuda">Los usuarios autorizados entran con su sesión iniciada en este servidor.</p>
+          </div>
+          <div>
+            <span class="etiqueta">Usuarios autorizados (si es solo para usuarios)</span>
+            <div class="flex flex-wrap gap-2">
+              ${cuentas.length ? cuentas.map((c) => `<label class="flex items-center gap-1 text-xs">
+                <input type="checkbox" name="usuarios" value="${esc(c)}"> <span class="mono">${esc(c)}</span></label>`).join('')
+                : '<span class="text-xs text-tenue">No hay cuentas en el servidor.</span>'}
+            </div>
+          </div>
+        </div>
+        <button class="boton-principal">Guardar endpoint</button>
+        <p class="ayuda">Si guardas una ruta y método que ya existen, se actualizan. El proxy reenvía la query
+          y el cuerpo tal cual.</p>
+      </form>
+    </section>
+
+    <section class="caja mt-4">
+      <details>
+        <summary class="cursor-pointer text-sm text-acento">Archivo OpenAPI (avanzado)</summary>
+        <p class="mt-2 text-xs text-tenue">Puedes editar el OpenAPI completo a mano. Cada endpoint usa
+          <span class="mono">x-upstream-url</span> y opcionalmente <span class="mono">x-headers</span>;
+          el acceso se define con <span class="mono">x-acceso</span> (<span class="mono">todos</span> o
+          <span class="mono">usuarios</span>) y <span class="mono">x-usuarios</span> (lista de cuentas);
+          las variables viven en <span class="mono">x-env</span>.</p>
+        <form method="post" action="panel/misapps/gateway/openapi" class="mt-2 space-y-2">
+          <input type="hidden" name="app" value="${esc(nombre)}">
+          <textarea class="campo font-mono text-xs" name="texto" rows="18" spellcheck="false">${esc(JSON.stringify(gw, null, 2))}</textarea>
+          <button class="boton-suave px-3 py-1 text-xs">Guardar OpenAPI</button>
+        </form>
+      </details>
+    </section>`;
+
   const bloqueConectadas = `
     ${!conectadas.length ? `<div class="caja text-sm text-tenue">Ninguna aplicación conectada todavía. Conecta una app
       usando la dirección <span class="mono">${esc(nombre)}@${esc(dominio)}</span>; cuando la autorices aparecerá aquí.</div>` : ''}
@@ -3574,6 +3736,8 @@ export function fichaApp({
           <p class="mt-1 text-xs text-tenue">Crear almacenes app+nombre@ y dar permisos por defecto y por cuenta.</p></a>
         <a class="caja p-3! hover:border-acento" href="${base}/conectadas"><strong><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i> Apps conectadas</strong>
           <p class="mt-1 text-xs text-tenue">Conexiones autorizadas y desconectar.</p></a>
+        <a class="caja p-3! hover:border-acento" href="${base}/gateway"><strong><i class="fa-solid fa-plug" aria-hidden="true"></i> Gateway</strong>
+          <p class="mt-1 text-xs text-tenue">Proxy público /app/${esc(nombre)} con endpoints y variables.</p></a>
         <a class="caja p-3! hover:border-acento" href="datos/grupo/${cod}"><strong><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Datos</strong>
           <p class="mt-1 text-xs text-tenue">Explorar y editar los documentos de sus almacenes.</p></a>
       </div>
@@ -3604,7 +3768,8 @@ export function fichaApp({
     </section>` : ''}`;
 
   const contenido = seccion === 'almacenes' ? bloqueAlmacenes
-    : seccion === 'conectadas' ? bloqueConectadas : bloqueResumen;
+    : seccion === 'conectadas' ? bloqueConectadas
+      : seccion === 'gateway' ? bloqueGateway : bloqueResumen;
 
   return pagina(`App ${nombre}`, `
     <div class="mb-5">

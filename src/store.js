@@ -584,6 +584,17 @@ export class AlmacenMongo {
     const g = await this.grupo(nombre);
     return g && g.tipo === 'app' ? g : null;
   }
+  /** Documento OpenAPI del gateway de una app (null si aún no tiene). */
+  async gatewayDe(nombre) {
+    const g = await this.grupo(nombre);
+    return g && g.tipo === 'app' ? (g.gateway || null) : null;
+  }
+  async guardarGateway(nombre, gateway) {
+    const r = await this.grupos.updateOne(
+      { nombre: trocear(nombre).cuenta, tipo: 'app' }, { $set: { gateway } },
+    );
+    return r.matchedCount > 0;
+  }
   async esMiembro(nombre, usuario) {
     const g = await this.grupo(nombre);
     return Boolean(g && g.miembros.includes(String(usuario).toLowerCase()));
@@ -1460,6 +1471,16 @@ export class AlmacenMemoria {
   async app(nombre) {
     const g = await this.grupo(nombre);
     return g && g.tipo === 'app' ? g : null;
+  }
+  async gatewayDe(nombre) {
+    const g = await this.grupo(nombre);
+    return g && g.tipo === 'app' ? (g.gateway || null) : null;
+  }
+  async guardarGateway(nombre, gateway) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g || normalizaGrupo(g).tipo !== 'app') return false;
+    g.gateway = gateway;
+    return true;
   }
   async esMiembro(nombre, usuario) {
     const g = await this.grupo(nombre);
