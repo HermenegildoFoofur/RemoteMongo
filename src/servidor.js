@@ -1736,6 +1736,48 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return res.end(cuerpo);
       }
 
+      if (camino === '/panel/grupo/exportar' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const nombreG = String(url.searchParams.get('grupo') || '').toLowerCase();
+        const espacio = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (!nombreG || (espacio && !espacioValido(espacio))) {
+          return json(res, 400, { error: 'grupo o almacén no válido' });
+        }
+        const permiso = await almacen.permisoEnAlmacen(nombreG, espacio, cuenta.usuario);
+        if (!permiso) return json(res, 403, { error: 'no tienes acceso a ese almacén del grupo' });
+        const dir = espacio ? `${nombreG}+${espacio}` : nombreG;
+        const copia = await exportacionDeUnAlmacen({
+          almacen, dir, servidor: base(req),
+          extra: { grupo: nombreG, ...(permiso !== 'rw' ? { soloLectura: true } : {}) },
+        });
+        const fecha = new Date().toISOString().slice(0, 10);
+        return descargarJson(res, `remotemongo-grupo-${nombreG}${espacio ? `-${espacio}` : ''}-${fecha}.json`, copia);
+      }
+
+      if (camino === '/panel/misapps/exportar' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const nombreA = String(url.searchParams.get('app') || '').toLowerCase();
+        const espacio = String(url.searchParams.get('espacio') || '').toLowerCase();
+        if (!nombreA || (espacio && !espacioValido(espacio))) {
+          return json(res, 400, { error: 'app o almacén no válido' });
+        }
+        const app = await almacen.app(nombreA);
+        if (!app || !(app.miembros || []).includes(cuenta.usuario)) {
+          return json(res, 403, { error: 'no tienes acceso a esa app' });
+        }
+        if (!Object.prototype.hasOwnProperty.call(app.almacenes || {}, espacio)) {
+          return json(res, 404, { error: 'ese almacén no existe en la app' });
+        }
+        const dir = espacio ? `${nombreA}+${espacio}` : nombreA;
+        const copia = await exportacionDeUnAlmacen({
+          almacen, dir, servidor: base(req), extra: { app: nombreA },
+        });
+        const fecha = new Date().toISOString().slice(0, 10);
+        return descargarJson(res, `remotemongo-app-${nombreA}${espacio ? `-${espacio}` : ''}-${fecha}.json`, copia);
+      }
+
       if (camino === '/panel/exportar') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -1761,11 +1803,55 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         try { cuerpo = JSON.parse((await leerCuerpo(req)).toString('utf8')); } catch {
           return json(res, 400, { error: 'el fichero no es JSON válido' });
         }
-        const exp = cuerpo.exportacion || cuerpo;
+        let exp = cuerpo.exportacion || cuerpo;
         if (!exp || !Array.isArray(exp.almacenes)) {
           return json(res, 400, { error: 'no parece una copia de RemoteMongo: falta «almacenes»' });
         }
         const modo = cuerpo.modo === 'reemplazar' ? 'reemplazar' : 'fusionar';
+        /* Destino concreto: la copia se mete entera en ese almacén (cuenta, grupo o app propia). */
+        if (cuerpo.destino && typeof cuerpo.destino === 'object') {
+          const tipo = String(cuerpo.destino.tipo || '');
+          const espacio = String(cuerpo.destino.espacio || '').toLowerCase();
+          if (espacio && !espacioValido(espacio)) return json(res, 400, { error: 'nombre de almacén no válido' });
+          const docsDe = (filtro) => exp.almacenes.filter(filtro).flatMap((a) => a.documentos || []);
+          if (tipo === 'cuenta') {
+            const documentos = docsDe((a) => !a.grupo && !a.app);
+            exp = { almacenes: [{ almacen: espacio ? `${cuenta.usuario}+${espacio}` : cuenta.usuario, documentos }] };
+          } else if (tipo === 'grupo') {
+            const grupo = String(cuerpo.destino.grupo || '').toLowerCase();
+            if (!grupo) return json(res, 400, { error: 'falta el grupo' });
+            const g = await almacen.grupo(grupo);
+            if (!g || !Object.prototype.hasOwnProperty.call(g.almacenes || {}, espacio)) {
+              return json(res, 404, { error: 'ese almacén no existe en el grupo' });
+            }
+            if ((await almacen.permisoEnAlmacen(grupo, espacio, cuenta.usuario)) !== 'rw') {
+              return json(res, 403, { error: 'En ese almacén del grupo no puedes escribir.' });
+            }
+            const dir = espacio ? `${grupo}+${espacio}` : grupo;
+            let documentos = docsDe((a) => a.grupo === grupo && String(a.almacen || '') === dir);
+            if (!documentos.length) documentos = docsDe((a) => a.grupo === grupo);
+            if (!documentos.length) documentos = docsDe((a) => !a.grupo && !a.app);
+            exp = { almacenes: [{ almacen: dir, grupo, documentos }] };
+          } else if (tipo === 'app') {
+            const nombreApp = String(cuerpo.destino.app || '').toLowerCase();
+            const app = await almacen.app(nombreApp);
+            if (!app) return json(res, 404, { error: 'esa app no existe' });
+            if (!Object.prototype.hasOwnProperty.call(app.almacenes || {}, espacio)) {
+              return json(res, 404, { error: 'ese almacén no existe en la app' });
+            }
+            if (permisoEnAlmacenApp(app, espacio, cuenta.usuario) !== 'rw') {
+              return json(res, 403, { error: 'En ese almacén de la app no puedes escribir.' });
+            }
+            const dir = espacio ? `${nombreApp}+${espacio}` : nombreApp;
+            let documentos = docsDe((a) => a.app === nombreApp && String(a.almacen || '') === dir);
+            if (!documentos.length) documentos = docsDe((a) => a.app === nombreApp);
+            if (!documentos.length) documentos = docsDe((a) => a.grupo === nombreApp);
+            if (!documentos.length) documentos = docsDe((a) => !a.grupo && !a.app);
+            exp = { almacenes: [{ almacen: dir, app: nombreApp, documentos }] };
+          } else {
+            return json(res, 400, { error: 'destino desconocido' });
+          }
+        }
         const resultado = await importarAlmacenes({
           almacen, cuenta, exportacion: exp, modo, cuotaMax: await cuotaDe(cuenta.usuario),
         });
@@ -3133,6 +3219,33 @@ async function documentosParaCopia(almacen, dir) {
 }
 
 /** La copia completa de una cuenta: sus almacenes y los de grupo a los que tiene acceso. */
+/** Permiso de una cuenta en un almacén de una app propia: la app es como un grupo. */
+function permisoEnAlmacenApp(app, espacio, usuario) {
+  if (!app || !(app.miembros || []).includes(usuario)) return null;
+  const al = (app.almacenes || {})[String(espacio || '').toLowerCase()];
+  if (!al) return null;
+  if (al.creador === usuario || (al.escritura || []).includes(usuario)) return 'rw';
+  return 'r';
+}
+
+/** Exporta un solo almacén (de grupo o de app propia) como copia de RemoteMongo. */
+async function exportacionDeUnAlmacen({ almacen, dir, extra = {}, servidor = '' }) {
+  const { documentos, ilegibles } = await documentosParaCopiaConAviso(almacen, dir);
+  return {
+    formato: 'remotemongo-export', version: 1, servidor, exportado: new Date().toISOString(),
+    almacenes: [{ almacen: dir, ...extra, documentos, ...(ilegibles.length ? { ilegibles } : {}) }],
+  };
+}
+
+function descargarJson(res, nombre, cuerpo) {
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${nombre}"`,
+    'Cache-Control': 'no-store',
+  });
+  return res.end(JSON.stringify(cuerpo, null, 2));
+}
+
 async function exportacionDe({ almacen, cuenta, servidor }) {
   const almacenes = [];
   for (const e of ['', ...(cuenta.espacios || [])]) {
@@ -3160,7 +3273,7 @@ async function exportacionDe({ almacen, cuenta, servidor }) {
 
 /** Mete una copia exportada en una cuenta: crea los almacenes que falten y escribe lo que falte. */
 async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusionar', cuotaMax = 0 }) {
-  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, sinGrupo: 0, gruposCreados: 0, ilegibles: 0, errores: 0, corte: '' };
+  const resultado = { modo, almacenes: 0, documentos: 0, saltados: 0, sinGrupo: 0, sinApp: 0, gruposCreados: 0, ilegibles: 0, errores: 0, corte: '' };
   for (const a of exportacion.almacenes || []) {
     const partes = String(a.almacen || '').split('+');
     const espacio = (partes[1] || '').toLowerCase().trim();
@@ -3201,6 +3314,16 @@ async function importarAlmacenes({ almacen, cuenta, exportacion, modo = 'fusiona
         continue;
       }
       dir = espacio ? `${grupo}+${espacio}` : grupo;
+    } else if (a.app) {
+      /* Almacén de una app propia: solo escribe quien sea miembro y tenga escritura en él. */
+      const nombreApp = String(a.app).toLowerCase();
+      const app = await almacen.app(nombreApp);
+      const permiso = permisoEnAlmacenApp(app, espacio, cuenta.usuario);
+      if (permiso !== 'rw') {
+        resultado.sinApp = (resultado.sinApp || 0) + 1;
+        continue;
+      }
+      dir = espacio ? `${nombreApp}+${espacio}` : nombreApp;
     } else {
       if (espacio) await almacen.crearEspacio(cuenta.usuario, espacio);
       dir = espacio ? `${cuenta.usuario}+${espacio}` : cuenta.usuario;

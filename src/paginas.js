@@ -2605,6 +2605,7 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
       const abierto = datos.abierto || 'nadie';
       const dirCorta = espacio ? `${g.nombre}+${espacio}` : g.nombre;
       const usan = (datos.usuarios && datos.usuarios.todos) || [];
+      const puedeEscribir = escriben.includes(usuario) || abierto === 'escritura';
       const etiquetaApertura = abierto === 'escritura' ? 'cualquiera puede leer y escribir'
         : abierto === 'lectura' ? 'cualquiera puede leer' : 'solo miembros del grupo';
       return `
@@ -2624,6 +2625,15 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
                href="datos/grupo/${encodeURIComponent(g.nombre)}${espacio ? '/espacio/' + encodeURIComponent(espacio) : ''}">Ver datos</a>
             <a class="boton-suave px-2 py-0.5 text-xs"
                href="panel/registro?direccion=${encodeURIComponent(dirCorta)}">Registro</a>
+            <a class="boton-suave px-2 py-0.5 text-xs" title="Descargar copia JSON de este almacén"
+               href="panel/grupo/exportar?grupo=${encodeURIComponent(g.nombre)}&amp;espacio=${encodeURIComponent(espacio)}">
+              <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
+            ${puedeEscribir ? `<label class="boton-suave cursor-pointer px-2 py-0.5 text-xs"
+                   title="Importar una copia: añade lo que falte sin pisar lo que ya existe">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> Importar
+              <input type="file" accept="application/json,.json" class="sr-only" data-importar
+                     data-tipo="grupo" data-grupo="${esc(g.nombre)}" data-espacio="${esc(espacio)}">
+            </label>` : ''}
             ${mio ? `<form method="post" action="panel/grupo/almacen/borrar" class="m-0"
               data-confirmar="${espacio ? 'Se borrará este almacén del grupo y sus datos.' : 'Es el almacén por defecto: se borrará el grupo entero, con todos sus almacenes y datos.'}">
               <input type="hidden" name="grupo" value="${esc(g.nombre)}">
@@ -2882,7 +2892,8 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
     </section>
 
     ${grupos.length ? grupos.map(tarjeta).join('') : '<div class="caja mt-4 text-center text-sm text-tenue">Todavía no estás en ningún grupo.</div>'}
-    ${scriptCopiar}`, {
+    ${scriptCopiar}
+    <script src="importar.js${sufijoCss()}" defer></script>`, {
     raiz,
     lateral: { activo: 'grupos', usuario, rol },
   });
@@ -3352,6 +3363,15 @@ export function fichaApp({
           <div class="flex flex-wrap items-center gap-2">
             <a class="boton-suave px-3 py-1 text-xs" href="${enlaceDatos(al.espacio || '')}">Ver datos</a>
             <a class="boton-suave px-3 py-1 text-xs" href="${enlaceRegistro(al.espacio || '')}">Registro</a>
+            <a class="boton-suave px-3 py-1 text-xs" title="Descargar copia JSON de este almacén"
+               href="panel/misapps/exportar?app=${cod}&amp;espacio=${encodeURIComponent(al.espacio || '')}">
+              <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
+            ${soyCreadorAlmacen || escriben.includes(usuario) ? `<label class="boton-suave cursor-pointer px-3 py-1 text-xs"
+                   title="Importar una copia: añade lo que falte sin pisar lo que ya existe">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> Importar
+              <input type="file" accept="application/json,.json" class="sr-only" data-importar
+                     data-tipo="app" data-app="${esc(nombre)}" data-espacio="${esc(al.espacio || '')}">
+            </label>` : ''}
             ${al.espacio && (soyCreadorAlmacen || esDuenio) ? `<form method="post" action="panel/misapps/almacen/borrar" class="m-0"
               data-confirmar="Se borrará el almacén ${esc(al.direccion)} y todos sus documentos.">
               <input type="hidden" name="app" value="${esc(nombre)}">
@@ -3501,7 +3521,8 @@ export function fichaApp({
     </div>
     ${aviso && textos[aviso] ? `<div class="mb-4 rounded-lg border border-exito/40 bg-exito/10 px-3 py-2 text-sm text-exito">${esc(textos[aviso])}</div>` : ''}
     ${error ? `<div class="mb-4 rounded-lg border border-peligro/40 bg-peligro/10 px-3 py-2 text-sm text-peligro">${esc(error)}</div>` : ''}
-    ${contenido}`, { raiz, lateral: { modo: 'app', activo: seccion, usuario, rol, app: nombre } });
+    ${contenido}
+    <script src="importar.js${sufijoCss()}" defer></script>`, { raiz, lateral: { modo: 'app', activo: seccion, usuario, rol, app: nombre } });
 }
 
 /* --------------------------------------------------------------- almacenes */
@@ -3542,6 +3563,12 @@ export function almacenesPagina({ usuario = '', dominio = '', rol = 'usuario', a
             <a class="boton-suave px-3 py-1 text-xs"
                href="panel/exportar${al.espacio ? `?espacio=${encodeURIComponent(al.espacio)}` : ''}">
               <i class="fa-solid fa-download" aria-hidden="true"></i> Exportar</a>
+            <label class="boton-suave cursor-pointer px-3 py-1 text-xs"
+                   title="Importar una copia: añade lo que falte sin pisar lo que ya existe">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> Importar
+              <input type="file" accept="application/json,.json" class="sr-only" data-importar
+                     data-tipo="cuenta" data-espacio="${esc(al.espacio)}">
+            </label>
             <button type="button" class="boton-suave px-3 py-1 text-xs" data-copiar="${esc(al.direccion)}">
               <i class="fa-solid fa-copy" aria-hidden="true"></i> Copiar</button>
             ${al.espacio ? `<form method="post" action="panel/espacio" class="m-0"
@@ -3596,5 +3623,6 @@ export function almacenesPagina({ usuario = '', dominio = '', rol = 'usuario', a
         });
       });
     })();
-    </script>`, { raiz, lateral: { activo: 'almacenes', usuario, rol } });
+    </script>
+    <script src="importar.js${sufijoCss()}" defer></script>`, { raiz, lateral: { activo: 'almacenes', usuario, rol } });
 }

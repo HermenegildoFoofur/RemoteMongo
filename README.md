@@ -51,11 +51,17 @@ En unos segundos verás `cifrado activo` y la cuenta de administración creada. 
 
 Las copias son un JSON legible y portable (`remotemongo-export`, versión 1):
 
-- **Exportar**: en el panel, «Exportar toda la cuenta», o el botón «Exportar» de cada almacén.
-  En administración se puede pedir la copia de cualquier cuenta.
+- **Exportar**: en el panel, «Exportar toda la cuenta», o el botón «Exportar» de cada almacén
+  (`/panel/exportar?espacio=`). Cada almacén de un **grupo** (`/panel/grupo/exportar?grupo=&espacio=`)
+  y de una **app propia** (`/panel/misapps/exportar?app=&espacio=`) tiene también su Exportar, que
+  descarga solo ese almacén. En administración se puede pedir la copia de cualquier cuenta.
 - **Importar**: en el panel, «Importar una copia de otro servidor» (o en administración, eligiendo
   la cuenta de destino). Se sube el fichero y se elige qué hacer con lo que ya exista:
-  **fusionar** (deja lo que hay) o **reemplazar** (pone lo de la copia).
+  **fusionar** (deja lo que hay) o **reemplazar** (pone lo de la copia). Además, cada almacén (de
+  la cuenta, de un grupo o de una app propia) tiene su botón **Importar** en su tarjeta: manda la
+  copia con `destino: { tipo: 'cuenta'|'grupo'|'app', espacio, grupo/app }` a `POST /panel/importar`,
+  mete los documentos en ese almacén concreto (fusionando, sin pisar lo que ya existe) y respeta
+  permisos: en grupos y apps solo importa quien tiene escritura (los lectores pueden exportar).
 - Los **almacenes que falten se crean**: una copia de `herme+viajes` entra en tu cuenta como
   `tuusuario+viajes`, aunque el usuario se llame distinto en el servidor de destino.
 - Los documentos van **descifrados dentro del fichero** y se vuelven a cifrar con la clave del
@@ -364,6 +370,9 @@ separar sus datos de la cuenta.
   sidebar cambia a **Resumen, Almacenes, Miembros, Apps conectadas, Datos y Registro**, con un
   enlace de vuelta a Mis Apps. Los datos se exploran en `/datos/grupo/<app>/…` y el registro en
   `/panel/registro?grupo=<app>`.
+- **Exportar e importar**: cada almacén de la app tiene sus botones Exportar e Importar en la
+  pestaña **Almacenes**; quien solo lee puede exportar, pero importar exige escritura en ese
+  almacén (el creador del almacén o quien esté en su lista de escritura).
 - **Borrar la app** (solo el dueño) borra sus almacenes, documentos y conexiones. Por dentro las
   apps se guardan en la colección `grupos` con `tipo: "app"`, así que entran en las copias
   completas y no aparecen mezcladas en `/panel/grupos` ni en los listados de grupos.
