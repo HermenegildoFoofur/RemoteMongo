@@ -10,6 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { Binary, EJSON } from 'bson';
+import { zipSync, unzipSync } from 'fflate';
 import { AlmacenMongo, AlmacenMemoria, normal } from './store.js';
 import { analizarScopes, permite } from './scopes.js';
 import {
@@ -679,7 +680,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
     try {
       /* ------------------------------------------------------------- estático */
       // Solo lo que la web necesita: hoja de Tailwind, Vue de reserva y tipografías.
-      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js|fontawesome\/css\/all\.min\.css|fontawesome\/webfonts\/fa-(solid-900|regular-400|brands-400)\.woff2)$/.test(camino)) {
+      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js|carpetas\.js|fontawesome\/css\/all\.min\.css|fontawesome\/webfonts\/fa-(solid-900|regular-400|brands-400)\.woff2)$/.test(camino)) {
         const { readFileSync } = await import('node:fs');
         const tipo = camino.endsWith('.css') ? 'text/css'
           : camino.endsWith('.woff2') ? 'font/woff2'
@@ -2435,6 +2436,90 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return redirigir(res, ruta(urlDatos(cuenta.usuario, { grupo, esp, carpeta: modulo })));
       }
 
+      /* ------------------------------------------- ZIP de una carpeta de Datos */
+      if (camino === '/panel/datos/zip' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const carpeta = carpetaDeQuery(url);
+        if (carpeta === null) return json(res, 400, { error: 'carpeta no válida' });
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso a ese almacén' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
+        const prefijo = carpeta ? `${carpeta}/` : '';
+        const docs = (await almacen.listadoDe(dir)).filter((d) => String(d.path || '').startsWith(prefijo));
+        const ficheros = {};
+        for (const d of docs) {
+          const leido = await almacen.leer(dir, d.path).catch(() => null);
+          if (!leido) continue;
+          const nombre = String(d.path).slice(prefijo.length);
+          if (!nombre || nombre.endsWith('/')) continue;
+          ficheros[nombre] = new Uint8Array(Buffer.isBuffer(leido.cuerpo) ? leido.cuerpo : Buffer.from(leido.cuerpo));
+        }
+        const zip = zipSync(ficheros, { level: 6 });
+        const trozo = (carpeta || dir).split('/').pop().replace(/[^a-z0-9._-]+/gi, '-').toLowerCase();
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="remotemongo-${trozo || 'carpeta'}-${new Date().toISOString().slice(0, 10)}.zip"`,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(Buffer.from(zip));
+      }
+
+      if (camino === '/panel/datos/zip' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return json(res, 401, { error: 'sin sesión' });
+        const carpeta = carpetaDeQuery(url);
+        if (carpeta === null) return json(res, 400, { error: 'carpeta no válida' });
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso a ese almacén' });
+          if ((await almacen.permisoEnAlmacen(grupo, esp, cuenta.usuario)) !== 'rw') {
+            return json(res, 403, { error: 'En ese almacén solo puedes leer.' });
+          }
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
+        let cuerpo;
+        try { cuerpo = await leerCuerpo(req, 64 * 1024 * 1024); } catch {
+          return json(res, 413, { error: 'El ZIP es demasiado grande (máximo 64 MB).' });
+        }
+        let ficheros;
+        try { ficheros = unzipSync(new Uint8Array(cuerpo)); } catch {
+          return json(res, 400, { error: 'el fichero no es un ZIP válido' });
+        }
+        const cuotaMax = await cuotaDe(cuenta.usuario);
+        const resultado = { escritos: 0, errores: 0, corte: '' };
+        const nombres = Object.keys(ficheros).sort();
+        for (const nombre of nombres) {
+          if (nombre.endsWith('/')) continue;
+          if (nombre.startsWith('__MACOSX/') || /(^|\/)(\.DS_Store|\._[^/]*)$/.test(nombre)) continue;
+          const limpio = normal(nombre);
+          const segmentos = limpio.split('/').filter(Boolean);
+          if (!segmentos.length || segmentos.some((x) => x === '.' || x === '..')) { resultado.errores += 1; continue; }
+          const relativa = segmentos.join('/');
+          const rutaDoc = carpeta ? `${carpeta}/${relativa}` : relativa;
+          const r = await almacen.escribir(dir, rutaDoc, Buffer.from(ficheros[nombre]), tipoDeArchivo(relativa), { cuotaMax })
+            .catch(() => null);
+          if (!r || r.conflicto === 'cuota') { resultado.corte = 'cuota'; break; }
+          if (r.conflicto) { resultado.errores += 1; continue; }
+          resultado.escritos += 1;
+        }
+        return json(res, resultado.corte === 'cuota' ? 413 : 200, resultado);
+      }
+
       if (camino === '/datos' || camino.startsWith('/datos/')) {
         let cuenta = await sesionDe(req);
         const trozos = camino.slice('/datos'.length).split('/').filter(Boolean).map((x) => {
@@ -3235,6 +3320,29 @@ async function exportacionDeUnAlmacen({ almacen, dir, extra = {}, servidor = '' 
     formato: 'remotemongo-export', version: 1, servidor, exportado: new Date().toISOString(),
     almacenes: [{ almacen: dir, ...extra, documentos, ...(ilegibles.length ? { ilegibles } : {}) }],
   };
+}
+
+/** Tipo MIME por extensión para lo que llega dentro de un ZIP. */
+const TIPOS_POR_EXT = {
+  txt: 'text/plain; charset=utf-8', md: 'text/markdown; charset=utf-8', json: 'application/json',
+  js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', html: 'text/html; charset=utf-8',
+  csv: 'text/csv; charset=utf-8', xml: 'application/xml', pdf: 'application/pdf',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+  svg: 'image/svg+xml', ico: 'image/x-icon', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav',
+  mp4: 'video/mp4', webm: 'video/webm', zip: 'application/zip', wasm: 'application/wasm',
+};
+function tipoDeArchivo(nombre) {
+  const ext = String(nombre || '').split('.').pop().toLowerCase();
+  return TIPOS_POR_EXT[ext] || 'application/octet-stream';
+}
+
+/** Valida la carpeta que llega por querystring: sin «..» ni barras dobles ni rutas absolutas. */
+function carpetaDeQuery(url) {
+  const bruta = String(url.searchParams.get('carpeta') || '');
+  if (/\\/.test(bruta) || bruta.includes('..')) return null;
+  const limpia = bruta.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/');
+  if (limpia && limpia.split('/').some((x) => !x || x === '.' || x === '..')) return null;
+  return limpia;
 }
 
 function descargarJson(res, nombre, cuerpo) {

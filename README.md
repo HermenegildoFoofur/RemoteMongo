@@ -66,6 +66,13 @@ Las copias son un JSON legible y portable (`remotemongo-export`, versión 1):
   `tuusuario+viajes`, aunque el usuario se llame distinto en el servidor de destino.
 - Los documentos van **descifrados dentro del fichero** y se vuelven a cifrar con la clave del
   servidor de destino, así que la copia no se puede leer sin pasar por la importación.
+- **Mover carpetas enteras en ZIP**: en **Datos**, dentro de cada carpeta y en cada subcarpeta hay
+  **Descargar ZIP** y **Subir ZIP** (`GET`/`POST /panel/datos/zip?espacio=&grupo=&carpeta=`, con
+  fflate en el servidor). Descargar baja los documentos descifrados conservando las subcarpetas
+  (rutas relativas a la carpeta elegida); subir descomprime el ZIP dentro de esa carpeta (máximo
+  64 MB; ignora `__MACOSX`, `.DS_Store`), con el tipo MIME por extensión y respetando la cuota y
+  los permisos (en grupos/apps, los lectores descargan pero subir exige escritura). Para mover
+  archivos de un almacén a otro: descargar ZIP en el origen, subir ZIP en la carpeta del destino.
 - **Las apps, los dispositivos y las passkeys no se copian**: son de cada servidor. Al llegar,
   vuelve a conectar la app con la dirección nueva.
 

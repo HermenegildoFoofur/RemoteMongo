@@ -2429,6 +2429,7 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
   };
   const avisos = { nombre: 'Ese nombre no vale (sin barras ni «..»).', existe: 'Ya existe algo con ese nombre.',
     carpeta: 'Carpeta creada.', borrada: 'Carpeta borrada con todo lo que tenía.', borrados: 'Documentos borrados.' };
+  const zipUrl = (cual) => `panel/datos/zip?espacio=${encodeURIComponent(espacio)}&grupo=${encodeURIComponent(grupo)}&carpeta=${encodeURIComponent(cual)}`;
 
   return pagina(`${carpeta || (grupo || usuario)}`, `
     <div class="mb-4">
@@ -2491,6 +2492,16 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
           </div>
           <button class="boton-suave px-3 py-1 text-xs">Crear carpeta</button>
         </form>
+        <div class="flex flex-wrap items-end gap-2">
+          <a class="boton-suave px-3 py-1 text-xs" href="${zipUrl(carpeta)}"
+             title="Descargar esta carpeta con sus subcarpetas en un ZIP">
+            <i class="fa-solid fa-download" aria-hidden="true"></i> Descargar ZIP</a>
+          <label class="boton-suave cursor-pointer px-3 py-1 text-xs"
+                 title="Sube un ZIP y se descomprime en esta carpeta">
+            <i class="fa-solid fa-upload" aria-hidden="true"></i> Subir ZIP
+            <input type="file" accept=".zip,application/zip" class="sr-only" data-subir-zip data-url="${zipUrl(carpeta)}">
+          </label>
+        </div>
       </div>
       <p class="mt-1 text-xs text-tenue">${carpeta ? 'El fichero se crea vacío y se abre para editarlo.' : 'En la raíz del almacén solo se crean carpetas; los ficheros, dentro de una carpeta.'}</p>
     </section>` : ''}
@@ -2502,23 +2513,34 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
             <i class="fa-solid fa-arrow-up" aria-hidden="true"></i><span>Subir a la carpeta</span>
             <span class="mono text-xs text-tenue">${esc(nombrePadre)}</span></a>
         </li>` : ''}
-        ${subcarpetas.map((sub) => `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
+        ${subcarpetas.map((sub) => {
+          const rutaSub = carpeta ? `${carpeta}/${sub}` : sub;
+          return `<li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <a class="flex items-center gap-2 text-sm font-medium text-acento hover:underline"
              href="${esc(baseHijos)}/${encodeURIComponent(sub)}">
             <i class="fa-solid fa-folder" aria-hidden="true"></i><span class="mono break-all">${esc(sub)}</span>
           </a>
           <div class="flex flex-wrap items-center gap-2">
+            ${!anonimo ? `<a class="boton-suave px-2 py-0.5 text-xs" href="${zipUrl(rutaSub)}"
+               title="Descargar esta carpeta con sus subcarpetas en un ZIP">
+              <i class="fa-solid fa-download" aria-hidden="true"></i> ZIP</a>` : ''}
+            ${!anonimo && puedeBorrar ? `<label class="boton-suave cursor-pointer px-2 py-0.5 text-xs"
+                   title="Sube un ZIP y se descomprime en esta carpeta">
+              <i class="fa-solid fa-upload" aria-hidden="true"></i> Subir ZIP
+              <input type="file" accept=".zip,application/zip" class="sr-only" data-subir-zip data-url="${zipUrl(rutaSub)}">
+            </label>` : ''}
             ${direccion ? `<a class="boton-suave px-2 py-0.5 text-xs"
-               href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(carpeta ? `${carpeta}/${sub}` : sub)}">Registro</a>` : ''}
+               href="panel/registro?direccion=${encodeURIComponent(direccion)}&carpeta=${encodeURIComponent(rutaSub)}">Registro</a>` : ''}
             ${direccion && puedeBorrar ? `<form method="post" action="panel/datos/borrar-carpeta" class="m-0"
-               data-confirmar="Se borrará la carpeta ${esc(carpeta ? `${carpeta}/${sub}` : sub)} y todo lo que tenga dentro.">
+               data-confirmar="Se borrará la carpeta ${esc(rutaSub)} y todo lo que tenga dentro.">
               <input type="hidden" name="espacio" value="${esc(espacio)}">
               <input type="hidden" name="grupo" value="${esc(grupo)}">
-              <input type="hidden" name="carpeta" value="${esc(carpeta ? `${carpeta}/${sub}` : sub)}">
+              <input type="hidden" name="carpeta" value="${esc(rutaSub)}">
               <button class="boton-peligro px-2 py-0.5 text-xs">Borrar</button>
             </form>` : ''}
           </div>
-        </li>`).join('')}
+        </li>`;
+        }).join('')}
         ${docs.length ? docs.sort((a, b) => a.path.localeCompare(b.path, 'es')).map((d) => `
         <li class="flex flex-wrap items-center justify-between gap-2 py-2">
           <div class="min-w-0">
@@ -2574,7 +2596,8 @@ export function appDocumentos({ usuario = '', app = {}, espacio = '', docs = [],
         document.body.appendChild(f); f.submit();
       });
     })();
-    </script>`, {
+    </script>
+    <script src="carpetas.js${sufijoCss()}" defer></script>`, {
     raiz,
     lateral: anonimo ? null : (appPropia
       ? { modo: 'app', activo: 'datos', usuario, rol, app: appPropia }
