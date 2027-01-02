@@ -1090,7 +1090,17 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
             };
             return json(res, 200, cuerpo, { ETag: `"${Object.keys(listado.items).length}"` });
           }
-          const doc = await almacen.leer(usuario, ruta);
+          let doc;
+          try {
+            doc = await almacen.leer(usuario, ruta);
+          } catch {
+            /* Documento cifrado con otra clave del servidor (p. ej. tras mover la base de datos
+               sin su state/): se avisa en claro en vez de soltar el error de OpenSSL. */
+            return json(res, 500, {
+              error: 'documento ilegible: se guardó con otra clave de cifrado del servidor',
+              codigo: 'ilegible',
+            });
+          }
           if (!doc) return json(res, 404, { error: 'no existe' });
           res.writeHead(200, {
             ...CABECERAS_CORS, 'Content-Type': doc.tipo, ETag: doc.etag, 'Content-Length': doc.cuerpo.length,
