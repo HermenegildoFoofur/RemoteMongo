@@ -1897,7 +1897,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
           if (!f) { aviso.textContent = 'Elige un archivo primero.'; return; }
           boton.disabled = true;
           try {
-            var r = await fetch('panel/datos/sustituir?espacio=' + encodeURIComponent(ESPACIO) + '&ruta=' + encodeURIComponent(RUTA), {
+            var r = await fetch('panel/datos/sustituir?espacio=' + encodeURIComponent(ESPACIO) + '&grupo=' + encodeURIComponent(GRUPO) + '&ruta=' + encodeURIComponent(RUTA), {
               method: 'POST',
               headers: { 'Content-Type': f.type || 'application/octet-stream' },
               body: f,
@@ -1915,6 +1915,7 @@ export function documento({ ruta = '', espacio = '', grupo = '', usuario = '', t
       })();
     </script>`
       .replace("ESPACIO", JSON.stringify(espacio))
+      .replace("GRUPO", JSON.stringify(grupo))
       .replace("RUTA", JSON.stringify(ruta));
 
   return pagina(ruta.split('/').pop() || ruta, `

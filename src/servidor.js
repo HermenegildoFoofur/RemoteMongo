@@ -2894,8 +2894,17 @@ if (camino === '/panel/app') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
-        if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
-        const dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
+        let dir;
+        if (grupo) {
+          const suyo = await almacenDeGrupo(cuenta, grupo, esp);
+          if (!suyo) return json(res, 403, { error: 'no tienes acceso' });
+          if (suyo.permiso !== 'rw') return json(res, 403, { error: 'en este almacén solo puedes leer' });
+          dir = suyo.dir;
+        } else {
+          if (esp && !(cuenta.espacios || []).includes(esp)) return json(res, 404, { error: 'no existe ese almacén' });
+          dir = esp ? `${cuenta.usuario}+${esp}` : cuenta.usuario;
+        }
         const rutaDoc = String(url.searchParams.get('ruta') || '').trim().replace(/^\/+/, '');
         if (!rutaDoc || rutaDoc.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(rutaDoc)) {
           return json(res, 400, { error: 'ruta' });
@@ -2909,8 +2918,11 @@ if (camino === '/panel/app') {
         }
         const r = await almacen.escribir(dir, rutaDoc, cuerpo, tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
         if (r && r.conflicto === 'cuota') return json(res, 413, { error: 'cuota: pasarías del espacio de la cuenta' });
-        const ver = `/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}`;
-        return redirigir(res, ruta(ver));
+        const q = new URLSearchParams();
+        if (esp) q.set('espacio', esp);
+        if (grupo) q.set('grupo', grupo);
+        q.set('ruta', rutaDoc);
+        return redirigir(res, ruta(`/panel/datos/ver?${q.toString()}`));
       }
 
       /* Apertura común de las acciones de la vista de datos: dice el almacén y el permiso. */
@@ -3053,13 +3065,21 @@ if (camino === '/panel/app') {
         }
         const rutaDoc = String(datos.ruta || '').trim().replace(/^\/+/, '');
         const texto = String(datos.texto ?? '');
-        const volverDatos = con(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}`);
+        const carpetaPadre = rutaDoc.includes('/') ? rutaDoc.split('/').slice(0, -1).join('/') : '';
         if (!rutaDoc || rutaDoc.endsWith('/') || /(^|\/)\.\.(\/|$)/.test(rutaDoc)) {
-          return redirigir(res, ruta(`/panel/datos${esp ? '?espacio=' + encodeURIComponent(esp) : ''}&error=ruta`));
+          return redirigir(res, ruta(volverADatos(esp, grupo, carpetaPadre, {}, cuenta.usuario)));
         }
+        const verDoc = (extra = {}) => {
+          const q = new URLSearchParams();
+          if (esp) q.set('espacio', esp);
+          if (grupo) q.set('grupo', grupo);
+          q.set('ruta', rutaDoc);
+          for (const [k, v] of Object.entries(extra)) q.set(k, v);
+          return ruta(`/panel/datos/ver?${q.toString()}`);
+        };
         if (/\.json$/i.test(rutaDoc)) {
           try { JSON.parse(texto); } catch {
-            return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}&error=json`));
+            return redirigir(res, verDoc({ error: 'json' }));
           }
         }
         const tipo = /\.json$/i.test(rutaDoc) ? 'application/json'
@@ -3067,9 +3087,9 @@ if (camino === '/panel/app') {
             : 'text/plain; charset=utf-8';
         const r = await almacen.escribir(dir, rutaDoc, Buffer.from(texto, 'utf8'), tipo, { cuotaMax: await cuotaDe(cuenta.usuario) });
         if (r.conflicto === 'cuota') {
-          return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}&error=cuota`));
+          return redirigir(res, verDoc({ error: 'cuota' }));
         }
-        return redirigir(res, ruta(`/panel/datos/ver?espacio=${encodeURIComponent(esp)}&ruta=${encodeURIComponent(rutaDoc)}`));
+        return redirigir(res, verDoc());
       }
 
       /* Borrar un documento desde el panel: queda en el registro del almacén */
