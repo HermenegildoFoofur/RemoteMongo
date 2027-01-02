@@ -686,7 +686,7 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
     try {
       /* ------------------------------------------------------------- estático */
       // Solo lo que la web necesita: hoja de Tailwind, Vue de reserva y tipografías.
-      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js|carpetas\.js|fontawesome\/css\/all\.min\.css|fontawesome\/webfonts\/fa-(solid-900|regular-400|brands-400)\.woff2)$/.test(camino)) {
+      if (/^\/(tailwind\.css|vue\.global\.prod\.js|fuentes\/[a-z0-9._-]+\.woff2|favicon\.ico|favicon\.svg|apple-touch-icon\.png|icono-(192|512)\.png|manifest\.webmanifest|alta-passkey\.js|importar\.js|carpetas\.js|datos_menu\.js|fontawesome\/css\/all\.min\.css|fontawesome\/webfonts\/fa-(solid-900|regular-400|brands-400)\.woff2)$/.test(camino)) {
         const { readFileSync } = await import('node:fs');
         const tipo = camino.endsWith('.css') ? 'text/css'
           : camino.endsWith('.woff2') ? 'font/woff2'
@@ -2549,6 +2549,43 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         const esp = String(url.searchParams.get('espacio') || '').toLowerCase();
         const grupo = String(url.searchParams.get('grupo') || '').toLowerCase();
         return redirigir(res, ruta(urlDatos(cuenta.usuario, { grupo, esp, carpeta: modulo })));
+      }
+
+      /* ------------------------------------ almacenes del subárbol de Datos */
+      if (camino === '/panel/datos/almacenes' && req.method === 'GET') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return json(res, 401, { error: 'sin sesión' });
+        const grupo = String(url.searchParams.get('grupo') || '').trim().toLowerCase();
+        const lista = [];
+        if (grupo) {
+          const g = await almacen.grupo(grupo);
+          if (!g) return json(res, 404, { error: 'no existe' });
+          if (g.tipo === 'app') {
+            if (!(await accesoApp(almacen, g, cuenta.usuario))) return json(res, 403, { error: 'sin acceso' });
+          } else if (!(await almacen.esMiembro(grupo, cuenta.usuario))) {
+            return json(res, 403, { error: 'sin acceso' });
+          }
+          const extras = Object.keys(g.almacenes || {}).filter(Boolean).sort((a, b) => a.localeCompare(b, 'es'));
+          const nombres = Object.prototype.hasOwnProperty.call(g.almacenes || {}, '') ? ['', ...extras] : extras;
+          for (const e of nombres) {
+            if (g.tipo === 'app' && !(await almacen.permisoEnAlmacen(grupo, e, cuenta.usuario))) continue;
+            lista.push({
+              espacio: e, etiqueta: e ? `+${e}` : 'Por defecto',
+              direccion: `${e ? `${grupo}+${e}` : grupo}@${ajustes.dominio}`,
+              url: `/datos/grupo/${encodeURIComponent(grupo)}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`,
+            });
+          }
+        } else {
+          const extras = [...new Set((cuenta.espacios || []).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+          for (const e of ['', ...extras]) {
+            lista.push({
+              espacio: e, etiqueta: e ? `+${e}` : 'Por defecto',
+              direccion: `${e ? `${cuenta.usuario}+${e}` : cuenta.usuario}@${ajustes.dominio}`,
+              url: `/datos/usuario/${encodeURIComponent(cuenta.usuario)}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`,
+            });
+          }
+        }
+        return json(res, 200, { almacenes: lista });
       }
 
       /* ------------------------------------------- ZIP de una carpeta de Datos */

@@ -127,6 +127,8 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('grupos', '/panel/grupos', 'fa-solid fa-users', 'Grupos')}
       ${enlace('apps', '/panel?vista=app', 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
       ${enlace('datos', `/datos/usuario/${encodeURIComponent(usuario)}`, 'fa-solid fa-folder-open', 'Datos')}
+      <div id="datos-subarbol" data-modo="usuario" data-usuario="${esc(usuario)}"
+           class="ml-6 hidden space-y-0.5 border-l border-borde pl-3" aria-label="Almacenes en Datos"></div>
       ${enlace('buzon', '/panel/buzon', 'fa-solid fa-envelope', 'Buzón')}
       ${enlace('misapps', '/panel/misapps', 'fa-solid fa-puzzle-piece', 'Mis Apps')}
       ${enlace('ajustes', '/panel/passkeys', 'fa-solid fa-gear', 'Ajustes')}
@@ -153,6 +155,8 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
       ${enlace('almacenes', `/panel/misapps/${appCod}/almacenes`, 'fa-solid fa-box-archive', 'Almacenes')}
       ${enlace('conectadas', `/panel/misapps/${appCod}/conectadas`, 'fa-solid fa-mobile-screen-button', 'Apps conectadas')}
       ${enlace('datos', `/datos/grupo/${appCod}`, 'fa-solid fa-folder-open', 'Datos')}
+      <div id="datos-subarbol" data-modo="app" data-app="${esc(app)}"
+           class="ml-6 hidden space-y-0.5 border-l border-borde pl-3" aria-label="Almacenes de la app"></div>
       ${enlace('registro', `/panel/registro?grupo=${appCod}`, 'fa-solid fa-clipboard-list', 'Registro')}
     </nav>`;
   const inicio = modo === 'app' ? `/panel/misapps/${appCod}` : '/panel';
@@ -182,6 +186,8 @@ function menuLateral({ activo = '', usuario = '', rol = 'usuario', modo = 'usuar
   </aside>
   <div id="velo-menu" class="fixed inset-0 z-30 hidden bg-black/40 lg:hidden"></div>`;
 }
+
+const SCRIPT_DATOS_MENU = '<script src="datos_menu.js" defer></script>';
 
 const SCRIPT_MENU = `<script>
   (function () {
@@ -242,6 +248,7 @@ ${pie}
 ${SCRIPT_BOTON_TEMA}
 ${SCRIPT_CONFIRMAR}
 ${SCRIPT_MENU}
+${SCRIPT_DATOS_MENU}
 </body></html>` : `${cabeza}
 <body class="flex min-h-full flex-col bg-fondo text-texto">
 <header class="sticky top-0 z-10 border-b border-borde bg-superficie/85 backdrop-blur">

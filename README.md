@@ -319,6 +319,10 @@ Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como
 - **Aislamiento real**: mismo nombre de carpeta (`notas/`), documentos distintos; un token de un
   almacén no abre el otro ni con `*:rw`.
 - Apps, conexiones y datos, **por almacén**; se crean y se borran desde `/panel`.
+- En el **menú lateral**, la entrada **Datos** lleva un subárbol con los almacenes: siempre el de
+  **por defecto** primero y después el resto (orden alfabético). En una app o dentro de
+  `/datos/grupo/<nombre>` el subárbol muestra los de esa app/grupo. Lo pinta `web/datos_menu.js`
+  con `GET /panel/datos/almacenes[?grupo=]` (comprueba acceso).
 - Los almacenes extra se **renombran** desde `/panel/almacenes` (`POST /panel/almacen/renombrar`):
   se mueven sus documentos, se actualizan los tokens que apuntaban a esa dirección y el registro.
   El nombre nuevo no puede existir ya en la cuenta.
