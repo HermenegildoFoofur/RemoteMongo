@@ -1,6 +1,7 @@
 /** Menú lateral de la zona privada: entradas, sección activa, modo admin y vistas públicas. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { crearServidor } from '../src/servidor.js';
 import { AlmacenMemoria } from '../src/store.js';
 import { crearSal, hashClave } from '../src/cuentas.js';
@@ -175,4 +176,11 @@ test('raíz: la sesión, sea admin o no, lleva a /panel', async () => {
   assert.equal(anon.status, 302);
   assert.equal(anon.headers.get('location'), '/entrar');
   await cerrar();
+});
+
+test('css: tailwind.css trae las clases responsive del menú (si no, el sidebar se superpone)', () => {
+  const css = readFileSync(new URL('../web/tailwind.css', import.meta.url), 'utf8');
+  for (const clase of ['lg\\:sticky', 'lg\\:h-screen', 'lg\\:translate-x-0', 'lg\\:hidden', 'lg\\:shrink-0']) {
+    assert.ok(css.includes(clase), `falta ${clase} en web/tailwind.css: hay que recompilarlo`);
+  }
 });
