@@ -1712,6 +1712,17 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return redirigir(res, ruta('/panel/almacenes?aviso=creado'));
       }
 
+      if (camino === '/panel/almacen/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const viejo = String(datos.espacio || '').toLowerCase().trim();
+        const nombre = String(datos.nombre || '').toLowerCase().trim();
+        if (!viejo || !espacioValido(nombre)) return redirigir(res, ruta('/panel/almacenes?aviso=nombre'));
+        const ok = await almacen.renombrarEspacioCuenta(cuenta.usuario, viejo, nombre);
+        return redirigir(res, ruta(`/panel/almacenes?aviso=${ok ? 'renombrado' : 'ocupado'}`));
+      }
+
       if (camino === '/panel/app/exportar') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -1976,6 +1987,37 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
       }
 
+      if (camino === '/panel/misapps/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app || app.creador !== cuenta.usuario) return redirigir(res, ruta('/panel/misapps?aviso=permiso'));
+        const nombre = String(datos.nombre || '').toLowerCase().trim();
+        if (!usuarioValido(nombre)) return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(app.nombre)}?aviso=nombre`));
+        const ok = await almacen.renombrarGrupo(app.nombre, nombre);
+        if (!ok) return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(app.nombre)}?aviso=ocupado`));
+        return redirigir(res, ruta(`/panel/misapps/${encodeURIComponent(nombre)}?aviso=renombrada`));
+      }
+
+      if (camino === '/panel/misapps/almacen/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const app = await almacen.app(datos.app);
+        if (!app) return redirigir(res, ruta('/panel/misapps'));
+        const base = `/panel/misapps/${encodeURIComponent(app.nombre)}/almacenes`;
+        const viejo = String(datos.espacio || '').toLowerCase().trim();
+        const almacenDatos = (app.almacenes || {})[viejo];
+        if (!almacenDatos || !viejo || (almacenDatos.creador !== cuenta.usuario && app.creador !== cuenta.usuario)) {
+          return redirigir(res, ruta(`${base}?aviso=permiso`));
+        }
+        const nombre = String(datos.nombre || '').toLowerCase().trim();
+        if (!espacioValido(nombre)) return redirigir(res, ruta(`${base}?aviso=nombre`));
+        const ok = await almacen.renombrarEspacioGrupo(app.nombre, viejo, nombre);
+        return redirigir(res, ruta(`${base}?aviso=${ok ? 'renombrado' : 'ocupado'}`));
+      }
+
       if (camino === '/panel/misapps/almacen' && req.method === 'POST') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
@@ -2113,7 +2155,8 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         return respuesta(res, 200, paginaGrupos({
           usuario: cuenta.usuario, raiz: raizPeticion, cuentas: todos, rol: cuenta.rol || 'usuario',
           grupos: conApps,
-          aviso: codigo === 'crear' ? 'Quién puede crear almacenes: actualizado.'
+          aviso: codigo === 'renombrado' ? 'Nombre cambiado.'
+            : codigo === 'crear' ? 'Quién puede crear almacenes: actualizado.'
             : codigo === 'abierto' ? 'Quién puede entrar en el almacén: actualizado.'
             : codigo === 'creado' ? 'Grupo creado.' : codigo === 'miembro' ? 'Miembros actualizados.'
             : codigo === 'espacio' ? 'Almacén del grupo creado.' : '',
@@ -2134,6 +2177,37 @@ export function crearServidor({ almacen, config, conectarMongo = null, reiniciar
         }
         await almacen.crearGrupo({ nombre, creador: cuenta.usuario });
         return redirigir(res, ruta('/panel/grupos?aviso=creado'));
+      }
+
+      if (camino === '/panel/grupo/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        if (!grupo || grupo.tipo === 'app' || grupo.creador !== cuenta.usuario) {
+          return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        }
+        const nombre = String(datos.nombre || '').toLowerCase().trim();
+        if (!usuarioValido(nombre)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
+        const ok = await almacen.renombrarGrupo(grupo.nombre, nombre);
+        return redirigir(res, ruta(`/panel/grupos?aviso=${ok ? 'renombrado' : 'ocupado'}`));
+      }
+
+      if (camino === '/panel/grupo/espacio/renombrar' && req.method === 'POST') {
+        const cuenta = await sesionDe(req);
+        if (!cuenta) return redirigir(res, ruta('/entrar'));
+        const datos = form(await leerCuerpo(req));
+        const grupo = await almacen.grupo(datos.grupo);
+        const viejo = String(datos.espacio || '').toLowerCase().trim();
+        const almacenDatos = grupo && (grupo.almacenes || {})[viejo];
+        if (!grupo || grupo.tipo === 'app' || !almacenDatos || !viejo
+          || (almacenDatos.creador !== cuenta.usuario && grupo.creador !== cuenta.usuario)) {
+          return redirigir(res, ruta('/panel/grupos?aviso=permiso'));
+        }
+        const nombre = String(datos.nombre || '').toLowerCase().trim();
+        if (!espacioValido(nombre)) return redirigir(res, ruta('/panel/grupos?aviso=nombre'));
+        const ok = await almacen.renombrarEspacioGrupo(grupo.nombre, viejo, nombre);
+        return redirigir(res, ruta(`/panel/grupos?aviso=${ok ? 'renombrado' : 'ocupado'}`));
       }
 
       if (camino === '/panel/grupo/miembro' && req.method === 'POST') {

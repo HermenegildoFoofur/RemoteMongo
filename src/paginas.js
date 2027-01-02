@@ -2641,6 +2641,16 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
             ${mio ? '<span class="pastilla ml-1">lo creaste tú</span>' : ''}
             <div class="text-xs text-tenue">creado por ${esc(datos.creador)} ·
               escriben: ${escriben.length ? escriben.map((u) => `<span class="mono">${esc(u)}</span>`).join(', ') : 'nadie'}</div>
+            ${espacio && (mio || soyCreador) ? `<form method="post" action="panel/grupo/espacio/renombrar" class="mt-2 flex flex-wrap items-end gap-2">
+              <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+              <input type="hidden" name="espacio" value="${esc(espacio)}">
+              <div>
+                <label class="etiqueta" for="er-${esc(g.nombre)}-${esc(espacio)}">Renombrar almacén</label>
+                <input class="campo px-2 py-1 text-xs font-mono" id="er-${esc(g.nombre)}-${esc(espacio)}" name="nombre"
+                       value="${esc(espacio)}" required pattern="[a-z0-9][a-z0-9._-]{0,31}" autocomplete="off">
+              </div>
+              <button class="boton-suave px-2 py-0.5 text-xs">Renombrar</button>
+            </form>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-1">
             <a class="boton-suave px-2 py-0.5 text-xs"
@@ -2724,6 +2734,19 @@ export function grupos({ usuario = '', grupos = [], cuentas = [], raiz = '', avi
         </form>` : ''}
       </div>
 
+      ${soyCreador ? `<details class="mb-3">
+        <summary class="cursor-pointer text-xs text-acento">Cambiar nombre del grupo</summary>
+        <form method="post" action="panel/grupo/renombrar" class="mt-2 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="grupo" value="${esc(g.nombre)}">
+          <div>
+            <label class="etiqueta" for="rg-${esc(g.nombre)}">Nuevo nombre</label>
+            <input class="campo px-2 py-1 text-xs font-mono" id="rg-${esc(g.nombre)}" name="nombre"
+                   value="${esc(g.nombre)}" required pattern="[a-z0-9][a-z0-9._-]{1,31}" autocomplete="off">
+          </div>
+          <button class="boton-suave px-2 py-0.5 text-xs">Renombrar grupo</button>
+        </form>
+        <p class="mt-1 text-xs text-tenue">Cambia también la dirección de todos sus almacenes; las conexiones se actualizan solas.</p>
+      </details>` : ''}
       <div class="mb-3 flex flex-wrap gap-2" role="tablist">
         <button type="button" role="tab" data-pestana="carpetas" data-grupo="${esc(g.nombre)}"
                 class="boton-suave px-3 py-1 text-xs">Carpetas (${almacenes.length})</button>
@@ -3354,12 +3377,13 @@ export function fichaApp({
   const enlaceDatos = (e) => `datos/grupo/${cod}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`;
   const enlaceRegistro = (e) => `panel/registro?grupo=${cod}${e ? `&espacio=${encodeURIComponent(e)}` : ''}`;
   const textos = {
-    creado: 'App creada.', borrado: 'App borrada.', espacio: 'Almacén creado.', ocupado: 'Ese nombre de almacén ya existe.',
+    creado: 'App creada.', borrado: 'App borrada.', espacio: 'Almacén creado.', ocupado: 'Ese nombre ya está ocupado por una cuenta, un grupo o una app.',
     nombre: 'El nombre no vale: minúsculas, números, punto, guion o guion bajo.',
     miembro_malo: 'Esa cuenta no existe o no se puede tocar su permiso aquí.',
     permiso: 'No tienes permiso para eso.', escritura: 'Permiso de escritura actualizado.',
     permisos: 'Permisos del almacén actualizados.',
     abierto: 'Quién puede entrar en el almacén: actualizado.',
+    renombrada: 'App renombrada.', renombrado: 'Almacén renombrado.',
     revocado: 'Conexión desconectada.', borrado_almacen: 'Almacén borrado.',
   };
   const totalDocs = almacenes.reduce((s, a) => s + (a.documentos || 0), 0);
@@ -3439,6 +3463,16 @@ export function fichaApp({
             entre con su contraseña o passkey para autorizar la app).</p>`
           : `<p class="text-xs text-tenue">Quién puede entrar: <strong>${esc(etiquetaApertura)}</strong></p>`}
         </div>
+        ${al.espacio && puedeConfigurar ? `<form method="post" action="panel/misapps/almacen/renombrar" class="mt-3 flex flex-wrap items-end gap-2">
+          <input type="hidden" name="app" value="${esc(nombre)}">
+          <input type="hidden" name="espacio" value="${esc(al.espacio)}">
+          <div>
+            <label class="etiqueta" for="ar-${esc(espacioClave)}">Renombrar almacén</label>
+            <input class="campo px-2 py-1 text-xs font-mono" id="ar-${esc(espacioClave)}" name="nombre"
+                   value="${esc(al.espacio)}" required pattern="[a-z0-9][a-z0-9._-]{0,31}" autocomplete="off">
+          </div>
+          <button class="boton-suave px-2 py-0.5 text-xs">Renombrar</button>
+        </form>` : ''}
         ${puedeConfigurar ? `<div class="mt-3 border-t border-borde pt-3 text-xs">
           <div class="flex flex-wrap items-center gap-1">
             <span class="text-tenue">Con permiso en este almacén:</span>
@@ -3537,6 +3571,20 @@ export function fichaApp({
       </div>
     </section>
     ${esDuenio ? `<section class="caja">
+      <h2 class="text-base font-semibold">Cambiar nombre de la app</h2>
+      <p class="mt-1 text-sm text-tenue">Cambia su dirección <span class="mono">app@${esc(dominio)}</span> y las de todos
+        sus almacenes; los permisos, los documentos y las conexiones se conservan.</p>
+      <form method="post" action="panel/misapps/renombrar" class="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+        <input type="hidden" name="app" value="${esc(nombre)}">
+        <div class="sm:max-w-xs">
+          <label class="etiqueta" for="app-nuevo">Nuevo nombre</label>
+          <input class="campo font-mono" id="app-nuevo" name="nombre" value="${esc(nombre)}" required
+                 pattern="[a-z0-9][a-z0-9._-]{1,31}" autocomplete="off" spellcheck="false">
+        </div>
+        <button class="boton-suave px-3 py-1 text-xs">Renombrar app</button>
+      </form>
+    </section>
+    <section class="caja">
       <h2 class="text-base font-semibold text-peligro">Borrar app</h2>
       <p class="mt-1 text-sm text-tenue">Se borrarán la app, todos sus almacenes, documentos y las conexiones
         de las aplicaciones que la usen. No se puede deshacer.</p>
@@ -3569,6 +3617,7 @@ export function almacenesPagina({ usuario = '', dominio = '', rol = 'usuario', a
   const pct = cuota > 0 ? Math.min(100, Math.round((usado / cuota) * 100)) : 0;
   const textos = {
     creado: 'Almacén creado.', borrado: 'Almacén borrado con todos sus documentos.',
+    renombrado: 'Almacén renombrado.', ocupado: 'Ya tienes un almacén con ese nombre.',
     nombre: 'Ese nombre no vale: minúsculas, números, punto, guion o guion bajo (hasta 32).',
   };
   const enlaceDatos = (e) => `datos/usuario/${encodeURIComponent(usuario)}${e ? `/espacio/${encodeURIComponent(e)}` : ''}`;
@@ -3616,6 +3665,15 @@ export function almacenesPagina({ usuario = '', dominio = '', rol = 'usuario', a
               <button class="boton-peligro px-3 py-1 text-xs">Borrar</button>
             </form>` : ''}
           </div>
+          ${al.espacio ? `<form method="post" action="panel/almacen/renombrar" class="flex w-full flex-wrap items-end gap-2">
+            <input type="hidden" name="espacio" value="${esc(al.espacio)}">
+            <div>
+              <label class="etiqueta" for="ren-${esc(al.espacio)}">Renombrar almacén</label>
+              <input class="campo px-2 py-1 text-xs font-mono" id="ren-${esc(al.espacio)}" name="nombre"
+                     value="${esc(al.espacio)}" required pattern="[a-z0-9][a-z0-9._-]{0,31}" autocomplete="off">
+            </div>
+            <button class="boton-suave px-2 py-0.5 text-xs">Renombrar</button>
+          </form>` : ''}
         </li>`).join('')}
       </ul>
     </section>

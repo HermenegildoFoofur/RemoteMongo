@@ -738,6 +738,93 @@ export class AlmacenMongo {
     await this.grupos.deleteOne({ nombre: n });
   }
 
+  /** Renombra un grupo o una app: su nombre, sus documentos, tokens y registro. */
+  async renombrarGrupo(viejo, nuevo) {
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    const g = await this.grupo(v);
+    if (!g) return false;
+    if (await this.grupo(n) || await this.usuario(n)) return false;
+    await this.grupos.updateOne({ nombre: v }, { $set: { nombre: n } });
+    await this.docs.updateMany({ usuario: v }, { $set: { usuario: n } });
+    const reV = new RegExp(`^${escaparRegex(v)}(\\+|$)`);
+    const toks = await this.tokens.find({ $or: [{ usuario: reV }, { 'extra.direccion': reV }] }).toArray();
+    for (const t of toks) {
+      const cambios = {};
+      if (typeof t.usuario === 'string' && reV.test(t.usuario)) cambios.usuario = t.usuario.replace(reV, `${n}$1`);
+      const extra = t.extra || [];
+      if (extra.some((e) => e && typeof e.direccion === 'string' && reV.test(e.direccion))) {
+        cambios.extra = extra.map((e) => (e && typeof e.direccion === 'string' && reV.test(e.direccion)
+          ? { ...e, direccion: e.direccion.replace(reV, `${n}$1`) } : e));
+      }
+      if (Object.keys(cambios).length) await this.tokens.updateOne({ _id: t._id }, { $set: cambios });
+    }
+    const ops = await this.ops.find({ direccion: reV }).toArray();
+    for (const o of ops) {
+      await this.ops.updateOne({ _id: o._id }, { $set: { direccion: String(o.direccion).replace(reV, `${n}$1`) } });
+    }
+    return true;
+  }
+
+  /** Renombra un almacén extra (de grupo o app): cambia la clave y mueve sus documentos y tokens. */
+  async renombrarEspacioGrupo(nombre, viejo, nuevo) {
+    const g = await this.grupo(nombre);
+    if (!g) return false;
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    if (!(g.almacenes || {})[v] || (g.almacenes || {})[n]) return false;
+    const almacenes = {};
+    for (const [k, val] of Object.entries(g.almacenes || {})) {
+      if (k === v) almacenes[n] = val; else almacenes[k] = val;
+    }
+    await this.grupos.updateOne({ nombre: g.nombre },
+      { $set: { almacenes, espacios: Object.keys(almacenes).filter((x) => x) } });
+    await this.docs.updateMany({ usuario: g.nombre, espacio: v }, { $set: { espacio: n } });
+    const dirV = `${g.nombre}+${v}`;
+    const dirN = `${g.nombre}+${n}`;
+    const toks = await this.tokens.find({ $or: [{ usuario: dirV }, { 'extra.direccion': dirV }] }).toArray();
+    for (const t of toks) {
+      const cambios = {};
+      if (t.usuario === dirV) cambios.usuario = dirN;
+      const extra = t.extra || [];
+      if (extra.some((e) => e && e.direccion === dirV)) {
+        cambios.extra = extra.map((e) => (e && e.direccion === dirV ? { ...e, direccion: dirN } : e));
+      }
+      if (Object.keys(cambios).length) await this.tokens.updateOne({ _id: t._id }, { $set: cambios });
+    }
+    await this.ops.updateMany({ direccion: dirV }, { $set: { direccion: dirN } });
+    return true;
+  }
+
+  /** Renombra un almacén extra de una cuenta (usuario+viejo → usuario+nuevo). */
+  async renombrarEspacioCuenta(usuario, viejo, nuevo) {
+    const { cuenta } = trocear(usuario);
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    const u = await this.usuario(cuenta);
+    const espacios = (u && u.espacios) || [];
+    if (!espacios.includes(v) || espacios.includes(n)) return false;
+    await this.usuarios.updateOne({ usuario: cuenta }, { $set: { espacios: espacios.map((e) => (e === v ? n : e)) } });
+    await this.docs.updateMany({ usuario: cuenta, espacio: v }, { $set: { espacio: n } });
+    const dirV = `${cuenta}+${v}`;
+    const dirN = `${cuenta}+${n}`;
+    const toks = await this.tokens.find({ $or: [{ usuario: dirV }, { 'extra.direccion': dirV }] }).toArray();
+    for (const t of toks) {
+      const cambios = {};
+      if (t.usuario === dirV) cambios.usuario = dirN;
+      const extra = t.extra || [];
+      if (extra.some((e) => e && e.direccion === dirV)) {
+        cambios.extra = extra.map((e) => (e && e.direccion === dirV ? { ...e, direccion: dirN } : e));
+      }
+      if (Object.keys(cambios).length) await this.tokens.updateOne({ _id: t._id }, { $set: cambios });
+    }
+    await this.ops.updateMany({ direccion: dirV }, { $set: { direccion: dirN } });
+    return true;
+  }
+
   /* --------------------------------------------------------------- passkeys */
   async guardarCredencial({ id, usuario, clavePublica, contador = 0, transportes = [], nombre = '', rpID = '' }) {
     await this.credenciales.updateOne(
@@ -1519,6 +1606,100 @@ export class AlmacenMemoria {
       if (t.usuario === n || t.usuario.startsWith(`${n}+`)) this.tokens.delete(k);
     }
     this.grupos.delete(n);
+  }
+
+  async renombrarGrupo(viejo, nuevo) {
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    const g = this.grupos.get(v);
+    if (!g) return false;
+    if (this.grupos.has(n) || this.usuarios.has(n)) return false;
+    this.grupos.delete(v);
+    g.nombre = n;
+    this.grupos.set(n, g);
+    for (const [k, d] of this.docs.entries()) {
+      if (d.usuario !== v) continue;
+      d.usuario = n;
+      const parts = k.split('\u0000');
+      this.docs.delete(k);
+      this.docs.set(`${n}\u0000${parts[1] ?? ''}\u0000${parts[2] ?? ''}`, d);
+    }
+    const reV = new RegExp(`^${v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\+|$)`);
+    for (const t of this.tokens.values()) {
+      if (typeof t.usuario === 'string' && reV.test(t.usuario)) t.usuario = t.usuario.replace(reV, `${n}$1`);
+      if ((t.extra || []).some((e) => e && typeof e.direccion === 'string' && reV.test(e.direccion))) {
+        t.extra = t.extra.map((e) => (e && typeof e.direccion === 'string' && reV.test(e.direccion)
+          ? { ...e, direccion: e.direccion.replace(reV, `${n}$1`) } : e));
+      }
+    }
+    for (const o of this.ops) {
+      if (o && typeof o.direccion === 'string' && reV.test(o.direccion)) {
+        o.direccion = o.direccion.replace(reV, `${n}$1`);
+      }
+    }
+    return true;
+  }
+
+  async renombrarEspacioGrupo(nombre, viejo, nuevo) {
+    const g = this.grupos.get(trocear(nombre).cuenta);
+    if (!g) return false;
+    const normal = normalizaGrupo(g);
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    if (!normal.almacenes[v] || normal.almacenes[n]) return false;
+    const almacenes = {};
+    for (const [k, val] of Object.entries(normal.almacenes)) {
+      if (k === v) almacenes[n] = val; else almacenes[k] = val;
+    }
+    g.almacenes = almacenes;
+    g.espacios = Object.keys(almacenes).filter((x) => x);
+    const dirV = `${g.nombre}+${v}`;
+    const dirN = `${g.nombre}+${n}`;
+    for (const [k, d] of this.docs.entries()) {
+      if (d.usuario !== g.nombre || d.espacio !== v) continue;
+      d.espacio = n;
+      this.docs.delete(k);
+      const parts = k.split('\u0000');
+      this.docs.set(`${g.nombre}\u0000${n}\u0000${parts[2] ?? ''}`, d);
+    }
+    for (const t of this.tokens.values()) {
+      if (t.usuario === dirV) t.usuario = dirN;
+      if ((t.extra || []).some((e) => e && e.direccion === dirV)) {
+        t.extra = t.extra.map((e) => (e && e.direccion === dirV ? { ...e, direccion: dirN } : e));
+      }
+    }
+    for (const o of this.ops) if (o && o.direccion === dirV) o.direccion = dirN;
+    return true;
+  }
+
+  async renombrarEspacioCuenta(usuario, viejo, nuevo) {
+    const { cuenta } = trocear(usuario);
+    const v = String(viejo || '').toLowerCase();
+    const n = String(nuevo || '').toLowerCase();
+    if (!v || !n || v === n) return false;
+    const u = this.usuarios.get(cuenta);
+    const espacios = (u && u.espacios) || [];
+    if (!u || !espacios.includes(v) || espacios.includes(n)) return false;
+    u.espacios = espacios.map((e) => (e === v ? n : e));
+    const dirV = `${cuenta}+${v}`;
+    const dirN = `${cuenta}+${n}`;
+    for (const [k, d] of this.docs.entries()) {
+      if (d.usuario !== cuenta || d.espacio !== v) continue;
+      d.espacio = n;
+      this.docs.delete(k);
+      const parts = k.split('\u0000');
+      this.docs.set(`${cuenta}\u0000${n}\u0000${parts[2] ?? ''}`, d);
+    }
+    for (const t of this.tokens.values()) {
+      if (t.usuario === dirV) t.usuario = dirN;
+      if ((t.extra || []).some((e) => e && e.direccion === dirV)) {
+        t.extra = t.extra.map((e) => (e && e.direccion === dirV ? { ...e, direccion: dirN } : e));
+      }
+    }
+    for (const o of this.ops) if (o && o.direccion === dirV) o.direccion = dirN;
+    return true;
   }
 
   async guardarToken({ token, usuario, scope, app, caduca, etiqueta, dispositivo, cliente, aprobadoPor, extra = [], scopePedido = '' }) {

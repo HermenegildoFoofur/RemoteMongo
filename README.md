@@ -319,6 +319,9 @@ Una cuenta puede tener **varios almacenes**, con el «+» en la dirección, como
 - **Aislamiento real**: mismo nombre de carpeta (`notas/`), documentos distintos; un token de un
   almacén no abre el otro ni con `*:rw`.
 - Apps, conexiones y datos, **por almacén**; se crean y se borran desde `/panel`.
+- Los almacenes extra se **renombran** desde `/panel/almacenes` (`POST /panel/almacen/renombrar`):
+  se mueven sus documentos, se actualizan los tokens que apuntaban a esa dirección y el registro.
+  El nombre nuevo no puede existir ya en la cuenta.
 
 ## Carpeta pública: `public/`
 
@@ -383,6 +386,9 @@ separar sus datos de la cuenta.
 - **Exportar e importar**: cada almacén de la app tiene sus botones Exportar e Importar en la
   pestaña **Almacenes**; quien solo lee puede exportar, pero importar exige escritura en ese
   almacén (el creador del almacén o quien esté en su lista de escritura).
+- **Renombrar**: el dueño puede cambiar el nombre de la app (`POST /panel/misapps/renombrar`) y de
+  sus almacenes extra (`/panel/misapps/almacen/renombrar`); se mueven documentos y tokens y se
+  conservan permisos y apertura. El nombre nuevo no puede estar ocupado por cuenta, grupo ni app.
 - **Borrar la app** (solo el dueño) borra sus almacenes, documentos y conexiones. Por dentro las
   apps se guardan en la colección `grupos` con `tipo: "app"`, así que entran en las copias
   completas y no aparecen mezcladas en `/panel/grupos` ni en los listados de grupos.
@@ -398,7 +404,10 @@ compartir contraseñas ni mezclar nada con sus cuentas.
   Lo demás miembros siguen leyendo.
 - **Cualquier miembro crea almacenes** dentro del grupo (`familia+viajes@midominio.net`) y queda como
   creador de ese almacén, con la escritura y la potestad de dársela a otros miembros.
-- Quien creó el grupo añade y quita miembros; nadie más.
+- Quien creó el grupo añade y quita miembros; nadie más. Puede **renombrar el grupo** (cambia su
+  dirección y la de todos sus almacenes, con documentos, permisos y tokens) y renombrar los
+  almacenes extra que creó (`POST /panel/grupo/renombrar`, `/panel/grupo/espacio/renombrar`); el
+  nombre nuevo no puede coincidir con una cuenta, grupo o app.
 - El nombre del grupo **no puede coincidir** con el de una cuenta ni con otro grupo.
 - Un miembro puede conceder permisos a una app para un almacén del grupo **sin pasarse de lo que
   tiene**: quien solo lee no puede autorizar escritura (403).
@@ -591,6 +600,9 @@ adicional a ese almacén compartido:
 
 - `@familia/fotos:rw` → almacén por defecto del grupo `familia`, módulo `fotos`.
 - `@familia+casa/fotos:rw` → almacén `casa` del grupo `familia`, módulo `fotos`.
+- `@app/fotos:rw` y `@app+almacen/fotos:rw` → una **app** (o uno de sus almacenes) vale igual que
+  un grupo como destino: se comprueba el permiso por almacén de la app (dueño, permiso por cuenta
+  o apertura por defecto) y el mismo token sirve luego para `/storage/app/…`.
 - El almacén y el módulo son independientes: `@familia+casa/fotos:rw` no exige que el
   almacén se llame `fotos`.
 - Se admite `r`, `w` o `rw`; `*` vale como módulo comodín (dentro de ese almacén).
