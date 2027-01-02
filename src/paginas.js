@@ -3351,6 +3351,7 @@ export function misAppsPagina({ usuario = '', rol = 'usuario', apps = [], raiz =
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <a class="boton-principal px-3 py-1 text-xs" href="panel/misapps/${encodeURIComponent(a.nombre)}">Configurar</a>
+            <a class="boton-suave px-3 py-1 text-xs" href="panel/misapps/${encodeURIComponent(a.nombre)}/gateway">Gateway</a>
             <a class="boton-suave px-3 py-1 text-xs" href="datos/grupo/${encodeURIComponent(a.nombre)}">Datos</a>
           </div>
         </div>
