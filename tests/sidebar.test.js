@@ -165,3 +165,14 @@ test('sin redundancia: el registro no lleva migas a grupos y el buzón mantiene 
   assert.match(reg, /id="menu-lateral"/);
   await cerrar();
 });
+
+test('raíz: la sesión, sea admin o no, lleva a /panel', async () => {
+  const { base, cookie, cerrar } = await arrancar();
+  const r = await fetch(`${base}/`, { headers: { cookie }, redirect: 'manual' });
+  assert.equal(r.status, 302);
+  assert.equal(r.headers.get('location'), '/panel');
+  const anon = await fetch(`${base}/`, { redirect: 'manual' });
+  assert.equal(anon.status, 302);
+  assert.equal(anon.headers.get('location'), '/entrar');
+  await cerrar();
+});

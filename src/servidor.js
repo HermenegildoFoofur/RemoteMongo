@@ -3064,7 +3064,7 @@ if (camino === '/panel/app') {
       if (camino === '/') {
         const cuenta = await sesionDe(req);
         if (!cuenta) return redirigir(res, ruta('/entrar'));
-        return redirigir(res, cuenta.rol === 'admin' ? con('/admin') : con('/panel'));
+        return redirigir(res, con('/panel'));
       }
 
       return json(res, 404, { error: 'ruta desconocida' });
